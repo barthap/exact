@@ -375,6 +375,31 @@ fn only_a_plan_that_can_request_a_uikit_scene_supports_several() {
 }
 
 #[test]
+fn the_navigation_root_handles_links_in_shared_components() {
+    for (handler, opens) in [("navigate=follow", false), ("", true)] {
+        let source = format!(
+            r#"routes nav
+  home "/"
+  note "/note"
+component App
+  action follow(url: string)
+    nav = push(nav, url)
+  view
+    main navigationKey=`${{top(nav).id}}` {handler}
+      ReadNote()
+      ReadNote()
+component ReadNote
+  view
+    link "Read" href="/note" target="_blank"
+"#
+        );
+        let plan = contract::compile(&source).unwrap();
+        assert_eq!(plan.component_uses.len(), 2);
+        assert_eq!(publication::supports_multiple_scenes(&plan), opens);
+    }
+}
+
+#[test]
 fn declared_ios_url_schemes_open_the_app_after_its_own() {
     let manifest = |json| contract::Manifest {
         json,

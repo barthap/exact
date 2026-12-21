@@ -88,10 +88,11 @@ pub fn plan_uses_window_links(plan: &Plan) -> bool {
     window_links(plan, true)
 }
 
-/// Whether a tap on a UIKit link can request a scene. Named targets navigate in place
-/// there, and an enclosing `navigate` handler takes the tap before the link's target.
+/// UIKit gives the navigation root the tap before consulting the link's target.
+/// A shared component's declaration has no parent chain back to that root.
 pub fn plan_uses_scene_links(plan: &Plan) -> bool {
-    window_links(plan, false)
+    !view_root(plan).is_some_and(|root| crate::handles(plan, &root, EventKind::Navigate))
+        && window_links(plan, false)
 }
 
 // Only internal links send Navigate to Core. A computed href or target can
@@ -116,18 +117,7 @@ fn window_links(plan: &Plan, appkit: bool) -> bool {
                 settings = literal_string(plan, binding.expr).is_none_or(appkit_settings_shortcut);
             }
         }
-        internal && target.unwrap_or(settings) && (appkit || !navigate_handled(plan, node))
-    })
-}
-
-fn navigate_handled(plan: &Plan, node: NodesRow) -> bool {
-    core::iter::successors(Some(node), |n| {
-        crate::sites::enclosing_row(plan, n).map(|id| plan.node(id))
-    })
-    .any(|n| {
-        n.handlers
-            .iter()
-            .any(|h| plan.handler(h).event == EventKind::Navigate)
+        internal && target.unwrap_or(settings)
     })
 }
 
@@ -335,11 +325,15 @@ const SNAP: u8 = 64;
 #[cfg(not(exact_core_no_std))]
 const PRESENTATION: u8 = 128;
 
+fn view_root(plan: &Plan) -> Option<NodesRow> {
+    plan.nodes.iter().find(|node| {
+        node.parent.is_none() && node.arm.is_none() && node.surface.is_none() && node.order == 0
+    })
+}
+
 /// Before the first scene, only a literal on the unconditional root can request cover.
 pub fn opening_viewport_cover(plan: &Plan) -> bool {
-    let Some(root) = plan.nodes.iter().find(|node| {
-        node.parent.is_none() && node.arm.is_none() && node.surface.is_none() && node.order == 0
-    }) else {
+    let Some(root) = view_root(plan) else {
         return false;
     };
     node_bindings(plan, &root).any(|b| {
