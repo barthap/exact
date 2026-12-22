@@ -256,6 +256,10 @@ internal class NativeToolbars(
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (event.buttonState and MotionEvent.BUTTON_PRIMARY.inv() != 0) {
+                cancelPendingInputEvents()
+                return true
+            }
             fun outside(x: Float, y: Float) = x < 0 || y < 0 || x >= width || y >= height
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> release = begin()
