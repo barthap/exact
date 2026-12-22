@@ -1,8 +1,8 @@
-name: Does the installed release show the right page?
+name: Can the installed app open the next signed card?
 'on':
   push:
     branches:
-    - checks/open-a-card-on-ios-056e3a
+    - checks/use-the-file-the-app-signed-056e3a
     paths:
     - .github/workflows/installed-ios.yml
     - .github/installed-ios/**
@@ -17,31 +17,17 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        include:
-        - case: after
-          product: 90357113f7ac42ca4f8f4df43992255ac8aad358
-          tree: cc703ac652ce4d6560504d2bf74ca15c053b1fb9
-          parent: 016915d8018b4920a1382642b9df67d8d28a6eff
-        - case: before
-          product: 016915d8018b4920a1382642b9df67d8d28a6eff
-          tree: 8eaf2ab8dd75062dba43538b8338e2ebe7970734
-          parent: 8e97e51c57889be376bcaa0cc9b94c3118530c5d
-        - case: style
-          product: 8e97e51c57889be376bcaa0cc9b94c3118530c5d
-          tree: 8f3f474c418ca2eff6aee60d755db20bd98037d6
-          parent: 4a3f0e32e62a1f6e0396120bf7e3333aea6b872b
-        - case: calendar
-          product: 8e97e51c57889be376bcaa0cc9b94c3118530c5d
-          tree: 8f3f474c418ca2eff6aee60d755db20bd98037d6
-          parent: 4a3f0e32e62a1f6e0396120bf7e3333aea6b872b
+        case:
+        - style
+        - calendar
     env:
       CASE: ${{ matrix.case }}
       SUITE: fit
-      GUIDE: 7baf8799cba7e7d0a1dcc57a9a7bb86db7618172
-      PRODUCT: ${{ matrix.product }}
-      TREE: ${{ matrix.tree }}
-      PARENT: ${{ matrix.parent }}
-      TESTS: 90357113f7ac42ca4f8f4df43992255ac8aad358
+      GUIDE: 723cdb6028e356a078eee426d1cab4e5b9833b48
+      PRODUCT: 3280613fd66ae71b7f8693b01b8df652f01f95a6
+      TREE: 86c70ade28c7642761e672a04168d26eace13f50
+      PARENT: 1cc2fdb929a272987c6fa9ef9e84f0af18821ada
+      TESTS: 0f6cfdb0d729385578e05f8daee5c9a42afde9ef
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       RUSTUP_TOOLCHAIN: 1.100.1
       CARGO_PROFILE_TEST_DEBUG: '0'
@@ -54,8 +40,8 @@ jobs:
         test "$RUNNER_ENVIRONMENT" = github-hosted
         git clone --quiet --single-branch --no-tags --no-checkout --filter=blob:none https://github.com/expo/exact.git .
         git fetch --quiet origin "$GUIDE" "$PRODUCT" "$TESTS" "$GITHUB_SHA"
-        git merge-base --is-ancestor "$PRODUCT" "$TESTS"
-        git merge-base --is-ancestor "$TESTS" "$GITHUB_SHA"
+        git merge-base --is-ancestor "$PRODUCT" origin/main
+        test "$(git show -s --format=%P "$GITHUB_SHA")" = "$TESTS"
         git diff --quiet "$TESTS" "$GITHUB_SHA" -- . ':(exclude).github/workflows/installed-ios.yml' ':(exclude).github/installed-ios/'
         git checkout --quiet --detach "$PRODUCT"
         test "$(git show -s --format='%H %T %P')" = "$PRODUCT $TREE $PARENT"
@@ -87,7 +73,8 @@ jobs:
         with (recipe / "guide.py").open("xb") as f:
             f.write(published("check.py"))
         spec = json.loads(published("tests.json"))
-        # These jobs run on separate Macs, each with just one version of the product.
+        # Each card can use any build of the iOS version the SDK requires.
+        spec["runtime"].pop("build", None)
         spec["before"] = spec["after"] = dict(pin=environ["PRODUCT"], tree=environ["TREE"], parent=environ["PARENT"])
         with (recipe / "tests.json").open("x") as f:
             json.dump(spec, f)
@@ -141,7 +128,6 @@ jobs:
         p="$RUNNER_TEMP/recipe"
         results="$RUNNER_TEMP/results/$CASE"
         case "$CASE" in
-          before|after) python3 -I -B "$p/guide.py" "$CASE" ;;
           style|calendar)
             rustup component add --toolchain "$RUSTUP_TOOLCHAIN" rustfmt
             mkdir "$results"

@@ -144,7 +144,8 @@ impl Revision {
     }
 }
 
-fn inspect(app: &Path, exe: &Path, prior: &Revision, next: &Revision, can_stage: bool) {
+fn inspect(exe: &Path, prior: &Revision, next: &Revision, can_stage: bool) {
+    let bootstrap = exe.with_file_name("delivery.json");
     let receipt = exe.parent().unwrap().with_file_name(EXPRESSION_RECORD);
     let record_hash = sum(&fs::read(receipt).unwrap());
     let select = format!("{record_hash}:{}", exe.display());
@@ -153,7 +154,7 @@ fn inspect(app: &Path, exe: &Path, prior: &Revision, next: &Revision, can_stage:
         let mut cmd = Command::new(std::env::var_os("PUSHER").unwrap());
         cmd.current_dir(&next.dir)
             .args(["push", "--json", "--bootstrap"])
-            .arg(app.join("delivery.json"))
+            .arg(&bootstrap)
             .arg("--recovery")
             .arg(prior.dir.join("update.json"))
             .arg("--candidate");
@@ -210,7 +211,7 @@ fn inspect(app: &Path, exe: &Path, prior: &Revision, next: &Revision, can_stage:
             assert_eq!(proof["record_sha256"], record_hash);
             assert_eq!(
                 proof["bootstrap_sha256"],
-                sum(&fs::read(app.join("delivery.json")).unwrap())
+                sum(&fs::read(&bootstrap).unwrap())
             );
             if !ok {
                 assert!(
@@ -242,7 +243,14 @@ fn inspect(app: &Path, exe: &Path, prior: &Revision, next: &Revision, can_stage:
 fn fixture_record(app: &Path, embedded: &Assets) -> PathBuf {
     let fixture = b"Fixture for testing the CLI arguments on Linux.";
     let plan = exact_plan::Plan::decode(&embedded["hello.plan"]).unwrap();
-    let boot = fs::read(app.join("delivery.json")).unwrap();
+    let boot = build::delivery::prepare(
+        app,
+        &mut String::new(),
+        &mut Vec::new(),
+        &Default::default(),
+    )
+    .unwrap()
+    .unwrap();
     let bodies = build::delivery::linked_bodies(&plan, false).unwrap();
     let raw = LinkedExpressions::new(fixture, Some(&boot), bodies);
     let root = app.join("fixture only");
@@ -251,6 +259,7 @@ fn fixture_record(app: &Path, embedded: &Assets) -> PathBuf {
         serde_json::to_vec(&raw).unwrap(),
     );
     let exe = root.join("Card.app/Card");
+    put(&exe.with_file_name("delivery.json"), boot);
     put(&exe, fixture);
     exe
 }
@@ -287,7 +296,6 @@ fn run_card(native: bool, calendar: bool) {
         .as_secs();
     let (f, boot) = sender(now, &origin);
     put(&app.join("delivery.json"), &boot);
-    put(&root.join("bootstrap.json"), &boot);
 
     let product = native.then(|| {
         build::build_app_core_from(
@@ -307,6 +315,9 @@ fn run_card(native: bool, calendar: bool) {
         let exe = fixture_record(&app, &content);
         (content, exe)
     };
+    let shipped = fs::read(exe.with_file_name("delivery.json")).unwrap();
+    assert_ne!(shipped, boot.as_bytes());
+    put(&root.join("bootstrap.json"), shipped);
     let comparison: BTreeMap<_, _> = prepared(base)
         .iter()
         .map(|(k, v)| (k.clone(), [sum(v), sum(&embedded[k])]))
@@ -333,7 +344,6 @@ fn run_card(native: bool, calendar: bool) {
             assert_ne!(next.content["app.ibc"], prior.content["app.ibc"]);
         }
         inspect(
-            &app,
             &exe,
             if *select {
                 approved.last().unwrap_or(&prior)

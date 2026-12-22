@@ -6,6 +6,8 @@ Both apps call `dayCard(count)`. Contract defines the result type and both paddi
 
 This approach needs the bytecode engine and padding choices in the release you install. It keeps the resource's type and native capabilities the same. If people already have a build that lacks that support, start by shipping a new binary.
 
+For `exact push --ios-build`, pass the `delivery.json` inside the signed `.app` to `--bootstrap`. The builder writes that file and records its hash. If you pass the source file in this example, the command reports `Bootstrap digest mismatch`. Use the copy from the same build as the executable.
+
 ## Try a signed update
 
 Use a Mac with Xcode 27.2, the [pinned simulator](../../apple/tool/simulator-pin.json), Python 3.11 or later and the SDK's [Rust and TypeScript tools](../../docs/site/pages/start.md).
@@ -15,7 +17,7 @@ From the root of this test branch, give the journey a clean checkout of the SDK 
 ```sh
 kit=$PWD/.github/installed-ios
 visit=$(mktemp -d)
-git worktree add --detach "$visit/sdk" 8e97e51c57889be376bcaa0cc9b94c3118530c5d
+git worktree add --detach "$visit/sdk" 3280613fd66ae71b7f8693b01b8df652f01f95a6
 cd "$visit/sdk"
 cargo fetch --locked
 mkdir "$visit/photos"

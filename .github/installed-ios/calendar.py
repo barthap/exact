@@ -29,7 +29,7 @@ def save(name, content):
         json.dump(content, f, indent=2)
 
 
-def run(name, *args, cwd=sdk):
+def run(name, *args, cwd=sdk, expected=0):
     start = time.monotonic()
     args = list(map(str, args))
     p = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True)
@@ -38,15 +38,14 @@ def run(name, *args, cwd=sdk):
     for key in ("stdout", "stderr"):
         with gzip.open(results / f"{name}.{key}.gz", "xb") as f:
             f.write(getattr(p, key))
-    if p.returncode:
+    if p.returncode != expected:
         print(p.stderr[-1400:].decode(errors="replace"), file=sys.stderr)
         if native and shutil.which("santactl") and p.returncode in (-9, 137):
             tool = shutil.which(args[0]) or args[0]
             with (results / (name + ".santa")).open("xb") as f:
                 subprocess.run(["santactl", "fileinfo", "--key", "Rule", tool], stdout=f, stderr=f)
-    state = "failed" if p.returncode else "finished"
-    print(f"{name} {state} in {end-start:.1f}s", flush=True)
-    p.check_returncode()
+        raise RuntimeError(f"{name} exited with {p.returncode} after {end-start:.1f}s. Expected {expected}.")
+    print(f"{name} finished in {end-start:.1f}s", flush=True)
     return p.stdout
 
 
@@ -183,6 +182,21 @@ def prepare_crate(project):
     return path
 
 
+def check_wrong_bootstrap(card, offer):
+    root = Path(os.environ["CARDS"]) / card
+    update = root / "offers" / offer
+    args = json.loads((update / "selected.args.json").read_bytes())
+    index = args.index("--bootstrap") + 1
+    _, exe = args[args.index("--ios-build") + 1].split(":", 1)
+    assert Path(args[index]) == Path(exe).with_name("delivery.json")
+    args[index] = str(root / "source" / "delivery.json")
+    response = run("wrong-bootstrap-" + card, os.environ["PUSHER"], *args, cwd=update, expected=1)
+    judgment = json.loads(response)
+    assert judgment["result"]["ios_expressions"]["status"] == "not checked"
+    error, = judgment["findings"]
+    assert error["id"] == "push.update-refused" and "Bootstrap digest mismatch." in error["message"]
+
+
 def main():
     assert not run("clean", "git", "status", "--porcelain", "-uall")
     source = run("source", "git", "show", "-s", "--format=%H %T")
@@ -201,6 +215,10 @@ def main():
                    "--", case, "--exact", "--ignored", "--nocapture").decode()
         assert f"test {case} ... " in test
         assert "test result: ok. 1 passed; 0 failed; 0 ignored" in test
+        if selector != "open_the_staged_calendar":
+            check_wrong_bootstrap("red", "label")
+        if selector != "open_the_staged_style":
+            check_wrong_bootstrap("today", "tomorrow")
     assert not run("unchanged", "git", "status", "--porcelain", "-uall")
 
 
