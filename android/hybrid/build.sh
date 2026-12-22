@@ -865,11 +865,11 @@ for f in "$root"/android/hybrid/app/src/main/java/exact/android/*.kt; do
     if [ "$has_wall_clock" = "1" ] && [ "$base" = "ExactWallClockStub.kt" ]; then
         continue
     fi
-    if [ "$has_page" = "1" ] && [ "$base" = "ExactPageStub.kt" ]; then
-        continue
+    if [ "$base" = ExactPageStub.kt ] && [ "$has_page" = 1 ]; then
+        f="$root/android/hybrid/app/src/main/java/exact/android/page/ExactPage.kt"
     fi
-    if [ "$has_reduced_motion" = "1" ] && [ "$base" = "MotionPreferenceStub.kt" ]; then
-        continue
+    if [ "$base" = MotionPreferenceStub.kt ] && [ "$has_reduced_motion" = 1 ]; then
+        f="$root/android/hybrid/app/src/main/java/exact/android/motion/MotionPreference.kt"
     fi
     if [ "$has_vectors" = "1" ] && [ "$base" = "ExactVectorRendererStub.kt" ]; then
         continue
@@ -932,12 +932,6 @@ if [ "$has_wall_clock" = "1" ]; then
     else
         set -- "$@" "$host_dir/clock/InstalledVersionStub.kt"
     fi
-fi
-if [ "$has_page" = "1" ]; then
-    set -- "$@" "$root/android/hybrid/app/src/main/java/exact/android/page/ExactPage.kt"
-fi
-if [ "$has_reduced_motion" = "1" ]; then
-    set -- "$@" "$root/android/hybrid/app/src/main/java/exact/android/motion/MotionPreference.kt"
 fi
 if [ "$has_video" = "1" ]; then
     set -- "$@" "$root/android/hybrid/app/src/main/java/exact/android/video/VideoGeometry.kt"
@@ -1223,15 +1217,9 @@ compile_host() {
     if [ "$has_local_calls" = 0 ]; then
         rm -f "$stage/classes/exact/android/ExactLocalCallsStubKt.class"
     fi
-    if [ "$has_wall_clock" != "1" ]; then
-        rm -f "$stage/classes/exact/android/ExactWallClockStubKt.class"
-    fi
-    if [ "$has_page" != "1" ]; then
-        rm -f "$stage/classes/exact/android/ExactPageStubKt.class"
-    fi
-    if [ "$has_reduced_motion" != "1" ]; then
-        rm -f "$stage/classes/exact/android/MotionPreferenceStubKt.class"
-    fi
+    rm -f "$stage/classes/exact/android/ExactWallClockStubKt.class" \
+        "$stage/classes/exact/android/ExactPageStubKt.class" \
+        "$stage/classes/exact/android/MotionPreferenceStubKt.class"
     if [ "$has_native_views" = "0" ]; then
         # All stub helpers in ExactNativeViewHostStub.kt are inline; remove the unreferenced
         # facade class so D8 fallback builds also ship zero native-view or stub classes (P9).
