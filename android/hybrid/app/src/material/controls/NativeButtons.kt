@@ -98,7 +98,6 @@ internal class NativeButtons(
 
         init {
             widget.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            widget.isFocusable = true
             widget.setOnClickListener {
                 val action = activate
                 interrupt()
@@ -158,8 +157,9 @@ internal class NativeButtons(
     override fun sync() = place(rebind = true)
 
     fun place(rebind: Boolean = false) {
-        val visible = if (view.isAttachedToWindow && view.isAnnouncementSurfaceActive())
-            view.exposedAccessibilityIds() else emptySet()
+        val active = view.isAnnouncementSurfaceActive()
+        if (!active && rebind) invalidatePress(canvasOnly = true)
+        val visible = if (view.isAttachedToWindow) view.exposedAccessibilityIds() else emptySet()
         val prior = children.iterator()
         while (prior.hasNext()) {
             val (id, child) = prior.next()
@@ -184,6 +184,7 @@ internal class NativeButtons(
                 scene.markEnclosingRowDirty(id)
                 view.addView(child.widget)
             }
+            child.widget.isFocusable = active
             child.place()
         }
     }

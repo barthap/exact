@@ -258,6 +258,21 @@ class NativeButtonsTest {
         check(sent == listOf(button.id))
     }
 
+    @Test fun aCoveredButtonKeepsItsViewButRetiresItsPress() {
+        val child = focus()
+        touch(MotionEvent.ACTION_DOWN)
+        touch(MotionEvent.ACTION_UP)
+        touch(MotionEvent.ACTION_DOWN)
+        canvas.isAnnouncementSurfaceActive = { false }
+        canvas.onSurfaceActivityChanged(false)
+        check(child.parent === canvas && !child.isFocusable)
+        canvas.isAnnouncementSurfaceActive = { true }
+        canvas.onSurfaceActivityChanged(true)
+        touch(MotionEvent.ACTION_UP)
+        update()
+        check(sent.isEmpty() && focus() === child)
+    }
+
     @Test fun navigationRetiresQueuedAndHeldPageTaps() {
         val tab = SceneNode(3).apply {
             role = ROLE_TAB
