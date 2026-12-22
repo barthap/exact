@@ -88,8 +88,33 @@ pub const fn unpack_traits(packed: u32, placeholder_color: u32) -> DecodedFieldH
 }
 
 pub(crate) fn field_surface(kind: u32) -> bool {
-    kind == exact_scene::Kind::Field as u32
-        || cfg!(all(exact_native, exact_date_input)) && kind == exact_scene::Kind::Date as u32
+    kind == exact_scene::Kind::Field as u32 || picker(kind)
+}
+
+pub(crate) fn picker(kind: u32) -> bool {
+    cfg!(all(exact_native, exact_date_input)) && kind == exact_scene::Kind::Date as u32
+        || cfg!(all(exact_native, exact_select_control)) && kind == exact_scene::Kind::Select as u32
+}
+
+#[cfg(all(exact_native, exact_select_control))]
+pub(crate) fn accepts_option(scene: &Snapshot, node: u32, value: &str) -> bool {
+    use exact_scene::{flag, Kind, Label, Text};
+    let Some(item) = scene.item(node) else {
+        return false;
+    };
+    item.node.kind != Kind::Select as u32
+        || item.children.iter().any(|&id| {
+            let key = scene
+                .row::<Label>(id)
+                .map(|(_, text)| text.as_str())
+                .filter(|key| !key.is_empty())
+                .or_else(|| scene.row::<Text>(id).map(|(_, text)| text.as_str()));
+            key == Some(value)
+                && !scene.authored_inert(id)
+                && scene
+                    .item(id)
+                    .is_some_and(|option| option.node.flags & flag::DISABLED == 0)
+        })
 }
 
 #[cfg(all(exact_native, exact_date_input))]
@@ -108,6 +133,7 @@ pub(crate) fn uses_insets(snapshot: &Snapshot, id: u32) -> bool {
 }
 
 /// Encode the optional self-framing `FieldHints` tail inside `MASK_META_STR`:
+/// - Tag 8 marks a select with options in its ordered children.
 /// - tag 2 carries the minimum and maximum in epoch days. An absent bound uses i32::MIN.
 /// - `0u8` when both hints and insets are absent (or under `not(exact_native)` / seeded drop).
 /// - `1u8` + `packed_traits: u32` + `placeholder_color_argb: u32` when present.
@@ -125,6 +151,14 @@ pub fn encode_field_hints(
 ) {
     #[cfg(exact_native)]
     {
+        #[cfg(exact_select_control)]
+        if snapshot
+            .item(node)
+            .is_some_and(|i| i.node.kind == exact_scene::Kind::Select as u32)
+        {
+            buf.push(8);
+            return;
+        }
         #[cfg(exact_date_input)]
         if is_date(snapshot, node) {
             buf.push(2);

@@ -12,7 +12,7 @@ Write a control in Contract with its HTML name, such as `button`, `select` or `i
 | Switch (`input type="checkbox" switch`) | Yes | Yes | Yes | Not yet | Yes |
 | Checkbox (`input type="checkbox"`) | Yes | Refused | Yes | Not yet | Yes |
 | Radio button (`input type="radio"`) | Refused | Refused | Refused | Not yet | Refused |
-| Picker (`select`) | Yes | Yes | Yes | Not yet | Yes |
+| Picker (`select`) | Yes | Yes | Yes | Yes | Yes |
 | Slider (`input type="range"`) | Yes | Yes | Yes | Refused | Yes |
 | Date or time (`input type="date"`, `type="time"`) | Yes | Yes | Yes | Not yet | Yes |
 | Date and time (`input type="datetime-local"`) | Yes | Refused | Refused | Not yet | Refused |
@@ -26,7 +26,7 @@ Write a control in Contract with its HTML name, such as `button`, `select` or `i
 - **Web:** `<button>`, `<input>`, `<textarea>`, `<input role="switch">`, `<select>`, and `<progress>`.
 - **iOS:** `UIButton`, `UITextField`, `UITextView`, `UISwitch`, `UIButton` with `UIMenu` (picker), `UISlider`, `UIDatePicker`, `UIDocumentPickerViewController`, `UIProgressView`, and `UIActivityIndicatorView`.
 - **macOS:** `NSButtonCell`, `NSTextField`, `NSTextView`, `NSSwitch`, `NSButton` checkbox, `NSPopUpButton`, `NSSlider`, `NSDatePicker` (date or time), a drawn bar (progress), and `NSProgressIndicator` (spinner).
-- **Android:** `EditText` for text fields and text areas, and canvas-drawn buttons. On controls marked "Not yet", TalkBack still reads the control's role and state.
+- **Android:** `EditText` for text fields and text areas, a `PopupMenu` for a picker, and canvas-drawn buttons. On controls marked "Not yet", TalkBack still reads the control's role and state.
 - **Linux:** `GtkButton`, `GtkEntry`, `GtkTextView`, `GtkSwitch`, `GtkCheckButton`, `GtkDropDown`, `GtkScale`, `GtkProgressBar`, and `GtkSpinner`. A date or time button opens an editable field with a calendar or hour and minute lists. A file button opens a `GtkFileDialog`.
 
 ## Buttons

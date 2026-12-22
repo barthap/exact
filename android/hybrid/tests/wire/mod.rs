@@ -292,6 +292,10 @@ impl Mirror {
                 node.picker = None;
                 node.field_hints = match has_hints {
                     0 | 4 => None,
+                    8 => {
+                        node.picker = Some((8, 0, 0));
+                        None
+                    }
                     1 | 3 | 5 | 6 => Some(exact_android::fields::unpack_traits(r.u32(), r.u32())),
                     2 => {
                         node.picker = Some((has_hints, r.u32() as i32, r.u32() as i32));

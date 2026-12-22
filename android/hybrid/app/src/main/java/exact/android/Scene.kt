@@ -413,7 +413,7 @@ class SceneState : PlacementOwner() {
         for (old in nodes.values) recycleNode(old)
         nodes.clear()
         if (SCROLL_SNAP) clearSnap()
-        if (DATE_PICKERS) {
+        if (NATIVE_PICKERS) {
             if (hardReset) dismissPicker()
             clearPickers()
         }
@@ -513,7 +513,7 @@ class SceneState : PlacementOwner() {
             for (id in removedIds) {
                 scrollRequests?.remove(id)
                 val old = nodes.remove(id)
-                if (DATE_PICKERS) removePicker(id)
+                if (NATIVE_PICKERS) removePicker(id)
                 if (SCROLL_SNAP) removeSnap(id)
                 vectorRemoveHook?.invoke(id)
                 layoutMotion.remove(id)
@@ -765,13 +765,13 @@ class SceneState : PlacementOwner() {
                 node.testId = readUtf8(buf)
                 node.imageUrl = readUtf8(buf)
                 node.placeholder = readUtf8(buf)
-                if (DATE_PICKERS) removePicker(id)
+                if (NATIVE_PICKERS) removePicker(id)
                 node.fieldHints = when (val tag = buf.get().toInt() and 0xFF) {
                     0 -> null
                     1, 3, 5, 6, 7 -> buf.readFieldHints(tag)
-                    2 -> {
-                        check(DATE_PICKERS && mask and MASK_TEXT_STR != 0)
-                        readPicker(node, buf)
+                    2, 8 -> {
+                        check(NATIVE_PICKERS && mask and MASK_TEXT_STR != 0)
+                        readPicker(node, buf, tag)
                         null
                     }
                     4 -> FieldHints(0, 0, buf.float, buf.float, buf.float, buf.float)
@@ -1242,7 +1242,7 @@ class SceneState : PlacementOwner() {
         }
         if (layoutMotion.commit(whole)) rebuildGestureAncestors()
         check(buf.remaining() == 0) { "trailing ${buf.remaining()} unconsumed delta bytes" }
-        if (DATE_PICKERS) reconcilePicker()
+        if (NATIVE_PICKERS) reconcilePicker()
         return commands
     }
 

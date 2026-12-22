@@ -718,6 +718,10 @@ impl Session {
         }
         #[cfg(exact_native)]
         {
+            #[cfg(exact_select_control)]
+            if !fields::accepts_option(&self.snapshot, node, &value) {
+                return false;
+            }
             let input = exact_engine_api::ShownInput::text(node, value, secure_at_capture);
             self.run_displayed(revision, generation, input, now_ms, false)
         }

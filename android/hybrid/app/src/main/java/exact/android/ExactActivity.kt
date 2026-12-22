@@ -526,8 +526,8 @@ class ExactActivity : PageActivity() {
 
     private fun dispatchPressOnOwner(rev: Long, node: Int, gen: Int) {
         checkInputFrame()
-        if (DATE_PICKERS) {
-            val handled = scene.showPicker(this, node, gen, darkMode) { value ->
+        if (NATIVE_PICKERS) {
+            val handled = scene.showPicker(this, node, gen, darkMode, dialogHost.topCanvas() ?: canvasView) { value ->
                 checkInputFrame()
                 owner.execute {
                     val h = sessionHandle
@@ -615,6 +615,7 @@ class ExactActivity : PageActivity() {
     override fun onPause() {
         activityPaused = true
         activityResumed = false
+        if (NATIVE_PICKERS) scene.dismissPicker()
         if (ExactClipboardWriter.selected) clipboard?.setResumed(false)
         if (::canvasView.isInitialized) canvasView.onSurfaceActivityChanged(false)
         if (::dialogHost.isInitialized) dialogHost.onActivityActiveChanged(false)
@@ -854,6 +855,7 @@ class ExactActivity : PageActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (NATIVE_PICKERS) scene.dismissPicker()
         windowInsets.resample()
         val nextDark = isNightMode(newConfig)
         val paletteChanged = themeState.updateFrom(this)
@@ -1261,7 +1263,7 @@ class ExactActivity : PageActivity() {
     private fun nowMs(): Long = (SystemClock.uptimeMillis() - bootStartMs).coerceAtLeast(0L)
 
     override fun onDestroy() {
-        if (DATE_PICKERS) scene.dismissPicker()
+        if (NATIVE_PICKERS) scene.dismissPicker()
         scene.layoutMotion.clear()
         deadlineWake.onDestroy()
         if (EXACT_WALL_CLOCK) wallClock?.onDestroy()
