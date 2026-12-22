@@ -126,9 +126,12 @@ declaration = use | type | enum | fn | data
             | style | keyframes | theme | font | sound | timeline
             | decoration | atom | color-profile
             | app | routes | component | members | assert | preview ;
+members     = "members" NAME block(member) ;
 ```
 
-`members Name:` splits a component's members (`state`, `derive`, `resource`, `mutation`, `action`, `task`, `sequence`, `tool`) into a separate file loaded with `members "./path.contract"` inside the component. Tests (`test`) and top-level properties (`always`, `after` and `never`) go in a [test file](testing.md) beside the app; a component can also declare `always`, `after` and `never` inside its body.
+To split a component across files, write its [members](#components-and-actions) in a separate file under `members Name:`, where `Name` is the component's name. Load the file with `members "./path.contract"` inside the component.
+
+Write tests (`test`) and top-level properties (`always`, `after` and `never`) in a [test file](testing.md) beside the app. A component can also declare properties inside its body.
 
 ### use
 
@@ -177,7 +180,7 @@ component App:
       button("Rate it 5", press=rate)
 ```
 
-`exact check web` refuses this minimal example because it has no dynamic view region, resource, route or timer, so it compiles on the scalar fast path. See [Restrictions on the web](#restrictions-on-the-web).
+`exact check web` refuses this example on the [scalar fast path](#restrictions-on-the-web).
 
 - Build a record with its type's name and every field: `Book(title="Dune", rating=4)`. A missing field is refused (`type-record-missing`). Contract has no `{ … }` record literal.
 - An enum's cases start with a capital letter and can carry typed fields (without `where`). A string enum lists quoted strings instead, and `*` marks its default.
@@ -360,7 +363,7 @@ color-profile = "color-profile" "--" NAME row ;
 - `theme` names colours for the app. [Name colours, lengths and modes](forma.md) covers `app.forma`, which does more.
 - A `font` names a TTF or OTF file. A face starts with its whole-number weight (`1` to `1000`), or the lighter and heavier ends of a variable font's weight range (`syntax-font-weight`).
 - `sound` registers a WAV file under `assets/` (16-bit int or 32-bit float PCM, 1 or 2 channels, 8 to 96 kHz, up to 10 seconds).
-- `timeline` declares a named animation clock (`-exact-clock(Name)`), referenced unquoted with `animation-timeline=Name` (CSS scroll and view timelines use quoted `--dashed` names or `scroll(…)` / `view(…)` instead). `exact check` refuses `animation-timeline` on all five hosts today, and the web refuses named clocks specifically.
+- `timeline Beat` names an animation clock. The compiler reads `animation-timeline=Beat` as `-exact-clock(Beat)`. All five hosts refuse that clock. The web accepts [CSS scroll and view timelines](../../@main/web/ELEMENTS-AND-STYLES.md) such as `animation-timeline="--feed"`, `animation-timeline="scroll()"` and `animation-timeline="view()"`.
 - `decoration` styles a range of text in a plain `textarea`. All five hosts refuse `decorations` today.
 - `atom` styles an inline token in Markdown `text` or `textarea` (`markup="markdown"`). It takes `prefix="@"`, `link="user:"` or `link="relative"`, optional `role="button"` or `role="link"`, and `:hover` or `:checked` state blocks. The web and Linux refuse elements that use `atoms`.
 - `color-profile` registers an ICC profile with `src="assets/…"` and optional `rendering-intent` (`"relative-colorimetric"`, `"absolute-colorimetric"`, `"perceptual"` or `"saturation"`).
@@ -445,7 +448,7 @@ A `component` holds state, actions and a view. [Components and actions](#compone
 
 ```text
 app        = "app" NAME [ "uses" "[" [ capability { "," capability } [ "," ] ] "]" ] NL ;
-capability = "http" "(" STRING ")" | "routes" | "timers" | "storage" | named-cap ;
+capability = "http" "(" STRING ")" | "routes" | "timers" | "storage" | NAME ;
 ```
 
 `app App uses [http("https://api.example.com"), timers]` names the root component (reordering it ahead of earlier components; an unknown component fails with `syntax-app-unknown-root`) and states what the app may use. Omitting `uses […]` declares an empty capability list. Built-in named capabilities are `audio`, `camera`, `clipboard`, `files`, `haptics`, `midi`, `open-url`, `share`, `wakelock` and `window`, plus any declared module name (an unknown name fails with `analyze-unknown-capability`). The compiler refuses a use that the list leaves out (`analyze-undeclared-capability`).
@@ -455,7 +458,9 @@ capability = "http" "(" STRING ")" | "routes" | "timers" | "storage" | named-cap
 ```text
 assert   = "assert" expr [ "===" expr ] NL
          | "assert" NAME "(" [ named-args ] ")" block( "do" NAME [ "(" [ args ] ")" ] NL | "expect" expr [ "===" expr ] NL ) ;
-preview  = "preview" STRING [ "(" [ named-args ] ")" ] [ ":" ] NL INDENT [ provide ] { node } DEDENT ;
+preview  = "preview" STRING [ "(" [ named-args ] ")" ] [ ":" ] NL INDENT [ provide ] node DEDENT ;
+provide  = "provide" block( NAME "=" expr NL ) ;
+named-args = NAME "=" expr { "," NAME "=" expr } [ "," ] ;
 ```
 
 ```contract
@@ -480,7 +485,7 @@ preview "Dark" (scheme="dark"):
 
 An `assert` runs when the file compiles. A false top-level assertion fails with `assert-failed`, a false `expect` in a component scenario fails with `assert-state-failed`, and a type mismatch fails with `type-assert-mismatch`. `===` is valid only in `assert` and scenario `expect` lines. `assert Component(…)` names an uppercase component with `prop=expr` arguments (no positional arguments), and `do action` can omit `()`.
 
-A `preview` draws a component in [Studio](studio.md). It accepts an optional leading `provide:` block inside its body and these options: `width`, `height`, `scheme` (`"light"` or `"dark"`), `text-scale`, `reduced-motion` (`bool`) and `now` (epoch ms); unknown options fail with `preview-unknown-option`.
+A `preview` shows one root node. An optional `provide:` block supplies values to that node. The options are `width`, `height` and `text-scale` (positive numbers), `scheme` (`"light"` or `"dark"`), `reduced-motion` (a boolean) and `now` (milliseconds since the epoch). Run `contract previews app.contract --verify` to check the preview. It reports unknown options as `preview-unknown-option`.
 
 ## Components and actions
 
@@ -566,10 +571,11 @@ resource = "resource" NAME "=" call
            [ "for" NAME "in" expr [ "key" "=" expr ] ]
            [ "with" expr { "," expr } ]
            [ "pages" NAME ":" type-expr "next" ( NAME | "(" NAME "," NAME ")" ) "=>" expr "limit" NUMBER ]
-           [ "when" expr ]
-           [ "as" ( "shape" type-expr | "remote" "X3RS" ) ]
-           [ "else" ( "empty" "(" [ args ] ")" | call ) ]
-           [ "transient" ] [ "keep" ] [ "when" expr ] [ "keep" ] NL ;
+           ( "when" expr options [ "keep" ]
+           | options [ "keep" [ "when" expr ] | "when" expr [ "keep" ] ] ) NL ;
+options  = [ "as" ( "shape" type-expr | "remote" "X3RS" ) ]
+           [ "else" ( "empty" "(" [ named-args ] ")" | call ) ]
+           [ "transient" ] ;
 mutation = "mutation" NAME [ "as" ( "shape" type-expr | "remote" "X3RS" ) ] [ "queue" | "parallel" ]
            [ "refreshes" NAME { "," NAME } ] [ "then" NAME ]
            [ "on" "failed" "(" NAME ")" block( statement ) ] ;
@@ -899,7 +905,7 @@ component App:
       button("Grow", press=grow)
 ```
 
-`exact check web` refuses this minimal example because it has no dynamic view region, resource, route or timer, so it compiles on the scalar fast path. See [Restrictions on the web](#restrictions-on-the-web).
+`exact check web` refuses this example on the [scalar fast path](#restrictions-on-the-web).
 
 Use the form in braces anywhere an expression goes. For an option, put `case some(x)` first and `case none` second. An indented `match` expression works for an enum or `string` (with `_:`) as the result of a `fn` body (including an indented `fn ... =` body) or one of its `if` branches; options use the braced form.
 
@@ -1000,10 +1006,10 @@ If a child cannot own a request or task, declare it in the root and pass the val
 
 ### Restrictions on the web
 
-The web compiler uses two script paths:
+The web compiler chooses a script based on the whole page. Run `exact check web` on the app you plan to publish. A smaller example can take a different path.
 
-- **Scalar fast path:** for minimal apps with no changing view region (`if`, `for`, `match`), resource, mutation, route, timer, `persist` or host command, `exact check web` refuses non-scalar state (records, tagged enums, options, lists), `??`, `match` expressions and event handlers beyond one scalar parameter (`web.static-required`).
-- **Transactional path:** apps with any changing view region, resource, mutation, route, timer, `persist` or host command use the transactional script, which supports record, tagged enum, option and list state, `??`, `match` expressions and event records.
+- The **scalar fast path** handles simple updates such as incrementing a counter. It refuses non-scalar state (records, tagged enums, options and lists), `??`, `match` expressions and handlers that take a record or more than one scalar parameter (`web.static-required`).
+- The **transactional path** supports non-scalar state, `??`, `match` expressions and event records. A mutation, a state with `persist` or a `press` handler that takes a `MouseEvent` can select this path.
 
 On both web paths, `exact check web` refuses `on failed(e):` on a mutation (`web.input-invalid`), `sequence`, sending and assigning the same mutation in one action (`web.static-required`), and these standard functions in browser expressions: `sin`, `cos`, `formatDecimal`, `calendarDiff`, `params`, `frame`, `measure`, `rangeFrame`, `elementFromPoint`, `elementsFromPoint` and `sharedFiles`.
 
@@ -1218,7 +1224,9 @@ component App:
 
 Here `"name"` is the written argument, `value` the event's value and `event` its record. An action with the wrong parameters is refused, and the message shows the ones to declare (`analyze-handler-arity`).
 
-The tables give the values in order. **Hosts** lists the hosts whose `exact check` accepts the event. A host may not send it yet: see [Interactions across hosts](interactions.md).
+The tables give the values in order. **Hosts** lists the hosts whose `exact check` accepts the event. See [Interactions across hosts](interactions.md) for which events each host sends.
+
+On the web, a handler that takes a record can require the [transactional path](#restrictions-on-the-web). For example, a page on the scalar fast path can handle `contextmenu` without an argument but refuses a handler that takes its `PointerEvent`.
 
 ### Controls
 
@@ -1436,7 +1444,7 @@ A host can accept a command and do nothing. For example, `haptic` plays only on 
 
 | Command | Does | Hosts |
 | --- | --- | --- |
-| `preventDefault()` | Stops what the host does for the event. | All five on `press`, `keydown`, `keyup`, `keycapture` and `contextmenu`. Web also on pointer events, `wheel`, `cancel` and `beforeunload`; macOS also on `wheel` (unconditionally, outside any branch). |
+| `preventDefault()` | Prevents the event's default action where the host supports it. | All five on `press`, `keydown`, `keyup`, `keycapture`, `contextmenu` and a dialog's `cancel`. Web and macOS also accept it on pointer events and `wheel`. On macOS, call it before any branch in a `wheel` handler. The web also accepts it on `beforeunload`. |
 | `stopPropagation()` | Keeps the event from the elements around this one. | Web, iOS and macOS on `keydown` and `keycapture`. Web also on `keyup`, `press`, `contextmenu` and pointer events. |
 
 ### Scrolling
@@ -1488,7 +1496,7 @@ A host can accept a command and do nothing. For example, `haptic` plays only on 
 
 | Command | Does | Hosts |
 | --- | --- | --- |
-| `postMessage(text, target)` | Sends text to a `canvas` (by surface name) or an `iframe` (by element `id`). | macOS and Android (`canvas` or `iframe`; macOS `iframe` needs a local HTML file or `data:text/html` with `sandbox="allow-scripts"`). Web, iOS and Linux accept it on a `canvas` with a drawing module or a game. |
+| `postMessage(text, target)` | Sends text to a `canvas` by surface name or an `iframe` by element `id`. | macOS and Android accept either target. A macOS `iframe` needs a local HTML file or `data:text/html` with `sandbox="allow-scripts"`. Web, iOS and Linux accept a game surface declared in `worlds`. |
 | `sendGameMessage(surface, topic, payload[, reply])` | Sends a message to a game (`surface` and nonempty `topic` are string literals). | Web, in an app that [mounts a game](../../@main/web/GAME-INPUT.md) |
 | `reload(id[, ignoreCache=])` | Loads an `iframe` again. | macOS (with a local HTML file or `data:text/html`), Android |
 | `navigate(id, url)`, `traverseHistory(id, delta)`, `stopLoading(id)` | Moves an `iframe` to a page, moves through its history, or stops it loading. | None yet |
