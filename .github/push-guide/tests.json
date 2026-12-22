@@ -1,0 +1,84 @@
+{
+  "source": {
+    "pin": "150b8eafa27d7176d76e233032dae17bd05d6f06",
+    "tree": "9296c57195d6c8a4adf4baad28cc3daa2177b094",
+    "parent": "26608fc0a4e46023db201f4ebffbca3fdb494d4a"
+  },
+  "trials": {
+    "duo": {
+      "before": {
+        "pin": "26608fc0a4e46023db201f4ebffbca3fdb494d4a",
+        "tree": "a2213252dc99302e779abc961c21e317a3a5d3bd",
+        "parent": "09e08003eb24b3e43ac454028ef3f48db9e037c0"
+      },
+      "after": {
+        "pin": "150b8eafa27d7176d76e233032dae17bd05d6f06",
+        "tree": "9296c57195d6c8a4adf4baad28cc3daa2177b094",
+        "parent": "26608fc0a4e46023db201f4ebffbca3fdb494d4a"
+      },
+      "tests": [
+        [
+          "navigation_phase",
+          "viewport_work::duo_scroll_policies_follow_the_controller_guide"
+        ],
+        [
+          "navigation_phase",
+          "viewport_work::moving_edge_applies_bar_settings_and_moves_the_first_row_once"
+        ]
+      ]
+    },
+    "fit": {
+      "before": {
+        "pin": "4c0eb8bc1f6efaebcb60b50a44947fc75c5b46c3",
+        "tree": "6c26d13c7cb977039fb9434916614a2521096cb3",
+        "parent": "150b8eafa27d7176d76e233032dae17bd05d6f06 de622c4917a2ccffc09f580fdbfa7af8020fff2d",
+        "merge": {
+          "patch": "de622c4917a2ccffc09f580fdbfa7af8020fff2d",
+          "message": "Test the current image visitor with only the page test",
+          "identity": "Exact app test <trial@example.invalid> 1797949697 +0000"
+        }
+      },
+      "after": {
+        "pin": "73f09ec3941cae89725379bebdfe33b06a54f834",
+        "tree": "6f9d93f0e50344d31ce5783e9d3116e8895194b9",
+        "parent": "150b8eafa27d7176d76e233032dae17bd05d6f06 3d016cda594438abf25e8474e8f7ce8343a22394",
+        "merge": {
+          "patch": "3d016cda594438abf25e8474e8f7ce8343a22394",
+          "message": "Test the current image visitor with the page fix",
+          "identity": "Exact app test <trial@example.invalid> 1797949697 +0000"
+        }
+      },
+      "tests": [
+        [
+          "navigation_phase",
+          "painted_repairs::a_new_scroll_link_opens_on_the_first_press_after_go"
+        ]
+      ]
+    },
+    "mac": {
+      "after": {
+        "pin": "150b8eafa27d7176d76e233032dae17bd05d6f06",
+        "tree": "9296c57195d6c8a4adf4baad28cc3daa2177b094",
+        "parent": "26608fc0a4e46023db201f4ebffbca3fdb494d4a"
+      },
+      "tests": [
+        [
+          "appkit_hardware",
+          "reorder::reorder_virtual_rows_by_key"
+        ],
+        [
+          "appkit_hardware",
+          "reorder::reorder_past_recycled_rows"
+        ]
+      ]
+    }
+  },
+  "runtime": {
+    "version": "26.5",
+    "build": null,
+    "variants": [
+      "arm64",
+      "universal"
+    ]
+  }
+}
