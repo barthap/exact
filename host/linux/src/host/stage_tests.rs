@@ -169,11 +169,11 @@ fn seeded_measured_seek_retires_when_the_reader_moves() {
     ];
     host.command("scrollIntoView", &args).unwrap();
     host.apply_aims();
-    assert_eq!(host.offset(feed), 680.);
+    assert_eq!(host.offsets(feed)[1], 680.);
     assert_eq!(host.aimed.len(), 1);
     host.user_scroll(feed, 120., 680.);
     host.settle().unwrap();
     host.frame().unwrap();
-    assert_eq!(host.offset(feed), 120.);
+    assert_eq!(host.offsets(feed)[1], 120.);
     assert!(host.aimed.is_empty());
 }

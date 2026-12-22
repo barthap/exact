@@ -40,8 +40,8 @@ pub use win32::run_animated;
 pub use win32::run_desktop;
 #[cfg(windows)]
 pub use win32::{
-    Bitmap, blit, client_size, paint_window, run, run_program, run_with_calls, with_window,
-    with_window_class,
+    blit, client_size, paint_window, run, run_program, run_with_calls, with_window,
+    with_window_class, Bitmap,
 };
 
 #[cfg(all(windows, feature = "directwrite"))]

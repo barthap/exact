@@ -597,7 +597,9 @@ pub(crate) fn runtime(plan: &crate::plan::Plan, dom: &mut String) -> Result<(), 
         for b in crate::plan::bindings(plan, &node) {
             if b.kind == exact_plan::BindingKind::Prop {
                 enable |= b.id == PropId::Disabled as u16
-                    && plan.events(&node).any(|e| e == exact_plan::EventKind::Press)
+                    && plan
+                        .events(&node)
+                        .any(|e| e == exact_plan::EventKind::Press)
                     && removes_attribute(site, b);
                 muted |= b.id == PropId::Muted as u16;
                 presence = presence || removes_attribute(site, b);
@@ -624,10 +626,15 @@ pub(crate) fn runtime(plan: &crate::plan::Plan, dom: &mut String) -> Result<(), 
         };
         // The data writer consumes null before the ordinary attribute guard.
         let data = crate::bindings::data_attr_step(plan);
-        if enable && (!plan.mutations.is_empty()
-            || crate::plan::has_prop(plan.view_bindings(), PropId::Destructive))
+        if enable
+            && (!plan.mutations.is_empty()
+                || crate::plan::has_prop(plan.view_bindings(), PropId::Destructive))
         {
-            let first = if !data.is_empty() && dom.contains(data) { data } else { &from };
+            let first = if !data.is_empty() && dom.contains(data) {
+                data
+            } else {
+                &from
+            };
             let renew = "if(name==='disabled'&&value===null&&node.disabled&&node.localName==='button')node._pressToken={enabled:performance.now()};";
             hook(dom, first, &format!("{renew}{first}"), "button enable")?;
         }

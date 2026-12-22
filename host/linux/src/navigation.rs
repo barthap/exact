@@ -15,15 +15,13 @@ pub(crate) struct Navigation {
 }
 
 impl Navigation {
-    pub fn read(
-        scene: &Snapshot,
-        companion: &TerminalCompanion,
-        palette: Palette,
-    ) -> Self {
+    pub fn read(scene: &Snapshot, companion: &TerminalCompanion, palette: Palette) -> Self {
         let mut result = Self::default();
         let entries = scene.entries();
         let active = entries.iter().rfind(|(entry, _)| entry.stack().is_some());
-        result.visit = active.or_else(|| entries.last()).map_or(0, |(entry, _)| entry.visit);
+        result.visit = active
+            .or_else(|| entries.last())
+            .map_or(0, |(entry, _)| entry.visit);
         result.hidden.extend(scene.cover_roots());
 
         // An inactive panel can still cover the editor before any of its
