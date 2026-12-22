@@ -78,11 +78,34 @@ const val OPAQUE_OPACITY_THRESHOLD = 0.99f
 const val MAX_SCENE_DEPTH = 256
 
 // Canonical `exact_scene::Role` wire ordinals (`scene/tables/scene.json`).
-const val FIT_FILL = 0
-const val FIT_CONTAIN = 1
-const val FIT_COVER = 2
-const val FIT_NONE = 3
-const val FIT_SCALE_DOWN = 4
+const val ROLE_NONE = 0
+const val ROLE_TEXT = 1
+const val ROLE_HEADING = 2
+const val ROLE_BUTTON = 3
+const val ROLE_TEXTBOX = 4
+const val ROLE_LIST = 5
+const val ROLE_IMAGE = 6
+const val ROLE_ALERT = 7
+const val ROLE_CHECKBOX = 15
+const val ROLE_COMBOBOX = 18
+const val ROLE_LINK = 39
+const val ROLE_LISTBOX = 40
+const val ROLE_LOG = 42
+const val ROLE_MENU = 47
+const val ROLE_MENUITEM = 49
+const val ROLE_MENUITEM_CHECKBOX = 50
+const val ROLE_MENUITEM_RADIO = 51
+const val ROLE_OPTION = 55
+const val ROLE_PROGRESSBAR = 57
+const val ROLE_RADIO = 58
+const val ROLE_SEARCHBOX = 66
+const val ROLE_SLIDER = 70
+const val ROLE_SPINBUTTON = 71
+const val ROLE_STATUS = 72
+const val ROLE_SWITCH = 77
+const val ROLE_TAB = 78
+const val ROLE_TABLIST = 80
+const val ROLE_TOOLBAR = 85
 
 const val MASK_GEOM = 1 shl 0
 const val MASK_PAINT = 1 shl 1
@@ -395,7 +418,7 @@ class SceneState : PlacementOwner() {
             clearPickers()
         }
         imageNodesByUrl.clear()
-        tabBar = 0
+        if (NATIVE_CONTROLS) tabBar = 0
         editableIds.clear()
         toolbarIds?.clear()
         _liveRegionIds?.clear()
@@ -491,7 +514,7 @@ class SceneState : PlacementOwner() {
         } else {
             for (id in removedIds) {
                 scrollRequests?.remove(id)
-                if (tabBar == id) tabBar = 0
+                if (NATIVE_CONTROLS && tabBar == id) tabBar = 0
                 val old = nodes.remove(id)
                 toolbarIds?.remove(id)
                 if (DATE_PICKERS) removePicker(id)
@@ -623,7 +646,9 @@ class SceneState : PlacementOwner() {
                 node.role = buf.get().toInt() and 0xFF
                 if (NATIVE_CONTROLS) indexToolbar(node)
                 node.flags = buf.int
-                if (node.flags and FLAG_TAB_BAR != 0) tabBar = id else if (tabBar == id) tabBar = 0
+                if (NATIVE_CONTROLS) {
+                    if (node.flags and FLAG_TAB_BAR != 0) tabBar = id else if (tabBar == id) tabBar = 0
+                }
                 check((node.flags and (FLAG_AX_EXPANDED or FLAG_AX_COLLAPSED)) != (FLAG_AX_EXPANDED or FLAG_AX_COLLAPSED)) {
                     "contradictory FLAG_AX_EXPANDED and FLAG_AX_COLLAPSED for node $id"
                 }
