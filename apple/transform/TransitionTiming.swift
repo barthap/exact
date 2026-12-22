@@ -59,8 +59,9 @@ extension CABasicAnimation {
   // Use the old curve, including overshoot that opacity clamps at presentation.
   fileprivate func progress(at now: CFTimeInterval) -> Double {
     guard !(self is CASpringAnimation), duration > 0 else { return 1 }
+    // Core Animation resolves a zero begin time at commit.
+    if beginTime == 0 || now <= beginTime { return 0 }
     let x = (now - beginTime) / duration
-    if x <= 0 { return 0 }
     guard x < 1, let timingFunction else { return 1 }
     var p = [Float](repeating: 0, count: 2)
     var q = p

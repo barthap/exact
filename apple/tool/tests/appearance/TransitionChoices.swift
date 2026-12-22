@@ -22,7 +22,9 @@ extension SessionView {
     row.node = id
     row.transitions = 2
     row.scale = 1
-    func update(_ target: Float, _ seconds: Float, _ curve: UInt32, hold: Double = 0) {
+    func update(
+      _ target: Float, _ seconds: Float, _ curve: UInt32, hold: Double = 0, commit: Bool = true
+    ) {
       row.opacity_timing.duration = seconds
       row.opacity_timing.curve = curve
       snapshot.transform = row
@@ -30,7 +32,7 @@ extension SessionView {
       presenter.sync(id, on: self)
       presenter.finish(in: self)
       layer.timeOffset += hold
-      CATransaction.flush()
+      if commit { CATransaction.flush() }
     }
     func sample(_ elapsed: Double, _ expected: Float, _ label: String) {
       layer.timeOffset += elapsed
@@ -65,6 +67,12 @@ extension SessionView {
     sample(0.25, 1, "release complete")
     update(0.5, 0.11, 0)
     sample(0.055, 0.75, "half press")
+    update(1, 0.5, 3, commit: false)
+    update(0.5, 0.11, 0)
+    sample(0.0275, 0.625, "reversal before commit")
+    update(1, 0, .max)
+    update(0.5, 0.11, 0)
+    sample(0.055, 0.75, "half press after reset")
     update(1, 0.5, 3)
     sample(0.125, 0.9212, "first reversal")
     update(0.5, 0.11, 0)
