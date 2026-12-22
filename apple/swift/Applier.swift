@@ -216,6 +216,7 @@ final class SessionView: UIView {
   #if CAPTURED_SHOWN
     var postedRuns = 0, settledRuns = 0
     var unappliedFrame = false
+    var projectionError: String?
   #elseif FIELD
     var postedRuns = 0
   #endif
@@ -788,7 +789,7 @@ final class SessionView: UIView {
       composingFields.removeAll()
     #endif
     #if CAPTURED_SHOWN
-      (postedRuns, settledRuns, unappliedFrame) = (0, 0, false)
+      (postedRuns, settledRuns, unappliedFrame, projectionError) = (0, 0, false, nil)
     #elseif FIELD
       postedRuns = 0
     #endif

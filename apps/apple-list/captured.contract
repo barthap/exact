@@ -18,6 +18,10 @@ component App:
     if requests == 2:
       destination = "relative"
     requests = requests + 1
+  action repair:
+    destination = "/"
+  task restore when requests == 3:
+    after(1000, repair)
   task debounce when searching && draft != "" key=draft:
     after(300, seek)
   view:

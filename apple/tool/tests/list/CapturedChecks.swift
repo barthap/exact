@@ -547,6 +547,9 @@ private func runCallbacks(holding frame: CFRunLoopObserver) async {
     {
       failures.append("unchanged menu returned \(titles)")
     }
+    guard exact_session_live_clock(raw, { fixtureUptime.get() }) else {
+      throw NSError(domain: "menu recovery needs a live clock", code: 1)
+    }
     // The third aim commits, but a relative destination elsewhere prevents projection.
     try open()
     try await settle(host)
@@ -556,6 +559,22 @@ private func runCallbacks(holding frame: CFRunLoopObserver) async {
       || host.postedRuns != 0 || host.settledRuns != 0
     {
       failures.append("refused menu returned \(titles)")
+    }
+    // The timer restores exactly the displayed rows. The next aim needs no new revision.
+    guard let arm = host.wake.arm else {
+      throw NSError(domain: "menu recovery did not arm", code: 1)
+    }
+    fixtureUptime.withValue(arm.due) { host.wake.fire(host, arm, now: arm.due) }
+    try await settle(host)
+    let repaired = try state(host)
+    try open()
+    try await settle(host)
+    let recovered = try state(host)
+    if titles != [["After"], ["After"], [], ["After"]] || repaired.turns != failed.turns + 1
+      || recovered.turns != repaired.turns + 1 || recovered.revision != failed.revision
+      || host.failure != nil || host.postedRuns != 0 || host.settledRuns != 0
+    {
+      failures.append("repaired menu returned \(titles)")
     }
   }
 

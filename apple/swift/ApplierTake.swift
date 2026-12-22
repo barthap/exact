@@ -116,7 +116,8 @@ extension SessionView {
     let sequence = takeSequence
     let error = taken == nil ? sessionError() : ""
     #if CAPTURED_SHOWN
-      if taken != nil || !error.isEmpty { unappliedFrame = true }
+      if taken != nil { unappliedFrame = true }
+      if !error.isEmpty { projectionError = error }
       // Only this prefix can settle here. UIKit can drain more inputs during apply.
       var drained = settledRuns
       while drained < postedRuns, !exact_session_has_posted_run(session, postedRuns - drained) {
@@ -145,8 +146,13 @@ extension SessionView {
       guard sequence == takeSequence else { return }
       if error.isEmpty {
         #if CAPTURED_SHOWN
+          // A blocked revision also returns no rows. A repaired projection has no revision in flight.
           guard !unappliedFrame else { return }
-          settledRuns = drained
+          if let projectionError, failure?.text == projectionError {
+            failure?.removeFromSuperview()
+            failure = nil
+          }
+          (settledRuns, projectionError) = (drained, nil)
         #endif
         settleFoldDisplay(self)
         syncTestIdentifiers(session)
@@ -369,7 +375,7 @@ extension SessionView {
     }
     CFRunLoopAddObserver(CFRunLoopGetMain(), acknowledgement, .commonModes)
     #if CAPTURED_SHOWN
-      (settledRuns, unappliedFrame) = (drained, false)
+      (settledRuns, unappliedFrame, projectionError) = (drained, false, nil)
     #endif
   }
 
@@ -519,7 +525,8 @@ extension SessionView {
         // A requested publication must succeed. Menus also need their delivery receipt.
         let completed =
           settled
-          ? (menu == 0 || delivered) : !publish && ready && delivered && !self.unappliedFrame
+          ? (menu == 0 || delivered)
+          : !publish && ready && delivered && !self.unappliedFrame && self.projectionError == nil
       #else
         let completed = ready && delivered
       #endif
