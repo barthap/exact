@@ -29,7 +29,8 @@ class NativeTabsTest {
     private val draft = EditText(activity)
     private val scene = SceneState()
     private val sent = mutableListOf<Int>()
-    private val press = NativePress(scene, { true }, { it() }) { _, id, _ -> sent.add(id) }
+    private val posted = ArrayDeque<() -> Unit>()
+    private val press = NativePress(scene, { true }, posted::addLast) { _, id, _ -> sent.add(id) }
     private val root = ExactControls(page, scene, press)
     private val samples = mutableListOf<WindowSample>()
     private val row = SceneNode(1).apply {
@@ -93,16 +94,26 @@ class NativeTabsTest {
         check(bar.selectedItemId == 10 && bar.menu.getItem(0).icon != null)
         val next = bar.findViewById<View>(20)
         check(next.createAccessibilityNodeInfo().contentDescription == "Week")
+        check(next.requestFocusFromTouch())
         next.performClick()
+        posted.removeFirst()()
         check(sent == listOf(20) && bar.selectedItemId == 10)
+        next.performClick()
+        bar.findViewById<View>(30).performClick()
         scene.nodes.getValue(10).flags = FLAG_PRESSABLE
         scene.nodes.getValue(20).flags = FLAG_PRESSABLE or FLAG_AX_SELECTED
         root.sync()
+        check(root.getChildAt(1) === bar && next.hasFocus())
         check(bar.selectedItemId == 20 && next.isSelected)
+        while (posted.isNotEmpty()) posted.removeFirst()()
+        check(sent == listOf(20, 30))
+        next.performClick()
+        posted.removeFirst()()
+        check(sent == listOf(20, 30, 20))
         scene.tabBar = 0
         root.sync()
         next.performClick()
-        check(!row.nativeControl && root.childCount == 1 && sent == listOf(20))
+        check(!row.nativeControl && root.childCount == 1 && posted.isEmpty() && sent == listOf(20, 30, 20))
     }
 
     @Test fun anAccessibilityClickSupersedesAHeldKeyOnAnotherTab() {
@@ -121,6 +132,8 @@ class NativeTabsTest {
             android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, null))
         key(KeyEvent.ACTION_UP)
         shadowOf(Looper.getMainLooper()).idle()
+        check(posted.size == 1)
+        posted.removeFirst()()
         check(sent == listOf(30)) { "Expected only the spoken tab, got $sent" }
     }
 
