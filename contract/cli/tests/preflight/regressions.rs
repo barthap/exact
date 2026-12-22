@@ -1388,3 +1388,60 @@ component App:
     app.write("app.contract", &source(""));
     contract::compile_path_ported_for_target(&path, "ios").unwrap();
 }
+
+#[test]
+fn native_media_refuses_saved_files_at_the_source() {
+    let app = App::new();
+    app.manifest(&json!({"app":{"id":"example.clips","name":"Clips"}}));
+    app.write(
+        "source.contract",
+        "fn saved(name: string) -> string = `app:/cache/${name}.mp4`\n",
+    );
+    let path = app.0.join("app.contract");
+    let source = |media: &str| {
+        format!(
+            r#"use saved from "./source.contract"
+component App:
+  state name = "clip"
+  view:
+    column:
+      image "app:/data/photo.jpg" alt="Photo"
+      video src="assets/clip.mp4"
+      video (saved(name) == "" ? "assets/empty.mp4" : "https://example.org/movie.mp4")
+{media}
+"#
+        )
+    };
+    app.write(
+        "app.contract",
+        &source(
+            r#"      video src="app:/data/clip.mp4"
+      video (name == "" ? "assets/clip.mp4" : saved(name))
+      video ("app:/tmp/" + name)"#,
+        ),
+    );
+    for target in ["ios", "android", "macos"] {
+        let errors = contract::compile_path_ported_for_target(&path, target)
+            .err()
+            .unwrap_or_else(|| panic!("{target} admitted a saved video"));
+        assert_eq!(errors.len(), 3, "{target} {errors:?}");
+        for (line, error) in [9, 10, 11].into_iter().zip(errors) {
+            assert_eq!(error.id, "native-media-app-file");
+            assert_eq!(error.file.as_deref(), Some(path.as_path()));
+            assert_eq!(error.span.line, line);
+            assert!(error.message.contains("assets/clip.mp4"));
+        }
+    }
+    contract::compile_path_ported_for_target(&path, "web").unwrap();
+    contract::compile_path_ported(&path).unwrap();
+    let audio = |src: &str| app.write("app.contract", &source(&format!("      audio {src}")));
+    audio(r#"src="app:/tmp/note.wav""#);
+    let errors = contract::compile_path_ported_for_target(&path, "ios")
+        .err()
+        .unwrap();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].id, "native-media-app-file");
+    assert!(errors[0].message.contains("assets/note.wav"));
+    audio(r#""app:/assets/note.wav""#);
+    contract::compile_path_ported_for_target(&path, "ios").unwrap();
+}

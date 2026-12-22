@@ -276,21 +276,28 @@ fn refused_data_header(prefix: &str) -> bool {
     })
 }
 
+fn saved_file_prefix(text: &str) -> bool {
+    ["app:/data/", "app:/cache/", "app:/tmp/"]
+        .iter()
+        .any(|root| text.starts_with(root))
+}
+
 // Follow possible prefixes of the result, skipping conditions and payloads.
 // Preflight runs before type checking, so a cycle of calls must terminate.
-fn refused_image_data_url<'a>(
+fn source_prefix_matches<'a>(
     unit: usize,
     src: &'a Expr,
     imports: Option<&ImportScopes>,
     body: impl Fn(&str) -> Option<(usize, &'a Expr)>,
+    matches: fn(&str) -> bool,
 ) -> bool {
     let mut pending = vec![(unit, src)];
     let mut called = BTreeSet::new();
     while let Some((unit, expr)) = pending.pop() {
         match expr {
-            Expr::Str(text, _) if refused_data_header(text) => return true,
+            Expr::Str(text, _) if matches(text) => return true,
             Expr::Template(parts, _) => match parts.first() {
-                Some(TemplatePart::Text(text)) if refused_data_header(text) => return true,
+                Some(TemplatePart::Text(text)) if matches(text) => return true,
                 Some(TemplatePart::Expr(first)) => pending.push((unit, first)),
                 _ => {}
             },
@@ -705,7 +712,10 @@ impl Loader<'_, '_> {
         for &(unit, index) in &reached {
             for node in Node::walk(&self.units[unit].file.components[index].view) {
                 let Node::Element {
-                    tag, positional, ..
+                    tag,
+                    positional,
+                    attrs,
+                    ..
                 } = node
                 else {
                     continue;
@@ -715,22 +725,46 @@ impl Loader<'_, '_> {
                         scoped(imports.as_ref(), unit, super::Kind::Component, tag).to_owned(),
                     );
                 }
-                if !primary || tag != "image" {
+                if !primary {
                     continue;
                 }
-                let Some(src) = positional.first() else {
-                    continue;
+                let src = match tag.as_str() {
+                    "image" => positional.first(),
+                    "video" | "audio" => positional
+                        .first()
+                        .or_else(|| attrs.iter().find(|a| a.name == "src").map(|a| &a.value)),
+                    _ => None,
                 };
-                match target {
-                    Some("android") => check_android_image(src, &mut self.edge_errors),
-                    Some("ios")
-                        if refused_image_data_url(unit, src, imports.as_ref(), |name| {
-                            functions.get(name).copied()
-                        }) =>
-                    {
+                let Some(src) = src else { continue };
+                let has_prefix = |matches| {
+                    source_prefix_matches(
+                        unit,
+                        src,
+                        imports.as_ref(),
+                        |name| functions.get(name).copied(),
+                        matches,
+                    )
+                };
+                match (tag.as_str(), target) {
+                    ("image", Some("android")) => check_android_image(src, &mut self.edge_errors),
+                    ("image", Some("ios")) if has_prefix(refused_data_header) => {
                         self.edge_errors.push(super::name_error(
                             "ios-image-data-url",
                             "iOS cannot load this image data URL. For SVG, bind `d` and `fill` on a `path` inside an inline `svg`. For raster images, use a PNG asset.".into(),
+                            src.span(),
+                        ));
+                    }
+                    ("video", Some("ios" | "macos" | "android")) | ("audio", Some("ios"))
+                        if has_prefix(saved_file_prefix) =>
+                    {
+                        let example = if tag == "video" {
+                            "assets/clip.mp4"
+                        } else {
+                            "assets/note.wav"
+                        };
+                        self.edge_errors.push(super::name_error(
+                            "native-media-app-file",
+                            format!(r#"The native `{tag}` player cannot read files saved by the app. Use a bundled file such as `src="{example}"` or an HTTPS URL."#),
                             src.span(),
                         ));
                     }
