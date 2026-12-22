@@ -214,6 +214,7 @@ final class SessionView: UIView {
   #endif
   #if CAPTURED_SHOWN
     var postedRuns = 0, settledRuns = 0
+    var unappliedFrame = false
   #elseif FIELD
     var postedRuns = 0
   #endif
@@ -798,7 +799,7 @@ final class SessionView: UIView {
       composingFields.removeAll()
     #endif
     #if CAPTURED_SHOWN
-      (postedRuns, settledRuns) = (0, 0)
+      (postedRuns, settledRuns, unappliedFrame) = (0, 0, false)
     #elseif FIELD
       postedRuns = 0
     #endif

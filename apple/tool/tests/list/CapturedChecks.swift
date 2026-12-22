@@ -260,7 +260,7 @@ private func runCallbacks(holding frame: CFRunLoopObserver) async {
 
 #if CLOCK
   private enum PressTiming: String, CaseIterable {
-    case afterApply, duringApply, whileHeld, wake, scroll, staleGeneration, callbackTake
+    case afterApply, duringApply, whileHeld, wake, scroll, staleGeneration, callbackTake, idle, pair
   }
 
   private final class RemovalProbe: UIView {
@@ -297,7 +297,8 @@ private func runCallbacks(holding frame: CFRunLoopObserver) async {
     if stale { first.target.generation &+= 1 }
     let before = try state(host)
     tap(first)
-    guard exact_session_has_posted_run(raw, 1) else {
+    if timing == .pair { tap(first) }
+    guard exact_session_has_posted_run(raw, timing == .pair ? 2 : 1) else {
       throw NSError(domain: "first tap did not queue", code: 1)
     }
     if timing == .callbackTake {
@@ -325,11 +326,12 @@ private func runCallbacks(holding frame: CFRunLoopObserver) async {
     guard !exact_session_has_posted_run(raw, 1) else {
       throw NSError(domain: "first tap still queued after \(timing.rawValue)", code: 1)
     }
-    if timing == .callbackTake {
-      // The pending edit makes the first callback take the drained revision itself.
+    if timing == .callbackTake || timing == .idle {
+      // A viewport report can drain inputs without taking the resulting frame.
       try await settle(host)
+      let after = try state(host)
       if released != [true] || host.settledRuns != 0 || field.window != nil
-        || host.snapshot?.header.revision == before.revision
+        || after.revision == before.revision || after.presses != before.presses + 1
       {
         failures.append("tap published by its callback released \(released)")
       }
@@ -367,7 +369,8 @@ private func runCallbacks(holding frame: CFRunLoopObserver) async {
     }
     await runCallbacks(holding: held)
     let presses = try state(host).presses - before.presses
-    if presses != (stale ? 0 : 2) || released != (stale ? [true] : [true, false])
+    let expected = timing == .pair ? [true, true, false] : [true, false]
+    if presses != (stale ? 0 : expected.count) || released != (stale ? [true] : expected)
       || host.acknowledgement !== held || host.postedRuns != 0 || host.settledRuns != 0
     {
       failures.append("\(timing.rawValue) delivered \(presses) presses and released \(released)")

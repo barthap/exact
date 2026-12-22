@@ -181,11 +181,8 @@ fn the_queue_question_immediately_follows_the_take_entry() {
     let field = include_str!("../../swift/Field.swift");
     let guard = concat!(
         "guard acknowledgement == nil, let session = session else {\n",
-        "      drainHapticCommands(self)\n",
-        "      drainDeliveryChecks(self)\n",
-        "      drainClipboardWrites(self)\n",
-        "      rearmWakeIfClock()\n",
-        "      return\n",
+        "      drainImmediateCommands()\n",
+        "      return rearmWakeIfClock()\n",
         "    }"
     );
     let helper = "func fieldEditsQueued(_ session: UnsafeMutableRawPointer) -> Set<UInt32> {\n";

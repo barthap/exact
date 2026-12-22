@@ -40,6 +40,11 @@ extension SessionView {
       wake.rearm(self)
     #endif
   }
+  private func drainImmediateCommands() {
+    drainHapticCommands(self)
+    drainDeliveryChecks(self)
+    drainClipboardWrites(self)
+  }
   @discardableResult
   private func applyFieldCommands<T>(
     _ session: T, _ ack: ExactSceneAcknowledgement?,
@@ -54,8 +59,7 @@ extension SessionView {
   #if RESIDENT
     func takeOpening(_ attempt: OpenPresentation) {
       guard acknowledgement == nil else {
-        attempt.finish(.refused("present the previous frame before opening a URL"))
-        return
+        return attempt.finish(.refused("present the previous frame before opening a URL"))
       }
       let earlierError = sessionError()
       if !earlierError.isEmpty { refuse(earlierError) }
@@ -87,11 +91,8 @@ extension SessionView {
       }
     #endif
     guard acknowledgement == nil, let session = session else {
-      drainHapticCommands(self)
-      drainDeliveryChecks(self)
-      drainClipboardWrites(self)
-      rearmWakeIfClock()
-      return
+      drainImmediateCommands()
+      return rearmWakeIfClock()
     }
     beginHatchBorrow(self)
     defer { endHatchBorrow(self) }
@@ -112,15 +113,14 @@ extension SessionView {
       let queuedEdits = fieldEditsQueued(session)
     #endif
     #if CAPTURED_SHOWN
+      if taken != nil { unappliedFrame = true }
       // Only this prefix can settle here. UIKit can drain more inputs during apply.
       var drained = settledRuns
       while drained < postedRuns, !exact_session_has_posted_run(session, postedRuns - drained) {
         drained += 1
       }
     #endif
-    drainHapticCommands(self)
-    drainDeliveryChecks(self)
-    drainClipboardWrites(self)
+    drainImmediateCommands()
     syncScreenRequests(self)
     guard let raw = taken else {
       // A completed take consumes the resize even when it produces no rows.
@@ -141,7 +141,8 @@ extension SessionView {
       #endif
       if error.isEmpty {
         #if CAPTURED_SHOWN
-          settledRuns = drained
+          // A take can return no rows while an earlier frame is applying or has failed.
+          if !unappliedFrame { settledRuns = max(settledRuns, drained) }
         #endif
         settleFoldDisplay(self)
         syncTestIdentifiers(session)
@@ -253,9 +254,6 @@ extension SessionView {
       #endif
       return
     }
-    #if CAPTURED_SHOWN
-      settledRuns = drained
-    #endif
     observeLaunchCommit(self, revision.header.revision)
     markDeliveryFirstPixel(self)
     syncTestIdentifiers(session)
@@ -369,6 +367,9 @@ extension SessionView {
       }
     }
     CFRunLoopAddObserver(CFRunLoopGetMain(), acknowledgement, .commonModes)
+    #if CAPTURED_SHOWN
+      (settledRuns, unappliedFrame) = (drained, false)
+    #endif
   }
 
   @objc func press(_ control: UIControl) {
@@ -463,8 +464,8 @@ extension SessionView {
     #endif
     let observeClose = listPostsClose()
     let refreshTurn = beginRefreshPostedTurnHook(self)
-    DispatchQueue.main.async { [weak self] in
-      guard let self = self, let session = self.session else {
+    DispatchQueue.main.async { [weak self, session] in
+      guard let self, let session, self.session == session else {
         completion?(false)
         return
       }
@@ -477,11 +478,11 @@ extension SessionView {
         let delivered = accepted && publish
       #elseif CAPTURED_SHOWN
         var delivered = false
-        // Resize, wake and scroll drain a prefix. Its callbacks must leave the suffix in place.
+        // Resize, wake and scroll can drain inputs without taking their frame.
         let accepted: Bool
         if !exact_session_has_posted_run(session, self.postedRuns) {
           delivered = menu != 0 && exact_session_take_menu_delivery(session, menu)
-          publish = false
+          publish = ready && self.settledRuns == 0
           accepted = true
         } else if shown {
           accepted = exact_session_run_shown_with_delivery(session, &publish, &delivered)
@@ -495,20 +496,16 @@ extension SessionView {
       #endif
       if !accepted { self.refuse(self.sessionError()) }
       if delivered && activation { activateNativeModules(self) }
-      let ibexDelivered = pumpIbexCarrier(self)
+      if pumpIbexCarrier(self) { publish = true }
       self.worked("input-turn", 0)
       self.fieldCompletionDidRun(session)
       #if FIELD
-        // A layout report can drain an edit without taking its revision.
         if !self.dirtyFields.isEmpty { publish = true }
       #endif
-      let needsTake = publish || ibexDelivered
-      if needsTake {
+      if publish {
         self.take()
       } else {
-        drainHapticCommands(self)
-        drainDeliveryChecks(self)
-        drainClipboardWrites(self)
+        self.drainImmediateCommands()
         if ready && accepted { self.drainWorldCommands() }
       }
       if delivered && observeClose { self.recordListCloseWake() }
@@ -518,18 +515,21 @@ extension SessionView {
       #if CAPTURED_SHOWN
         let settled = current && self.settledRuns > 0
         if settled { self.settledRuns -= 1 }
+        // A consumed tap needs no more paint. A menu also needs its delivery receipt.
+        let completed =
+          settled ? (menu == 0 || delivered) : ready && delivered && !self.unappliedFrame
       #else
-        let settled = false
+        let completed = ready && delivered
       #endif
       #if FIELD || CAPTURED_SHOWN
         if current { self.postedRuns -= 1 }
       #endif
-      // A dropped tap has no more paint to wait for. A menu still requires delivery.
-      completion?((current && ready && delivered) || (settled && menu == 0))
+      completion?(current && completed)
       #if FIELD && (CAPTURED_SHOWN || CANVAS_FIELD_EVENTS)
-        guard self.session == session else { return }
-        if !needsTake { self.settleFields() }
-        self.fieldCompletionInputsDrained(self.postedRuns)
+        if self.session == session {
+          if !publish { self.settleFields() }
+          self.fieldCompletionInputsDrained(self.postedRuns)
+        }
       #endif
       #if DEVELOPMENT
         if self.presentationIsSettled { self.afterPresentation?() }
