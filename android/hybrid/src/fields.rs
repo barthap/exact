@@ -3,7 +3,7 @@
 
 #[cfg(exact_native)]
 use crate::delta::rgba_to_argb;
-use exact_scene::Snapshot;
+use exact_scene::{Kind, Label, Snapshot, Text};
 
 /// Bit shift / mask layout for the packed `FieldHints` trait word emitted inside
 /// `MASK_META_STR` (`scene/tables/scene.json`, `LLP 1246.000` D2, `LLP 1245.001` D3).
@@ -88,28 +88,38 @@ pub const fn unpack_traits(packed: u32, placeholder_color: u32) -> DecodedFieldH
 }
 
 pub(crate) fn field_surface(kind: u32) -> bool {
-    kind == exact_scene::Kind::Field as u32 || picker(kind)
+    kind == Kind::Field as u32 || picker(kind)
 }
 
 pub(crate) fn picker(kind: u32) -> bool {
-    cfg!(all(exact_native, exact_date_input)) && kind == exact_scene::Kind::Date as u32
-        || cfg!(all(exact_native, exact_select_control)) && kind == exact_scene::Kind::Select as u32
+    cfg!(all(exact_native, exact_date_input)) && kind == Kind::Date as u32
+        || cfg!(all(exact_native, exact_select_control)) && kind == Kind::Select as u32
+}
+
+pub(crate) fn option(scene: &Snapshot, node: u32) -> bool {
+    let parent = scene.parent(node).and_then(|id| scene.item(id));
+    cfg!(all(exact_native, exact_select_control))
+        && parent.is_some_and(|p| p.node.kind == Kind::Select as u32)
+}
+
+// Resolve the fallback before the wire turns both an absent and an empty label into "".
+pub(crate) fn label(scene: &Snapshot, node: u32) -> &str {
+    match scene.row::<Label>(node) {
+        Some((_, label)) => label,
+        None if option(scene, node) => scene.row::<Text>(node).map_or("", |(_, text)| text),
+        None => "",
+    }
 }
 
 #[cfg(all(exact_native, exact_select_control))]
 pub(crate) fn accepts_option(scene: &Snapshot, node: u32, value: &str) -> bool {
-    use exact_scene::{flag, Kind, Label, Text};
+    use exact_scene::flag;
     let Some(item) = scene.item(node) else {
         return false;
     };
     item.node.kind != Kind::Select as u32
         || item.children.iter().any(|&id| {
-            let key = scene
-                .row::<Label>(id)
-                .map(|(_, text)| text.as_str())
-                .filter(|key| !key.is_empty())
-                .or_else(|| scene.row::<Text>(id).map(|(_, text)| text.as_str()));
-            key == Some(value)
+            label(scene, id) == value
                 && !scene.authored_inert(id)
                 && scene
                     .item(id)
@@ -119,16 +129,16 @@ pub(crate) fn accepts_option(scene: &Snapshot, node: u32, value: &str) -> bool {
 
 #[cfg(all(exact_native, exact_date_input))]
 pub(crate) fn is_date(snapshot: &Snapshot, id: u32) -> bool {
-    snapshot.item(id).map(|i| i.node.kind) == Some(exact_scene::Kind::Date as u32)
+    snapshot.item(id).map(|i| i.node.kind) == Some(Kind::Date as u32)
 }
 
 #[cfg(exact_native)]
 pub(crate) fn uses_insets(snapshot: &Snapshot, id: u32) -> bool {
     snapshot.item(id).is_some_and(|item| {
-        item.node.kind == exact_scene::Kind::Text as u32
+        item.node.kind == Kind::Text as u32
             || item.node.flags & exact_scene::flag::FIELDMULTILINE != 0
             || cfg!(any(exact_single_line_inputs, not(exact_core_product)))
-                && item.node.kind == exact_scene::Kind::Field as u32
+                && item.node.kind == Kind::Field as u32
     })
 }
 
@@ -154,7 +164,7 @@ pub fn encode_field_hints(
         #[cfg(exact_select_control)]
         if snapshot
             .item(node)
-            .is_some_and(|i| i.node.kind == exact_scene::Kind::Select as u32)
+            .is_some_and(|i| i.node.kind == Kind::Select as u32)
         {
             buf.push(8);
             return;
@@ -177,7 +187,7 @@ pub fn encode_field_hints(
         if !seed_drop {
             if snapshot
                 .item(node)
-                .is_some_and(|i| i.node.kind == exact_scene::Kind::Button as u32)
+                .is_some_and(|i| i.node.kind == Kind::Button as u32)
             {
                 if let Some((face, _)) = snapshot.row::<exact_scene::ButtonFace>(node) {
                     let packed = (face.image_placement & 7)

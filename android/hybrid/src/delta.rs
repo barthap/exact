@@ -1,8 +1,8 @@
 //! Scene delta wire encoding for [`Session`].
 
 use exact_scene::{
-    flag, state, Authored, ClipRect, Font, Heading, Kind, Label, Paint, Revision, Role, Snapshot,
-    Table, Text, TextColour, TextStyle,
+    flag, state, Authored, ClipRect, Font, Heading, Kind, Paint, Revision, Role, Snapshot, Table,
+    Text, TextColour, TextStyle,
 };
 #[cfg(exact_native)]
 use exact_scene::{ButtonFace, Effect, FieldHints, Gesture, ScrollPosition, SnapArea, SnapPort};
@@ -263,6 +263,9 @@ impl Session {
                 && _item.node.kind == Kind::Button as u32
             {
                 *entry |= MASK_PAINT;
+            }
+            if bit & MASK_TEXT_STR != 0 && crate::fields::option(snapshot, id) {
+                *entry |= MASK_META_STR;
             }
             // Picker captions replace the raw value on the reader. Send both together.
             if crate::fields::picker(_item.node.kind) && bit & (MASK_TEXT_STR | MASK_META_STR) != 0
@@ -828,14 +831,9 @@ impl Session {
                     && feedback.is_some()
                     && self.engine.list_rows(id).is_some();
                 // Option rows are hidden on the canvas but retain their authored state in the popup.
-                let option = cfg!(all(exact_native, exact_select_control))
-                    && covered
-                    && self
-                        .snapshot
-                        .item(parent)
-                        .is_some_and(|p| p.node.kind == Kind::Select as u32);
-                let geometry = u8::from(authored_inert || (covered && !option))
-                    | (u8::from(windowed) << 7)
+                let geometry = u8::from(
+                    authored_inert || (covered && !crate::fields::option(&self.snapshot, id)),
+                ) | (u8::from(windowed) << 7)
                     | (u8::from(across) << 1)
                     | (u8::from(n.flags & flag::AUTOFOCUS != 0) << 4);
                 #[cfg(exact_native)]
@@ -1110,7 +1108,7 @@ impl Session {
             }
 
             if mask & MASK_META_STR != 0 {
-                push_row_str(&mut buf, self.snapshot.row::<Label>(id));
+                push_str(&mut buf, crate::fields::label(&self.snapshot, id));
                 let name = self.engine.test_identifier(id);
                 push_str(&mut buf, name.unwrap_or_default());
                 if let Some(name) = name {

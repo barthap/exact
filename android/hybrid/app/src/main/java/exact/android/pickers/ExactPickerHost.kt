@@ -26,11 +26,9 @@ internal data class Option(
     val enabled: Boolean,
 )
 
-private val SceneNode.optionValue get() = label.ifEmpty { text }
-
 private fun SceneState.options(id: Int) = nodes.getValue(id).readingChildren.map { child ->
     val item = nodes.getValue(child)
-    Option(child, item.generation, item.text, item.optionValue, !item.isDisabled && !item.inert)
+    Option(child, item.generation, item.text, item.label, !item.isDisabled && !item.inert)
 }
 
 open class ExactPickerHost {
@@ -65,7 +63,7 @@ internal fun SceneState.reconcilePicker() {
     for ((id, picker) in pickers) {
         if (picker !is Select) continue
         val node = nodes.getValue(id)
-        val match = node.readingChildren.firstOrNull { nodes.getValue(it).optionValue == picker.raw }
+        val match = node.readingChildren.firstOrNull { nodes.getValue(it).label == picker.raw }
         val title = match?.let { nodes.getValue(it).text } ?: picker.raw
         if (node.text != title) {
             node.text = title

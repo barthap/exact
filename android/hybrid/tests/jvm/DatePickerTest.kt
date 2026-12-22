@@ -118,7 +118,7 @@ internal fun testPickerButtons(emptyScene: () -> ByteArray) {
     requireHybridEquals("Small", scene.buttonCaption(trigger).title.toString(), "hide option keys")
     requireHybridEquals("Size, Small", trigger.label, "accessible selected value")
     val menu = checkNotNull(tap())
-    requireHybridEquals(listOf("s", "Large"), menu.choices.map { it.value }, "ordered values")
+    requireHybridEquals(listOf("s", ""), menu.choices.map { it.value }, "ordered values")
     check(!menu.choices.last().enabled)
     menu.dismiss = { dismissed++ }
     first.text = "Short"
