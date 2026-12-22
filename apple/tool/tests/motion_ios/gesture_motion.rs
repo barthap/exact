@@ -74,6 +74,8 @@ pub(super) fn checks() -> String {
     triggerEvent(control, event)
     check(control.layer.animation(forKey: pressScaleKey)?.fillMode != .backwards,
       "cancelled press landed as a tap")
+    check(paintLayer.animation(forKey: pressFillKey)?.speed == 1,
+      "a cancelled press waited for activation")
   }}
   CATransaction.flush()
   triggerEvent(control, .touchDown)
@@ -102,6 +104,8 @@ pub(super) fn checks() -> String {
   check(fade.beginTime == tap.beginTime && fill.beginTime == tap.beginTime &&
     abs((fade.fromValue as! NSNumber).floatValue - 0.4) < 0.001 &&
     (fill.fromValue as! CGColor) == pressedFill, "quick tap split its paint channels")
+  check(fill.speed == 0 && fill.timeOffset == 0 && tap.speed == 1 && fade.speed == 1,
+    "the tap fill faded before selection could publish")
   // The push gates the retained outgoing control before the first display commit.
   let pageId: UInt32 = 720
   snap.nodes[pageId] = ExactSceneNode(node: pageId, generation: 1, width: 390, height: 844)
@@ -149,7 +153,36 @@ pub(super) fn checks() -> String {
   session.syncMotionApply([btnId])
   check(paintLayer.animation(forKey: pressFillKey) == nil, "release hid the new selection")
   checkPressCurve(true)
+  func drainTap() {{
+    var drained = false
+    DispatchQueue.main.async {{ drained = true }}
+    let deadline = Date().addingTimeInterval(2)
+    while !drained && Date() < deadline {{
+      RunLoop.main.run(mode: .default, before: deadline)
+    }}
+    check(drained, "the tap did not finish")
+  }}
+  drainTap()
+  check(paintLayer.animation(forKey: pressFillKey) == nil,
+    "a queued release hid the new selection")
   paintLayer.backgroundColor = oldFill
+  // Freeze layer time while the input queue runs so a valid release cannot expire.
+  paintLayer.speed = 0
+  triggerEvent(control, .touchDown)
+  triggerEvent(control, .touchUpInside)
+  drainTap()
+  let resumed = paintLayer.animation(forKey: pressFillKey) as? CABasicAnimation
+  check(resumed?.speed == 1 && (resumed?.toValue as! CGColor) == oldFill,
+    "a tap without a selection change kept the pressed fill")
+  triggerEvent(control, .touchDown)
+  triggerEvent(control, .touchUpInside)
+  triggerEvent(control, .touchDown)
+  drainTap()
+  let secondPress = paintLayer.animation(forKey: pressFillKey) as? CABasicAnimation
+  check(secondPress != nil && (secondPress?.toValue as! CGColor) == pressedFill,
+    "a queued release masked the next press")
+  triggerEvent(control, .touchCancel)
+  paintLayer.speed = 1
   control.isEnabled = false
   session.syncMotionApply([btnId])
   triggerEvent(control, .touchDown)

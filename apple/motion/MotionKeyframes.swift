@@ -297,13 +297,16 @@ extension MotionHost: AppleKeyframeTracks {
   }
 
   // A scroll view can deliver down and up together. Hold the pressed model
-  // for one frame on a quick tap without delaying activation or queuing work.
+  // for one frame on a quick tap without delaying activation.
   @MainActor struct PressAnimation {
     let animated: Bool
     let release: CFTimeInterval?
+    private let tap: Bool
+    private final class FillRelease: NSObject, CAAnimationDelegate {}
 
     init(animated: Bool, tapStart: CFTimeInterval?) {
       self.animated = animated
+      tap = tapStart != nil
       let frame = 1.0 / 60
       if animated, let tapStart {
         let now = CACurrentMediaTime()
@@ -331,6 +334,22 @@ extension MotionHost: AppleKeyframeTracks {
       if let release {
         anim.beginTime = layer.convertTime(release, from: nil)
         anim.fillMode = .backwards
+      }
+      if tap && path == "backgroundColor" && !CFEqual(from as CFTypeRef, to as CFTypeRef) {
+        // A tap can select the row. Keep its pressed fill while the queued input
+        // turn publishes the new color. A new press or repaint replaces this curve.
+        let pending = FillRelease()
+        anim.delegate = pending
+        anim.speed = 0
+        DispatchQueue.main.async { [weak layer] in
+          guard let layer, layer.animation(forKey: key)?.delegate === pending else { return }
+          anim.delegate = nil
+          anim.speed = 1
+          if anim.beginTime <= layer.convertTime(CACurrentMediaTime(), from: nil) {
+            anim.beginTime = 0
+          }
+          layer.add(anim, forKey: key)
+        }
       }
       layer.add(anim, forKey: key)
     }
