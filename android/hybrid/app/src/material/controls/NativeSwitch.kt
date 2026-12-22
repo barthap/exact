@@ -15,10 +15,14 @@ internal fun SceneState.switchFace(view: ExactCanvasView, node: SceneNode): Butt
         override val widget get() = this
         override val replacesChildren get() = false
         private var track: SceneNode? = null
+        private val trackWidth: Int
 
         init {
             showText = false
             background = null
+            // The theme can set switchMinWidth below the width of the thumb and track.
+            measure(0, 0)
+            trackWidth = measuredWidth
         }
 
         // The shared gesture recognizer owns scrolling and cancellation. A click
@@ -44,7 +48,7 @@ internal fun SceneState.switchFace(view: ExactCanvasView, node: SceneNode): Butt
             val x = end.shownX + if (row === node) 0f else row.shownX
             val rtl = node.flags and FLAG_LAYOUT_RTL != 0
             val inset = if (rtl) x else node.shownWidth - x - end.shownWidth
-            if (inset < -0.5f || end.shownWidth * density < switchMinWidth) return false
+            if (inset < -0.5f || end.shownWidth * density < trackWidth) return false
             layoutDirection = if (rtl) LAYOUT_DIRECTION_RTL else LAYOUT_DIRECTION_LTR
             setPaddingRelative(0, 0, (inset * density).roundToInt().coerceAtLeast(0), 0)
             isEnabled = !node.isDisabled

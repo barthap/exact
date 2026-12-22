@@ -386,6 +386,12 @@ class NativeButtonsTest {
         detail.kind = KIND_BOX
         update()
         check(switches().size == 1 && track.nativeControl)
+        track.width = 10f
+        update()
+        check(switches().isEmpty() && !track.nativeControl)
+        track.width = 56f
+        update()
+        check(switches().size == 1 && track.nativeControl)
         track.flags = 0
         update()
         check(switches().isEmpty() && !track.nativeControl)
