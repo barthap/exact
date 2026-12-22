@@ -23,6 +23,8 @@ mod clock_arm;
 mod covered;
 mod data;
 #[cfg(not(exact_core_no_std))]
+pub mod sources;
+#[cfg(not(exact_core_no_std))]
 pub use data::stream;
 pub use data::{Capability, DataPath};
 
