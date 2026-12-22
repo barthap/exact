@@ -534,8 +534,8 @@ pub use fields::{
     date_picker, field_submit, growing_textarea, markdown_editor, search_field, textarea,
 };
 pub(crate) use fields::{
-    field_completion, field_handles, field_insets, field_policy, markdown_menu, secure_field_text,
-    DatePickers,
+    field_completion, field_handles, field_insets, field_length, field_policy, markdown_menu,
+    secure_field_text, DatePickers,
 };
 
 pub(crate) fn field_selection(plan: &Plan) -> bool {

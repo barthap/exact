@@ -767,6 +767,7 @@ class SceneState : PlacementOwner() {
                 node.fieldHints = when (val tag = buf.get().toInt() and 0xFF) {
                     0 -> null
                     1, 3, 5, 6, 7 -> buf.readFieldHints(tag)
+                    9, 11, 13, 14 -> buf.readFieldHints(tag - 8, buf.int)
                     2 -> {
                         check(DATE_PICKERS && mask and MASK_TEXT_STR != 0)
                         readPicker(node, buf)

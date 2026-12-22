@@ -112,6 +112,7 @@ pub(crate) fn uses_insets(snapshot: &Snapshot, id: u32) -> bool {
 /// - Tag 3 adds the textarea's nonzero `FieldInsets` row after the two words.
 /// - Tag 4 carries just the insets for a text label.
 /// - Tags 5 and 6 add top and bottom scroll margins after the words of tags 1 and 3.
+/// - Bit 3 on those four field tags prefixes the words with the UTF-16 limit.
 /// When `h.coloured == 0`, `placeholder_color_argb` carries `dynamic_placeholder_argb` (when
 /// provided) or the node's effective-scheme fallback hint colour so `ExactFieldHost` honours
 /// local `color-scheme` scopes even when the host OS theme differs.
@@ -188,12 +189,18 @@ pub fn encode_field_hints(
                     dynamic_placeholder_argb.unwrap_or(if dark { 0xFF94_A3B8 } else { 0xFF64_748B })
                 };
                 let margins = h.scroll_margin_top != 0. || h.scroll_margin_bottom != 0.;
-                buf.push(match (margins, edges.is_some()) {
+                let tag = match (margins, edges.is_some()) {
                     (false, false) => 1,
                     (false, true) => 3,
                     (true, false) => 5,
                     (true, true) => 6,
-                });
+                };
+                if let Some(limit) = h.max_length_plus_one.checked_sub(1) {
+                    buf.push(tag | 8);
+                    buf.extend_from_slice(&limit.to_le_bytes());
+                } else {
+                    buf.push(tag);
+                }
                 buf.extend_from_slice(&packed.to_le_bytes());
                 buf.extend_from_slice(&argb.to_le_bytes());
                 if margins {

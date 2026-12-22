@@ -151,6 +151,10 @@ fn decode_images_from_delta(buf: &[u8]) -> Vec<DecodedImage> {
                 3 | 7 => 24,
                 4 | 5 => 16,
                 6 => 32,
+                9 => 12,
+                11 => 28,
+                13 => 20,
+                14 => 36,
                 _ => panic!("unexpected field_hints tag {has_hints}"),
             };
         }

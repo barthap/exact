@@ -7,7 +7,9 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.text.Editable
+import android.text.InputFilter
 import android.text.InputType
+import android.text.Spanned
 import android.text.TextWatcher
 import android.text.method.KeyListener
 import android.util.TypedValue
@@ -248,6 +250,7 @@ internal class ExactFieldHost(
         var isAxHidden: Boolean = false
         var expandedState: Int = AccessibilityNodeInfo.EXPANDED_STATE_UNDEFINED
         var fieldHints: Int = Int.MIN_VALUE
+        var maxLength: Int = -1
         var acceptsSubmit: Boolean = false
         var isDisabled: Boolean = false
         var isReadonly: Boolean = false
@@ -1065,6 +1068,19 @@ internal class ExactFieldHost(
                 applyInputType(binding, hints)
             }
             applyImeAndAutofill(binding, hints)
+        }
+        val limit = node.fieldHints?.maxLength ?: -1
+        if (binding.maxLength != limit) {
+            binding.maxLength = limit
+            edit.filters = if (limit < 0) emptyArray() else arrayOf(object : InputFilter.LengthFilter(limit) {
+                override fun filter(
+                    source: CharSequence, start: Int, end: Int, dest: Spanned, dstart: Int, dend: Int,
+                ): CharSequence? {
+                    // An assignment may exceed the limit. Only constrain edits to the live buffer.
+                    if (binding.suppressWatch) return null
+                    return super.filter(source, start, end, dest, dstart, dend)
+                }
+            })
         }
     }
 

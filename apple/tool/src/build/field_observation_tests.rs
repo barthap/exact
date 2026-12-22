@@ -28,6 +28,25 @@ fn check_ordinary(header: &str, swift: &str) -> Result<(), &'static str> {
 }
 
 #[test]
+fn maxlength_selects_the_uikit_edit_policy() {
+    for (attribute, limited) in [("", false), ("maxlength=4", true)] {
+        let plan = contract::compile(&format!(
+            r#"component App:
+  state value = ""
+  action edit(v: string):
+    value = v
+  view:
+    input value=value input=edit {attribute} aria-label="Draft"
+"#
+        ))
+        .unwrap();
+        assert_eq!(crate::selection::field_length(&plan), limited);
+        assert_eq!(crate::selection::field_policy(&plan), limited);
+        assert_eq!(crate::selection::native_hints(&plan), limited);
+    }
+}
+
+#[test]
 fn uikit_field_listeners_use_the_shared_native_input_entry() {
     use exact_plan::EventKind::{Blur, Focus};
     let canvas = include_str!("../../../canvas/swift/ResidentCanvas.swift");

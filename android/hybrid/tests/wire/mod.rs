@@ -70,6 +70,7 @@ pub struct Node {
     pub picker: Option<(u8, i32, i32)>,
     pub field_insets: [f32; 4],
     pub field_margins: [f32; 2],
+    pub max_length: Option<u32>,
     pub field_hints: Option<exact_android::fields::DecodedFieldHints>,
 }
 
@@ -280,7 +281,10 @@ impl Mirror {
                 node.test_id = r.string();
                 node.image_url = r.string();
                 node.placeholder = r.string();
-                let has_hints = r.u8();
+                let tag = r.u8();
+                let has_limit = matches!(tag, 9 | 11 | 13 | 14);
+                node.max_length = has_limit.then(|| r.u32());
+                let has_hints = if has_limit { tag - 8 } else { tag };
                 node.picker = None;
                 node.field_hints = match has_hints {
                     0 | 4 => None,

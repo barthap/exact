@@ -140,6 +140,10 @@ component App
                     3 | 7 => 24,
                     4 | 5 => 16,
                     6 => 32,
+                    9 => 12,
+                    11 => 28,
+                    13 => 20,
+                    14 => 36,
                     tag => panic!("unexpected field_hints tag {tag}"),
                 };
             }

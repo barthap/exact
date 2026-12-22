@@ -1110,6 +1110,7 @@ fn build_at(
             &mut registry,
         );
         if hooks.field {
+            sources.swift(enabled(selection::field_length), "controls/FieldLength");
             if field_submit {
                 crate::swift_sources! { registry;
                     enabled(selection::next_on_pad) => [include_str!("../../swift/FieldNext.swift")]

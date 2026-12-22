@@ -2473,6 +2473,7 @@
         ],
         ["scroll_margin_top", "f32"],
         ["scroll_margin_bottom", "f32"],
+        ["max_length_plus_one", "u32"],
         [
           "placeholder",
           "str"
@@ -5957,6 +5958,7 @@
     "scrollLeft",
     "scrollTop",
     "placeholder",
+    "maxlength",
     "autocapitalize",
     "autocomplete",
     "autocorrect",

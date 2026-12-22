@@ -109,6 +109,9 @@ extension SessionView {
   func fieldCompletionInputSettled<T>(_ id: T) {}
   @inline(__always) func textInputReadsValue<T>(_ flags: T) -> Bool { true }
   @inline(__always) private func permitsEdit<T>(_ flags: T) -> Bool { true }
+  func textInputShouldChange<T>(_ input: TextInputView, _ range: T, _ text: String) -> Bool {
+    textInputPermitsEdit(input, continuingComposition: true)
+  }
   @inline(__always) func textInputIsChangeOnly<T>(_ flags: T) -> Bool { false }
   @inline(__always) func beginTextInputChange<T>(_ id: T, _ input: TextInputView) {}
   @inline(__always) func finishTextInputChange<T>(_ id: T, _ input: TextInputView) {}
@@ -249,9 +252,9 @@ extension SessionView: UITextFieldDelegate {
       textInputPermitsEdit(field)
     }
     func textField(
-      _ field: UITextField, shouldChangeCharactersIn _: NSRange, replacementString _: String
+      _ field: UITextField, shouldChangeCharactersIn range: NSRange, replacementString text: String
     ) -> Bool {
-      textInputPermitsEdit(field, continuingComposition: true)
+      textInputShouldChange(field, range, text)
     }
   #endif
   func resetRecycledInput(_ id: UInt32, _ view: UIView) {

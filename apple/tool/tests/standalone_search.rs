@@ -458,6 +458,22 @@ struct Runner {
       textField.keyboardType == .webSearch && textField.returnKeyType == .search,
       "input type=text still receives webSearch keyboard and search return key")
 
+    snap.hints[2]?.max_length_plus_one = 5
+    textField.text = "a12z"
+    let middle = NSRange(location: 1, length: 2)
+    check(
+      !host.textField(textField, shouldChangeCharactersIn: middle, replacementString: "x😀"),
+      "the full replacement would exceed four UTF-16 units")
+    check(textField.text == "axz", "paste must keep the suffix and drop the incomplete scalar")
+    let caret = NSRange(location: 2, length: 0)
+    check(
+      host.textField(textField, shouldChangeCharactersIn: caret, replacementString: "x"),
+      "one UTF-16 unit still fits")
+    check(
+      !host.textField(textField, shouldChangeCharactersIn: caret, replacementString: "😀"),
+      "an astral scalar needs two UTF-16 units")
+    check(textField.text == "axz", "a refused insertion must preserve the editor text")
+
     // Node 3: input type="search" with appearance="none" (SceneFlag.fieldBare).
     let bareFlags = baseFlags | SceneFlag.fieldBare
     snap.nodes[3] = makeNode(3, flags: bareFlags)
@@ -565,6 +581,7 @@ fn standalone_search_field_mounts_uisearchtextfield_with_padding_and_controlled_
             "CAPTURED_SHOWN",
         ];
         let mut source = exact_apple_tool::build::standalone_search_hooks(padded);
+        source.push_str(include_str!("../../controls/FieldLength.swift"));
         source.push_str(include_str!("../../swift/SearchField.swift"));
         let field = swift.join("Field.swift");
         let font = swift.join("SearchFont.swift");
