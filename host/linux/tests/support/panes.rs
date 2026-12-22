@@ -212,7 +212,11 @@ fn the_second_tabs_empty_pane_takes_its_shown_press() {
         )
         .replace("\"/item\"", "\"/library/item\"");
     let mut d = Driver::launch(&source, "/library", 720);
-    d.tap("add");
+    assert_eq!(
+        d.host.presented().unwrap().frame.pixel(520, 180),
+        Some(0xff003399)
+    );
+    d.click(520, 22);
     assert_eq!(d.host.text("total").as_deref(), Some("Total 1"));
     d.tap("list");
     assert_eq!(d.host.url(), "/library/item");
