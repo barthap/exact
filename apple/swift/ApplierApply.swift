@@ -322,6 +322,8 @@ extension SessionView {
       try snapshot.apply(revision)
     #endif
     snapshot.updateGrid(revision, traitCollection.displayScale, &geometry)
+    failure?.removeFromSuperview()
+    failure = nil
     if geometry.isEmpty && applyTransformOnlyHook(self, revision, revision.header.tables, whole) {
       applyKeyboardLayout(self, enabled: false) {}
       settleFoldDisplay(self)
@@ -630,8 +632,6 @@ extension SessionView {
       let (inertNodes, effectiveInert, inputInert) = ([UInt32](), snapshot.inert, snapshot.inert)
     #endif
     if whole { gates = Set(snapshot.all) }
-    failure?.removeFromSuperview()
-    failure = nil
     #if NAVIGATION
       if !navigation.isEmpty {
         let navContainer =

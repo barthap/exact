@@ -634,13 +634,21 @@
     {
       "file": "ApplierApply.swift",
       "seeds": [
-        "keeps-failure",
+        "keeps-failure"
+      ],
+      "infrastructure": false,
+      "find": "    failure?.removeFromSuperview()\n    failure = nil\n",
+      "replace": "    if !seeded(\"keeps-failure\") {\n      failure?.removeFromSuperview()\n      failure = nil\n    }\n"
+    },
+    {
+      "file": "ApplierApply.swift",
+      "seeds": [
         "misses-entry-gates",
         "remounts-all"
       ],
       "infrastructure": false,
-      "find": "    #endif\n    if whole { gates = Set(snapshot.all) }\n    failure?.removeFromSuperview()\n    failure = nil\n    #if NAVIGATION\n",
-      "replace": "    #endif\n    if whole || seeded(\"remounts-all\") { gates = Set(snapshot.all) }\n    #if NAVIGATION\n      if seeded(\"misses-entry-gates\") && navChanged && !whole { gates = [] }\n    #endif\n    if !seeded(\"keeps-failure\") {\n      failure?.removeFromSuperview()\n      failure = nil\n    }\n    #if NAVIGATION\n"
+      "find": "    #endif\n    if whole { gates = Set(snapshot.all) }\n    #if NAVIGATION\n",
+      "replace": "    #endif\n    if whole || seeded(\"remounts-all\") { gates = Set(snapshot.all) }\n    #if NAVIGATION\n      if seeded(\"misses-entry-gates\") && navChanged && !whole { gates = [] }\n    #endif\n    #if NAVIGATION\n"
     },
     {
       "file": "ApplierApply.swift",
