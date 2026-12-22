@@ -53,6 +53,7 @@ internal class NativeButtons(
 
     private inner class Caption(label: SceneNode) : Button(view.context, null, 0), ButtonFace {
         override val widget get() = this
+        val paintAt = label.parentId
 
         init {
             gravity = Gravity.CENTER
@@ -67,7 +68,7 @@ internal class NativeButtons(
 
         override fun bind(node: SceneNode): Boolean {
             val label = face(node) ?: return false
-            if (!TextUtils.equals(text, label.text)) return false
+            if (paintAt != label.parentId || !TextUtils.equals(text, label.text)) return false
             val horizontal = when {
                 node.kind == KIND_BUTTON || label.textAlign == 1 -> Gravity.CENTER_HORIZONTAL
                 label.textAlign == 2 -> Gravity.RIGHT
@@ -187,10 +188,13 @@ internal class NativeButtons(
         }
     }
 
-    fun draw(canvas: Canvas, id: Int): Boolean {
-        val face = children[id]?.face ?: return false
+    fun draw(canvas: Canvas, node: SceneNode): Boolean {
+        // Keep the full control as the target, but draw after its inset background.
+        val face = if (node.isPressable) children[node.id]?.face else children[node.parentId]?.face as? Caption
+        if (face == null || face is Caption && face.paintAt != node.id) return false
         val child = face.widget
         val save = canvas.save()
+        if (!node.isPressable) canvas.translate(-node.shownX * density, -node.shownY * density)
         canvas.clipRect(0, 0, child.width, child.height)
         child.draw(canvas)
         canvas.restoreToCount(save)

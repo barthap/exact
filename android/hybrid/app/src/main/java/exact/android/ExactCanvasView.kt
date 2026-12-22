@@ -1016,8 +1016,8 @@ class ExactCanvasView(
         }
 
         if (node.kind == KIND_SVG && wPx > 0f && hPx > 0f) vectors.draw(canvas, node.id, wPx, hPx, density, ink(false), ink(true))
-        val caption = NATIVE_CONTROLS && (node.role == ROLE_BUTTON || node.role == ROLE_SWITCH) &&
-            buttons?.draw(canvas, node.id) == true
+        val caption = NATIVE_CONTROLS && (node.isPressable || node.kind == KIND_BOX && node.children.size == 1) &&
+            buttons?.draw(canvas, node) == true
         if (!caption && node.kind == KIND_BUTTON && wPx > 0f && hPx > 0f) {
             primitives.drawButtonCaption(canvas, scene, node, wPx, hPx, symbols, ink())
         }
