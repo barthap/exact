@@ -98,15 +98,39 @@ button **Change speed. Normal**. Invoking it changes the name to
 The first request schedules a presentation, even in an idle window.
 A client can then find visible buttons, check their bounds and enabled
 state, request focus or invoke them. Only the active window reports
-keyboard focus. This preview excludes windows with native input fields,
-buttons inside scrolling content and other controls such as sliders.
+keyboard focus. The preview supports up to one permanent native input.
+Sliders and selection state still need separate providers.
 
-From a signed-in Windows session, check the name change and try the
-saved command again after closing Player. The test uses its own
+[Files](files/main.rs) keeps **Filter names** as a native edit control.
+Read or set its value, then find the new buttons by their accessible
+names. An old file button expires even if clearing the filter brings
+the file back. Search results can include excerpts in their labels.
+Keep full paths and private text out of labels. Menu tracking and
+text composition block button commands. Clipboard writes still
+require focus in the active parent window.
+
+By default, buttons inside scrolling content stay private. With
+`COMMAND_BUTTONS`, set `const SCROLL_BUTTONS: bool = true;` to expose
+the visible portion of each button there too. Give list items stable
+keys and label commands with information the reader should hear.
+Player exposes track titles and formats. It leaves out directory paths.
+A command that scrolls entirely out of view expires. Find it again
+after scrolling back.
+
+From a signed-in Windows session, check the speed change, scroll to
+the last track and back, and invoke Play next. Try the old command
+again after closing Player. The test uses its own
 desktop and leaves playback stopped.
 
 ```sh
 cargo test -p exact-windows --features player --test window -- --ignored --exact desktop::player::seeded_player_invokes_speed_without_starting_audio
+```
+
+Check the native filter, stale commands and shortcut menu in Files
+from a signed-in session on a private desktop.
+
+```sh
+cargo test -p exact-windows --features files --test window -- --ignored --exact desktop::files::seeded_filter_expires_folder_commands
 ```
 
 ## Answer a Contract resource in a packaged app
@@ -203,7 +227,12 @@ Release to seek. Escape cancels a drag. With the timeline focused, use
 the arrows for one second at a time. Page Up goes forward about a tenth
 of the track. Page Down goes back. Home and End go to the ends.
 When neither slider has focus, Left and Right skip ten seconds.
-Each skip starts from the time on the screen, even if the decoder
+Press 0 to return to the start, 5 for halfway or 9 for 90 percent.
+Each digit jumps to that tenth of the track, rounded down to a whole
+second. Use the number pad with Num Lock on or a key that produces
+the digit without Shift. A jump keeps the track paused or playing.
+
+Each ten-second skip starts from the time on the screen, even if the decoder
 is still catching up. The timeline and buttons work while paused too.
 Player aims for the start or the last full second near the ends. The decoder
 can land nearby. Select a track title to play it. Playback continues
@@ -461,8 +490,14 @@ clears both the chat and the draft. Press Escape at either prompt
 to go back. Typing in the editor also cancels the choice. To keep
 the complete exchanges on disk, export them first.
 
-**Copy reply** puts just the displayed answer on the Windows
-clipboard. Clipboard history may keep a copy. **Save as .md** lets
+Choose **Format** to read a complete reply of up to 4,096 UTF-16
+units without the Markdown marks. The [styled build](#format-read-only-markdown)
+also draws headings, emphasis and code. The reader leaves links inactive.
+Choose **Source** to see the original punctuation and link destinations.
+Changing replies or switching to your question returns to source.
+
+**Copy reply** puts just the original answer on the Windows
+clipboard. In the formatted view the button says **Copy source**. Clipboard history may keep a copy. **Save as .md** lets
 you choose a new file for the same text. Neither action includes
 your question or draft. Both require a complete answer of at most
 20,000 UTF-16 units without a null character.
@@ -483,8 +518,16 @@ Editing the draft cancels the preview. **Save .json** opens a picker
 for a new file. It contains the displayed pairs in plain text and
 excludes your draft. Open it in [Chat](#read-a-conversation-offline)
 to read and search the conversation after you close Local Chat.
-Each message must fit in 16,384 UTF-16 units with no nulls. The
-complete JSON file must fit in 64 KiB.
+
+To edit the conversation in [Notes](#open-a-markdown-note), choose
+**Use Markdown** and then **Save .md**. Local Chat puts the original
+messages under **You** and **Assistant** headings. Messages can contain
+their own headings and links. Check the selected pairs before saving.
+**Use JSON** switches back without changing the selection. Reopening
+Export chat starts in JSON.
+
+Both formats accept messages of up to 16,384 UTF-16 units with no
+nulls. The complete file must fit in 64 KiB including formatting.
 
 A slow model can exceed the default 15-second request limit. Streaming
 allows a minute of inactivity and up to 20,000 UTF-16 units of text.
@@ -621,6 +664,13 @@ Cancel returns `Ok(None)`. In `open_table`, check the selected
 path and file contents just as you would a path argument.
 The filter helps people find a file. It cannot validate a file.
 
+Enable `new-document` to offer a blank document in the Open dialog.
+Call `choose_file_or_new(title, filter, "New blank table")` in place
+of `choose_file`. Match the returned `DocumentChoice`. Open the path
+only for `Open(path)`. Build an in-memory document for `New` and exit
+on `Cancel`. [Sheet](sheet/main.rs) uses the same parser for a new
+table and an imported TSV.
+
 Use `choose(title, Some(filter))` for multiple files and
 `choose(title, None)` for one folder. Both return an empty list
 on cancellation.
@@ -629,6 +679,14 @@ on cancellation.
 
 Build [Chat history](../../apps/chat/app.contract) with the same TypeScript
 tools as [Sheet](#calculate-a-table).
+
+With Windows UI Automation, find **Search messages** and set its value.
+Look up the visible message buttons again after each search. Each name
+includes the author, original message number and the same preview the
+list displays, up to 96 UTF-16 units of message text. An attachment
+without a caption says **Image**. Invoke a row to select it. Its name
+now ends with **selected**. Open the message to read beyond the preview.
+Button names never include attachment data.
 
 ```powershell
 cargo build --release -p exact-windows --features chat --bin exact-chat
@@ -722,9 +780,18 @@ more. Scrolling elsewhere or moving focus cancels the request.
 ## Calculate a table
 
 [Sheet](../../apps/sheet/app.contract) opens a local TSV or CSV file.
+To start without a file, run Sheet and choose **New blank table**.
+Select one cell with an empty draft. **Add row** takes you to a new
+row at the bottom in the same column. **Add column** takes you to the
+right edge in the same row. Press Ctrl+Z in the grid to undo either
+change. Choose **Save a copy** to keep the expanded table.
+
 [TypeScript](../../apps/sheet/app.ts) calculates numeric cells,
 references such as `=B2*C2`, and sums such as `=SUM(D2:D7)`. Arithmetic
 supports parentheses, addition, subtraction, multiplication and division.
+Use `%` inside a formula to divide the preceding value by 100. It binds
+before multiplication and division, so `=5/25%` gives 20. Enter `=25%`
+for the number 0.25. Without the equals sign, `25%` is a label.
 Formulas use floating-point numbers and show up to 12 significant digits.
 
 Use the [pinned TypeScript tools](../../llp/1252-native-macos-appkit-host.rfc.md)
@@ -742,8 +809,13 @@ cargo build --release -p exact-windows --features sheet --bin exact-sheet
 .\target\release\exact-sheet.exe
 ```
 
-Choose one local TSV or CSV file, or pass its path at launch.
-For a guided example, choose [Market.tsv](../../apps/sheet/Market.tsv).
+Choose **New blank table** in the Open dialog to start with six
+columns and 20 rows. Select A1, type `=2*3` in **New value or formula**
+and press Ctrl+Enter. Choose **Save a copy** to create a TSV.
+Nothing is written until you save.
+
+To open an existing table, choose one local TSV or CSV file or pass
+its path at launch. For a guided example, choose [Market.tsv](../../apps/sheet/Market.tsv).
 Select B2 and enter `=20+20` in **New value or formula**. Press
 Ctrl+Enter or click **Apply to B2**. D2 becomes 140. Press End to see
 426.5 after fees. The input keeps the last replacement. Select its
@@ -813,7 +885,7 @@ ignored. Zeroes count and formula errors carry through. An empty
 range gives zero except for `AVERAGE`, which gives `#DIV/0!`.
 
 Open [Tickets.tsv](../../apps/sheet/Tickets.tsv). A 4.5% fee applies
-to each sale and refund. In E2, `=ROUND(D2*4.5/100,2)` rounds 0.585 to
+to each sale and refund. In E2, `=ROUND(D2*4.5%,2)` rounds 0.585 to
 0.59. The three rounded fees add up to 1.18. Applying 4.5% to the
 total sales instead gives 1.17. To rebuild the fees, clear E3 and E4,
 select E2 through E4 and press Ctrl+D.
@@ -848,6 +920,12 @@ For example, open a three-row table and select B2 through B3.
 Ctrl+Z removes both the formula and the new row. Sheet offers
 the command only when the enlarged table fits the same limits
 as a paste.
+
+To total several columns, open Budget.tsv and select B2 through C3.
+Choose **Sum 2 columns**. Row 4 shows 32 for each day. Change a lunch
+cost to update that day's total. With space below the selection, Sheet
+offers the command only when every destination is empty. One undo
+removes the entire set of totals immediately after you add them.
 
 For a running total, put `=SUM(D$2:D2)` in E2. Select E2 and press
 Shift+Down twice. Choose **Fill down** or press Ctrl+D in the grid.
@@ -1075,6 +1153,17 @@ before Day 10.md. It sorts all names before showing the first page.
 Changing order clears the selection and keeps your filter and search.
 For text searches, it reads the files on the new first page.
 Back restores the parent folder's page and order.
+
+Choose **Newest on page** to see recently modified files first, with
+their dates and times in UTC. Files with unknown dates follow dated
+files. Press F5 to pick up changes made since the page opened.
+Choose **Largest on page** to see the biggest files first.
+
+Both sorts put folders after files. Choose the active sort again to
+return to name order. A single selection and its preview stay open.
+Changing the sort clears a group selection. Each page still contains
+the same names. To compare files across pages, narrow the folder search to
+128 results or fewer. Text results and **All names** stay in name order.
 
 Press Ctrl+F or click **Filter names** and type part of a name. The
 filter applies to the current page of up to 128 items. Changing the
@@ -1369,6 +1458,12 @@ to add or remove rows. The other modifiers are `altKey` and `metaKey`.
 the top left of the client area. Keyboard activation supplies false
 modifiers and zero coordinates. Windows does not supply a click count.
 
+To start with a permanent input ready for typing, add
+`autofocus=true`. Use a literal boolean. If two inputs request
+focus, the first in reading order wins. This applies once when
+the display opens. A later reply or resize leaves focus where
+the user put it. See [Notes search](../../apps/notes/document/search.contract).
+
 For two independent editors, enable `paired-fields` and set
 `const INPUTS: usize = 2;` in the display's `Sources` implementation.
 Give each field its own string and input action. Place both in fixed,
@@ -1476,11 +1571,18 @@ With up to 32 Markdown names (including `.MD`), you can search
 names and saved text. For example, a 20 KiB journal appears as
 **Name only** beside a short note. You can search for the journal
 by name and open it. Only the short note offers a preview.
-In a larger folder, search names only.
+In a larger folder, start by searching names.
 Press Enter to review the selected name, then Enter again to open
 the current file with that name. It may have changed since you
 chose the folder. The list fits up to 8,192 names and 1 MiB of
 UTF-8 including four bytes per name.
+
+Filter a large folder to 32 names or fewer, for example by
+typing part of a project name. Check the count and choose
+**Search in 3 notes** for three matches. This opens a new search
+of just those files, including any matches offscreen. Type a
+phrase to find it in the saved text. Notes over 16 KiB remain
+searchable by name. To change the group, reopen the folder.
 
 Use **Choose files** to search the text of up to 32 individual
 notes in a larger folder. From the editor, press Ctrl+Shift+F or
@@ -1500,14 +1602,24 @@ through 16 MiB remain searchable by name. Opening a name reads
 the current file under the 16 MiB editor limit. Both limits include
 any UTF-8 byte order mark. Repeat the search to refresh the list.
 
-Press Ctrl+F and type part of a name or a phrase on one line. Press
-Enter in the search field to move to the results. Use Up, Down, Home
-and End. Press Enter again to open the first matching line, or the
-start of the file for a name match.
+Type part of a name or a phrase on one line. Press Enter in
+the search field to move to the results. Home and End move the
+caret in the field and visit the first and last notes in the
+results. Use Up and Down to choose a match. Press Enter again to
+open the first matching line, or the start of the file for a
+name match. Ctrl+F returns to the field. Escape in the field
+cancels the search.
 
 In text search, choose **Preview** or press Ctrl+R
-from the results. Left and Right visit matches in this note. Page Up
-and Page Down scroll the text without changing the chosen match.
+from the results. The first view shows the saved Markdown source.
+Press Ctrl+R again for **Reading view**. This uses one Contract
+`text` with `markup="markdown"` for the whole note. Lists and
+checkboxes become text. Links show their labels and stay inactive.
+The [styled build](#format-read-only-markdown) also shows headings,
+emphasis and code. Choose **Source** to see the
+punctuation again. Left and Right visit matches in the source,
+including text hidden in Reading view. Page Up and Page Down scroll
+without changing the chosen match.
 Press Escape to return to the results with that line selected.
 Editing the search starts over at the first result.
 
@@ -1525,8 +1637,13 @@ the chosen key and call `close()`. Treat a missing result as cancellation.
 Validate the returned key against the original choices before using it.
 The [Notes worker](form/src/collection.rs) keeps paths out of Contract.
 
-Pointer release, Enter and Space can return any offered key. To add
-one Ctrl shortcut, set `Sources::PICKER_SHORTCUT` to a lowercase ASCII
+Pointer release, Enter and Space can return any offered key. With
+`button-access` and `Sources::COMMAND_BUTTONS`, UI Automation can
+also invoke a visible button to accept a choice. Moving focus alone
+cannot return a choice. In Notes the Open button names the note and
+the matching line. A new search retires the old button.
+
+To add one Ctrl shortcut, set `Sources::PICKER_SHORTCUT` to a lowercase ASCII
 letter and the only key the shortcut may return. In Notes the binding
 is `Some(&('n', "new"))`. The [New note button](../../apps/notes/document/search.contract)
 declares `aria-keyshortcuts="Control+N"` and returns `"new"`.
@@ -1694,6 +1811,31 @@ Click **Admit** once. The total should change to 1. Press **Tab** and **Enter**
 to reset it. Resize the window or move it between displays. The controls should
 still respond where they appear. To run Hello, replace the source path with
 `apps/hello/app.contract` and use `target/hello.plan` in both commands.
+
+## Format read-only Markdown
+
+Use a single Contract label so fences and lists span the whole note.
+
+```contract
+text current.body markup="markdown" white-space="pre-wrap" width="100%" font-size=17
+```
+
+Select the Markdown runs for the Windows display. In a fresh
+PowerShell session at the repository root, build and check Notes.
+
+```powershell
+$env:RUSTFLAGS = "--cfg exact_markdown_labels"
+cargo build -p exact-windows-form --features note-search,format-bar --bin exact-windows-form
+cargo test -p exact-windows --features directwrite --test labels
+Remove-Item Env:RUSTFLAGS
+```
+
+Headings use their own size. Bold, italic, code and strikethrough
+follow the displayed text, including after emoji. Code uses Consolas.
+The label uses one ink color. Normal white space becomes pre-wrap.
+Use pre-wrap or pre to keep styles. Modes that collapse spaces and
+builds without the reader use the paragraph font. The editor still
+shows the Markdown source.
 
 ## Try native labels and button titles
 
