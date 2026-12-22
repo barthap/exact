@@ -1191,6 +1191,8 @@ class ExactCanvasView(
                 }
             }
         }
+        val secondary = NATIVE_CONTROLS && buttons != null && event.buttonState and MotionEvent.BUTTON_PRIMARY.inv() != 0
+        if (secondary) cancelActivePress()
         (velocityTracker ?: VelocityTracker.obtain().also { velocityTracker = it }).addMovement(event)
 
         when (event.actionMasked) {
@@ -1213,7 +1215,7 @@ class ExactCanvasView(
                     releaseVelocityTracker()
                     return false
                 }
-                downTargetId = hits.pressableId
+                downTargetId = if (secondary) 0 else hits.pressableId
                 if (NATIVE_CONTROLS) buttons?.down(downTargetId, event)
                 downTargetGen = hits.pressableGen
                 downTargetRev = scene.revision

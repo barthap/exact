@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -172,6 +173,30 @@ class NativeButtonsTest {
         key(KeyEvent.ACTION_UP)
         update()
         check(sent == listOf(button.id, button.id))
+    }
+
+    @Test fun secondaryInputCannotActivate() {
+        for (state in listOf(MotionEvent.BUTTON_STYLUS_PRIMARY, MotionEvent.BUTTON_SECONDARY, MotionEvent.BUTTON_PRIMARY)) {
+            SystemClock.sleep(500)
+            val down = SystemClock.uptimeMillis()
+            val stylus = state == MotionEvent.BUTTON_STYLUS_PRIMARY
+            val pointer = MotionEvent.PointerProperties().apply {
+                id = 0
+                toolType = if (stylus) MotionEvent.TOOL_TYPE_STYLUS else MotionEvent.TOOL_TYPE_MOUSE
+            }
+            val pos = MotionEvent.PointerCoords().apply {
+                x = 30f
+                y = 24f
+            }
+            val source = if (stylus) InputDevice.SOURCE_STYLUS else InputDevice.SOURCE_MOUSE
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(down, down, action, 1, arrayOf(pointer), arrayOf(pos),
+                    0, if (action == MotionEvent.ACTION_DOWN) state else 0, 1f, 1f, 0, 0, source, 0)
+                try { check(root.dispatchTouchEvent(event)) } finally { event.recycle() }
+            }
+            update()
+            check(sent.size == if (state == MotionEvent.BUTTON_PRIMARY) 1 else 0) { "state $state sent $sent" }
+        }
     }
 
     private var pressedAt = 0L
