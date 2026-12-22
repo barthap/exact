@@ -181,3 +181,33 @@ component App:
         }
     }
 }
+
+#[test]
+fn a_scheme_change_before_first_draw_publishes_the_new_scene_in_full() {
+    let plan = compile_plan(
+        r#"type Scheme = { prefersColorScheme: string }
+component App:
+  resource vp = exactViewport() as shape Scheme
+  view:
+    column:
+      if vp.prefersColorScheme == "dark":
+        text "night" testId="night"
+"#,
+    );
+    let mut session = Session::boot(
+        &plan,
+        1,
+        exact_engine_api::DEFAULT_VIEWPORT,
+        SafeAreaInsets::default(),
+        FixedMeasure,
+    )
+    .unwrap();
+    let mut view = wire::Mirror::default();
+    assert!(session.roots().is_empty());
+    assert!(session.set_dark(true));
+    let first = session.take_and_acknowledge_delta().unwrap();
+    assert!(view.apply(&first).whole);
+    assert!(view.by_test_id("night").is_some());
+    assert!(session.take_delta().is_none());
+    assert!(!session.has_pending_revision());
+}
