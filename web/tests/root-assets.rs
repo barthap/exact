@@ -49,6 +49,55 @@ fn identical(app: &Path, out: &Path) -> bool {
     std::fs::read(app.join("assets/picture.svg")).unwrap()
         == std::fs::read(published_asset(out, "picture", "svg")).unwrap()
 }
+
+#[test]
+fn seeded_computed_image_path_is_reported_before_publication() {
+    let dir = fixture();
+    let app = dir.path();
+    let entry = app.join("app.contract");
+    let out = app.join("site");
+    let source = r#"component App:
+  state name = "picture"
+  action swap:
+    name = name == "picture" ? "other" : "picture"
+  view:
+    column:
+      image "assets/picture.svg" alt="Literal"
+      image `assets/${name}.svg` alt="Computed"
+      button "Swap" press=swap
+"#;
+    std::fs::copy(app.join("assets/picture.svg"), app.join("assets/other.svg")).unwrap();
+    std::fs::write(&entry, source).unwrap();
+    let checked = exact_static_web::check_source(&entry, source);
+    let built = build(app, &out);
+    for findings in [&checked, &built.findings] {
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        let finding = &findings[0];
+        assert_eq!(finding.id, "web.input-invalid");
+        assert_eq!(finding.range.as_ref().unwrap().line, 8);
+        assert!(finding.message.contains("assets/"), "{finding:?}");
+        assert!(
+            finding.fixes[0].title.contains("whole paths"),
+            "{finding:?}"
+        );
+    }
+    assert_eq!(built.exit_code, 1);
+    assert!(!out.exists());
+
+    let fixed = source.replace(
+        "`assets/${name}.svg`",
+        r#"(name == "picture" ? "assets/picture.svg" : "assets/other.svg")"#,
+    );
+    std::fs::write(&entry, fixed).unwrap();
+    let built = build(app, &out);
+    assert_eq!(built.exit_code, 0, "{:?}", built.findings);
+    let html = std::fs::read_to_string(out.join("index.html")).unwrap();
+    for stem in ["picture", "other"] {
+        let file = published_asset(&out, stem, "svg");
+        assert!(html.contains(file.file_name().unwrap().to_str().unwrap()));
+    }
+}
+
 #[test]
 fn local_assets_keep_their_bytes_and_build_identity() {
     let dir = fixture();

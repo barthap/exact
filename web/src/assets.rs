@@ -152,10 +152,6 @@ fn local_asset(source: &str) -> Option<(&str, &str)> {
     Some(path.split_at(path.find(['?', '#']).unwrap_or(path.len())))
 }
 
-fn local_asset_literal(s: &str) -> bool {
-    local_asset(s).is_some_and(|(name, _)| !name.ends_with('/'))
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 enum CaseTransform {
     #[default]
@@ -165,9 +161,9 @@ enum CaseTransform {
 }
 
 impl CaseTransform {
-    fn apply(self, s: &str) -> String {
+    fn apply(self, s: String) -> String {
         match self {
-            Self::Identity => s.to_owned(),
+            Self::Identity => s,
             Self::Lower => s.to_lowercase(),
             Self::Upper => s.to_uppercase(),
         }
@@ -175,8 +171,9 @@ impl CaseTransform {
 }
 
 // Keep the traversal order stable when several sources refer to missing files.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Source {
+    Literal(String),
     Derive(u32),
     Slot(u32),
     Resource(u32),
@@ -184,28 +181,24 @@ enum Source {
     Param(u16),
 }
 
-/// Field selections run from the producer outwards. The outermost case conversion wins.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Tail {
+    Path,
+    QueryOrFragment,
+}
+
 #[derive(Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
 struct Projection {
     path: Vec<u16>,
     case: CaseTransform,
+    tail: Option<Tail>,
 }
 
 #[derive(Clone, Default)]
 struct AssetFlow {
-    /// Local `assets/...` string literals that may appear in this value (or inside a list/record/option
-    /// built from it), excluding literals consumed by `Concat` or comparison/predicate operations.
-    strings: BTreeSet<String>,
-    /// True when this expression represents a query/fragment suffix (starting with `?` or `#`, or
-    /// a concatenation starting with one), used to preserve `lhs` across `lhs + "?v=..."`.
+    /// A leading `?` or `#` survives later additions such as a version number.
     url_suffix: bool,
-    /// True when this expression already holds a local asset path followed by `?` or `#` (either a
-    /// literal like `"assets/hero.svg?v="` or a `Concat` with a `url_suffix`), so left-associative
-    /// template continuations like `${path}?v=${ver}` preserve `lhs` instead of dropping it.
-    has_query_or_fragment: bool,
-    /// Per-field flows when this value is constructed by `Opcode::Record` (preserving field
-    /// precision for `Opcode::Field` so unrelated record fields like `id`/`note` don't pollute
-    /// `ImageSource`).
+    /// Keep unrelated fields out of the selected image source.
     fields: BTreeMap<u16, AssetFlow>,
     sources: BTreeSet<(Source, Projection)>,
 }
@@ -218,10 +211,27 @@ impl AssetFlow {
         }
     }
 
+    fn call(f: Stdlib, mut args: impl Iterator<Item = Self>) -> Self {
+        use Stdlib::*;
+        let mut out = args.next().unwrap_or_default();
+        match f {
+            ToLowerCase => out.transform(CaseTransform::Lower, None),
+            ToUpperCase => out.transform(CaseTransform::Upper, None),
+            ToString => {}
+            Slice | First | At | SortBy | Trim | Flat => out.url_suffix = false,
+            Concat => {
+                for arg in args {
+                    out.extend_from(&arg);
+                }
+                out.url_suffix = false;
+            }
+            _ => return Self::default(),
+        }
+        out
+    }
+
     fn extend_from(&mut self, other: &Self) {
         self.url_suffix |= other.url_suffix;
-        self.has_query_or_fragment |= other.has_query_or_fragment;
-        self.strings.extend(other.strings.iter().cloned());
         for (&idx, field_flow) in &other.fields {
             self.fields.entry(idx).or_default().extend_from(field_flow);
         }
@@ -232,7 +242,6 @@ impl AssetFlow {
     /// back to producers whose values are only known when the walker reaches them.
     fn select_field(mut self, index: u16) -> Self {
         let mut selected = self.fields.remove(&index).unwrap_or_default();
-        selected.strings.extend(self.strings);
         for (source, mut projection) in self.sources {
             if projection.path.len() < MAX_VALUE_DEPTH as usize {
                 projection.path.push(index);
@@ -242,29 +251,19 @@ impl AssetFlow {
         selected
     }
 
-    fn clear_url_flags(&mut self) {
-        self.url_suffix = false;
-        self.has_query_or_fragment = false;
-    }
-
-    fn has_any_source(&self) -> bool {
-        !self.strings.is_empty() || !self.sources.is_empty()
-    }
-
-    fn apply_case(&mut self, case: CaseTransform) {
-        if case == CaseTransform::Identity {
+    // The outermost case conversion wins. The innermost concatenation
+    // decides whether later additions change the file name in `${path}?v=${version}`.
+    fn transform(&mut self, case: CaseTransform, tail: Option<Tail>) {
+        if case == CaseTransform::Identity && tail.is_none() {
             return;
         }
-        self.strings = self
-            .strings
-            .iter()
-            .map(|s| case.apply(s))
-            .filter(|s| local_asset_literal(s))
-            .collect();
         self.sources = std::mem::take(&mut self.sources)
             .into_iter()
             .map(|(source, mut projection)| {
-                projection.case = case;
+                if case != CaseTransform::Identity {
+                    projection.case = case;
+                }
+                projection.tail = projection.tail.or(tail);
                 (source, projection)
             })
             .collect();
@@ -276,68 +275,56 @@ impl AssetFlow {
             self = self.select_field(index);
         }
         self.flatten_fields();
-        self.apply_case(projection.case);
+        self.transform(projection.case, projection.tail);
         self
     }
 
     fn flatten_fields(&mut self) {
         for mut field in std::mem::take(&mut self.fields).into_values() {
             field.flatten_fields();
-            self.strings.extend(field.strings);
             self.sources.extend(field.sources);
         }
     }
 }
 
-fn stdlib_preserves_asset_strings(f: Stdlib) -> Option<bool> {
-    match f {
-        Stdlib::Slice
-        | Stdlib::First
-        | Stdlib::At
-        | Stdlib::SortBy
-        | Stdlib::Trim
-        | Stdlib::ToString
-        | Stdlib::ToLowerCase
-        | Stdlib::ToUpperCase
-        | Stdlib::Flat => Some(false),
-        Stdlib::Concat => Some(true),
-        _ => None,
+impl Projection {
+    fn collect_path(&self, source: String, out: &mut Vec<String>) -> Result<(), String> {
+        let source = self.case.apply(source);
+        if let Some((name, suffix)) = local_asset(&source) {
+            if self.tail == Some(Tail::Path) && suffix.is_empty() {
+                return Err(source);
+            }
+            if !name.ends_with('/') {
+                out.push(source);
+            }
+        }
+        Ok(())
     }
-}
 
-fn collect_value_assets(
-    value: &Value,
-    field_path: &[u16],
-    case: CaseTransform,
-    out: &mut Vec<String>,
-) {
-    match value {
-        Value::HeapStr(_) | Value::InlineStr(_) if field_path.is_empty() => {
-            if let Some(s) = value.as_str() {
-                let candidate = case.apply(s);
-                if local_asset_literal(&candidate) {
-                    out.push(candidate);
+    fn collect_value(
+        &self,
+        value: &Value,
+        path: &[u16],
+        out: &mut Vec<String>,
+    ) -> Result<(), String> {
+        match value {
+            exact_plan::str_value!() if path.is_empty() => {
+                self.collect_path(value.text().into(), out)?
+            }
+            Value::Option(Some(inner)) => self.collect_value(inner, path, out)?,
+            Value::Record(fields) if !path.is_empty() => {
+                if let Some(field) = fields.get(path[0] as usize) {
+                    self.collect_value(field, &path[1..], out)?;
                 }
             }
-        }
-        Value::Option(Some(inner)) => collect_value_assets(inner, field_path, case, out),
-        Value::List(items) => {
-            for item in items.iter() {
-                collect_value_assets(item, field_path, case, out);
-            }
-        }
-        Value::Record(fields) => {
-            if let Some((&idx, rest)) = field_path.split_first() {
-                if let Some(field) = fields.get(idx as usize) {
-                    collect_value_assets(field, rest, case, out);
-                }
-            } else {
-                for field in fields.iter() {
-                    collect_value_assets(field, &[], case, out);
+            Value::List(items) | Value::Record(items) => {
+                for item in items.iter() {
+                    self.collect_value(item, path, out)?;
                 }
             }
+            _ => {}
         }
-        _ => {}
+        Ok(())
     }
 }
 
@@ -415,21 +402,19 @@ fn analyze_flow_range(
 
             match ins.op {
                 Opcode::Str => {
-                    let mut f = AssetFlow::default();
                     let s = plan.str(StrId(a0 as u32));
-                    if local_asset_literal(s) {
-                        f.strings.insert(s.to_owned());
-                        if s.contains(['?', '#']) {
-                            f.has_query_or_fragment = true;
+                    stack.push(if local_asset(s).is_some() {
+                        AssetFlow::source(Source::Literal(s.to_owned()))
+                    } else {
+                        AssetFlow {
+                            url_suffix: s.starts_with(['?', '#']),
+                            ..AssetFlow::default()
                         }
-                    } else if s.starts_with('?') || s.starts_with('#') {
-                        f.url_suffix = true;
-                    }
-                    stack.push(f);
+                    });
                 }
                 Opcode::Some | Opcode::Unwrap => {
                     let mut v = stack.pop().unwrap_or_default();
-                    v.clear_url_flags();
+                    v.url_suffix = false;
                     stack.push(v);
                 }
                 Opcode::Field => {
@@ -453,7 +438,7 @@ fn analyze_flow_range(
                     let mut fields = BTreeMap::new();
                     for fi in (0..count).rev() {
                         if let Some(mut v) = stack.pop() {
-                            v.clear_url_flags();
+                            v.url_suffix = false;
                             fields.insert(fi as u16, v);
                         }
                     }
@@ -466,7 +451,7 @@ fn analyze_flow_range(
                     let mut merged = AssetFlow::default();
                     for _ in 0..(a0 as usize) {
                         if let Some(mut v) = stack.pop() {
-                            v.clear_url_flags();
+                            v.url_suffix = false;
                             merged.extend_from(&v);
                         }
                     }
@@ -475,20 +460,15 @@ fn analyze_flow_range(
                 Opcode::Concat => {
                     let rhs = stack.pop().unwrap_or_default();
                     let mut lhs = stack.pop().unwrap_or_default();
-                    // A joined value can be both a suffix on one branch and a
-                    // complete asset URL on another. Keep both possibilities.
-                    if lhs.has_query_or_fragment || (rhs.url_suffix && lhs.has_any_source()) {
-                        lhs.has_query_or_fragment = true;
-                        stack.push(lhs);
-                    } else if lhs.url_suffix {
-                        // `"?v=" + version` remains a URL suffix for an outer `${icon}${suffix}`.
-                        stack.push(AssetFlow {
-                            url_suffix: true,
-                            ..AssetFlow::default()
-                        });
+                    // Only the left operand can start a local URL. A remote URL may
+                    // contain an identical /assets/ segment later in the path.
+                    let tail = if rhs.url_suffix {
+                        Tail::QueryOrFragment
                     } else {
-                        stack.push(AssetFlow::default());
-                    }
+                        Tail::Path
+                    };
+                    lhs.transform(CaseTransform::Identity, Some(tail));
+                    stack.push(lhs);
                 }
                 Opcode::StoreSlot => {
                     let v = stack.pop().unwrap_or_default();
@@ -557,38 +537,9 @@ fn analyze_flow_range(
                     next_idx = Some(cb_end);
                 }
                 Opcode::Call => {
-                    let Some(f) = Stdlib::from_wire(a0 as u8) else {
-                        stack.push(AssetFlow::default());
-                        idx += 1;
-                        continue;
-                    };
-                    let arity = f.arity();
-                    let mut args = Vec::with_capacity(arity);
-                    for _ in 0..arity {
-                        args.push(stack.pop().unwrap_or_default());
-                    }
-                    args.reverse();
-                    let mut out = AssetFlow::default();
-                    if let Some(all_args) = stdlib_preserves_asset_strings(f) {
-                        if all_args {
-                            for arg in &args {
-                                out.extend_from(arg);
-                            }
-                        } else if let Some(first) = args.first() {
-                            out.extend_from(first);
-                        }
-                    }
-                    match f {
-                        Stdlib::ToLowerCase => out.apply_case(CaseTransform::Lower),
-                        Stdlib::ToUpperCase => out.apply_case(CaseTransform::Upper),
-                        _ => {}
-                    }
-                    if !matches!(
-                        f,
-                        Stdlib::ToString | Stdlib::ToLowerCase | Stdlib::ToUpperCase
-                    ) {
-                        out.clear_url_flags();
-                    }
+                    let f = Stdlib::from_wire(a0 as u8).expect("validated call");
+                    let args = stack.drain(stack.len().saturating_sub(f.arity())..);
+                    let out = AssetFlow::call(f, args);
                     stack.push(out);
                 }
                 _ => {
@@ -649,7 +600,7 @@ struct AssetWalker<'a, 'b> {
 }
 
 impl<'a, 'b> AssetWalker<'a, 'b> {
-    fn new(plan: &'a Plan<'b>, seeds: &[(Code, Option<ArmsId>)]) -> Self {
+    fn new(plan: &'a Plan<'b>) -> Self {
         let mut writers: BTreeMap<Output, Vec<u32>> = BTreeMap::new();
         for (aid, action) in plan.actions.iter().enumerate() {
             let mut record = |output| writers.entry(output).or_default().push(aid as u32);
@@ -718,10 +669,7 @@ impl<'a, 'b> AssetWalker<'a, 'b> {
             seen_action_params: BTreeSet::new(),
             #[cfg(test)]
             visits: tests::Visits::default(),
-            queue: seeds
-                .iter()
-                .map(|&(code, arm)| (code, arm, None, Projection::default()))
-                .collect(),
+            queue: Vec::new(),
         }
     }
 
@@ -848,7 +796,7 @@ impl<'a, 'b> AssetWalker<'a, 'b> {
         }
     }
 
-    fn resource(&mut self, mut id: u32, projection: Projection) {
+    fn resource(&mut self, mut id: u32, projection: Projection) -> Result<(), String> {
         while self.seen_resources.insert((id, projection.clone())) {
             let Some(r) = self.plan.resources.get(id as usize) else {
                 break;
@@ -856,7 +804,7 @@ impl<'a, 'b> AssetWalker<'a, 'b> {
             for bytes in [r.initial, r.placeholder_value] {
                 if bytes.len != 0 {
                     if let Ok(v) = Value::from_bytes(self.plan.bytes(bytes)) {
-                        collect_value_assets(&v, &projection.path, projection.case, &mut self.out);
+                        projection.collect_value(&v, &projection.path, &mut self.out)?;
                     }
                 }
             }
@@ -865,6 +813,7 @@ impl<'a, 'b> AssetWalker<'a, 'b> {
             };
             id = next.0;
         }
+        Ok(())
     }
 
     fn outputs(&mut self, output: Output, projection: &Projection) -> Vec<(ActionsId, AssetFlow)> {
@@ -909,14 +858,19 @@ impl<'a, 'b> AssetWalker<'a, 'b> {
         }
     }
 
-    fn follow(&mut self, flow: AssetFlow, arm: Option<ArmsId>, context: Option<ComponentUsesId>) {
+    fn follow(
+        &mut self,
+        flow: AssetFlow,
+        arm: Option<ArmsId>,
+        context: Option<ComponentUsesId>,
+    ) -> Result<(), String> {
         let mut pending = vec![(flow, arm, context)];
         while let Some((flow, arm, context)) = pending.pop() {
-            self.out.extend(flow.strings);
             for (source, projection) in flow.sources {
                 match source {
+                    Source::Literal(s) => projection.collect_path(s, &mut self.out)?,
                     Source::Derive(id) => self.derive(id, context, projection),
-                    Source::Resource(id) => self.resource(id, projection),
+                    Source::Resource(id) => self.resource(id, projection)?,
                     Source::Region(depth, expected) => {
                         let Some(rid) = self.scope_region(arm, depth) else {
                             continue;
@@ -935,42 +889,28 @@ impl<'a, 'b> AssetWalker<'a, 'b> {
                 }
             }
         }
+        Ok(())
     }
 
-    fn run(&mut self) -> Vec<String> {
+    fn run(&mut self, code: Code, arm: Option<ArmsId>) -> Result<(), String> {
+        self.queue.push((code, arm, None, Projection::default()));
         while let Some((code, arm, context, projection)) = self.queue.pop() {
             let key = (code.offset, code.len, arm, context, projection.clone());
             if code.len != 0 && self.seen_code.insert(key) {
                 if let Some(body) = analyze_flow(self.plan, code) {
-                    self.follow(body.returned.project(&projection), arm, context);
+                    self.follow(body.returned.project(&projection), arm, context)?;
                 }
             }
         }
-        std::mem::take(&mut self.out)
+        Ok(())
     }
 }
 
-/// Collect local `assets/...` string literals reachable from dynamic `ImageSource` bindings
-/// (including through derives, compiled-once component props, slots and their action/action-prop
-/// writes, resources, and enclosing `Each`/`Match` collection subjects), without scanning
-/// unrelated UI text in `plan.strings` or treating template-concatenation fragments
-/// (like `"/assets/product/"` in `` `${base}/assets/product/${id}` ``) as standalone local files.
-fn dynamic_asset_sources(plan: &Plan, seeds: &[(Code, Option<ArmsId>)]) -> Vec<String> {
-    AssetWalker::new(plan, seeds).run()
-}
-
-pub(crate) fn collect(
-    plan: &Plan,
-    app: &Path,
-    manifest: Option<&serde_json::Value>,
-    installed: Option<&Cache>,
-    emit: bool,
-    resolve: &mut crate::ResolveInput,
-) -> Result<Collected, String> {
-    let mut result = Collected::default();
+/// Return the consuming site and local prefix if a file name is built from parts.
+pub(crate) fn sources(plan: &Plan) -> Result<Vec<String>, (usize, String)> {
     let mut sources = Vec::new();
-    let mut dynamic_seeds: Vec<(Code, Option<ArmsId>)> = Vec::new();
-    for (_, node) in plan.view_nodes() {
+    let mut dynamic = Vec::new();
+    for (site, node) in plan.view_nodes() {
         for binding in crate::plan::bindings(plan, &node) {
             let is_media_src = binding.id == PropId::Src as u16
                 && node.node_type == exact_kernel_style::NodeType::Video as u8;
@@ -983,13 +923,30 @@ pub(crate) fn collect(
             }
             match crate::lowering::text(plan, binding.expr) {
                 Ok(Some(source)) => sources.push(source),
-                _ => dynamic_seeds.push((binding.expr, node.arm)),
+                _ => dynamic.push((site, binding.expr, node.arm)),
             }
         }
     }
-    if !dynamic_seeds.is_empty() {
-        sources.extend(dynamic_asset_sources(plan, &dynamic_seeds));
+    if !dynamic.is_empty() {
+        let mut walker = AssetWalker::new(plan);
+        for (site, expr, arm) in dynamic.into_iter().rev() {
+            walker.run(expr, arm).map_err(|prefix| (site, prefix))?;
+        }
+        sources.extend(walker.out);
     }
+    Ok(sources)
+}
+
+pub(crate) fn collect(
+    plan: &Plan,
+    sources: Vec<String>,
+    app: &Path,
+    manifest: Option<&serde_json::Value>,
+    installed: Option<&Cache>,
+    emit: bool,
+    resolve: &mut crate::ResolveInput,
+) -> Result<Collected, String> {
+    let mut result = Collected::default();
     let fonts: BTreeSet<_> = plan
         .faces
         .iter()

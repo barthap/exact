@@ -19,13 +19,30 @@ fn conditional_photos_visit_each_instruction_once() {
     )
     .unwrap();
     let plan = Plan::new(&compiled);
-    let flow = analyze_flow(&plan, plan.derives[0].body).unwrap();
-    assert_eq!(
-        flow.returned.strings,
-        ["assets/a", "assets/b", "assets/c", "assets/d"]
-            .map(String::from)
-            .into()
-    );
+    let mut walker = AssetWalker::new(&plan);
+    walker.run(plan.derives[0].body, None).unwrap();
+    assert_eq!(walker.out, ["assets/a", "assets/b", "assets/c", "assets/d"]);
+}
+
+#[test]
+fn only_the_selected_path_before_a_query_or_fragment_needs_a_whole_file() {
+    let source = r#"type Photo = { file: string, caption: string }
+component App:
+  state name = "red"
+  state folder = "/assets/icons/"
+  derive photo = Photo(file=`assets/icon.svg#${name}`, caption=`${folder}${name}.png`)
+  view:
+    image photo.file alt=photo.caption
+"#;
+    let paths = |source: &str| {
+        let compiled = contract::compile(source).unwrap();
+        sources(&Plan::new(&compiled))
+    };
+    assert_eq!(paths(source).unwrap(), ["assets/icon.svg#"]);
+    let computed = source.replace("image photo.file", "image photo.caption");
+    assert_eq!(paths(&computed).unwrap_err().1, "/assets/icons/");
+    let stem = source.replace("icon.svg#", "icon-");
+    assert_eq!(paths(&stem).unwrap_err().1, "assets/icon-");
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -43,8 +60,11 @@ fn walk_images(source: &str) -> (Vec<String>, Visits) {
         .filter(|b| b.kind == BindingKind::Prop && b.id == PropId::ImageSource as u16)
         .map(|b| (b.expr, None))
         .collect();
-    let mut walker = AssetWalker::new(&plan, &seeds);
-    (walker.run(), walker.visits)
+    let mut walker = AssetWalker::new(&plan);
+    for (expr, arm) in seeds.into_iter().rev() {
+        walker.run(expr, arm).unwrap();
+    }
+    (walker.out, walker.visits)
 }
 
 #[test]

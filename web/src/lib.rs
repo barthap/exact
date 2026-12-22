@@ -627,8 +627,17 @@ fn prepare_inner(
         });
     }
     let standalone = options.fragment.is_none() && census.embed.is_none();
+    let sources = assets::sources(&plan).map_err(|(site, prefix)| {
+        let mut error = invalid(
+            format!("The web build cannot tell which files to publish for a path assembled from {prefix:?} and other parts"),
+            r#"Choose between whole paths, for example `red ? "assets/red.png" : "assets/blue.png"`"#,
+        );
+        error.range = provenance::range(map, site, app).ok();
+        error
+    })?;
     let collected = assets::collect(
         &plan,
+        sources,
         app,
         standalone.then_some(manifest),
         census.asset_cache.as_deref(),
