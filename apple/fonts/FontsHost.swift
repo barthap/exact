@@ -3,14 +3,7 @@ import Foundation
 import ObjectiveC
 import UIKit
 
-/// Session-scoped custom font stack resolver and bundled `.ttf`/`.otf` registrar (`LLP 1019`, `P9`, `P12`).
-///
-/// Compiled ONLY when the app declares custom font stacks (`Plan.stacks.len() > 8`) or ships
-/// bundled fonts under `assets/fonts/`, or in resident development hosts. Zero bytes in `apps/hello`.
-/// Loads `font-stacks.json` (stack ordinal -> ordered CSS family list) and registers bundled
-/// `.ttf`/`.otf` fonts via `CTFontManagerRegisterFontsForURL(.process)` so both Tier-1 UIKit
-/// (`UILabel` / `TextMeasurement.swift`) and Tier-2 CoreText (`CoreTextShaper`) resolve custom
-/// bundled faces before first layout.
+/// Registers fonts before layout and caches UIKit and Core Text faces per owner (LLP 1019).
 final class CustomFontsHost {
   private struct DeclaredFace {
     let source: String
@@ -52,8 +45,6 @@ final class CustomFontsHost {
     (sourcePostScript, familyPostScript) = Self.registerBundledFonts(declaredFaces)
   }
 
-  /// Session-scoped instance attached to a `SessionView` (or lazily loaded from `Bundle.main`
-  /// on `StyledTextMeasurer` / `WorkerCoreTextMeasurer` without global mutable state).
   static func loadFromBundle() -> CustomFontsHost {
     guard let url = Bundle.main.url(forResource: "font-stacks", withExtension: "json"),
       let data = try? Data(contentsOf: url),
@@ -444,6 +435,10 @@ private func associatedCustomFontsHost(
   return created
 }
 
+private func fontFamilyWeight(_: some AnyObject, _: UInt32, _ row: ExactSceneTextStyle) -> UInt32 {
+  row.weight
+}
+
 extension SessionView {
   var customFontsHost: CustomFontsHost {
     associatedCustomFontsHost(
@@ -455,9 +450,7 @@ extension SessionView {
   func resolveSessionFontFamily(_ id: UInt32, fallback: UIFont) -> UIFont {
     #if TYPOGRAPHY
       guard let row = textStyle(id), row.family >= 3 else { return fallback }
-      // The scene carries a heading's weight on Heading and leaves TextStyle.weight unset.
-      let heading: ExactSceneHeading? = row.weight == 0 ? snapshot?.row(id, .heading) : nil
-      let weight = heading?.weight ?? row.weight
+      let weight = fontFamilyWeight(self, id, row)
       let bold = weight == 0 && fallback.fontDescriptor.symbolicTraits.contains(.traitBold)
       let tabular = row.numeric == SceneKernelFontVariantNumeric.tabularnums.rawValue
       return customFontsHost.resolveUIFont(

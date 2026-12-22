@@ -737,11 +737,9 @@ fn variable_font_weights_match_in_the_label_and_worker() {
     let root = repo_root();
     let tmp = tempfile::tempdir().unwrap();
     let bin = tmp.path().join("weights");
-    fs::copy(
-        root.join("web/tests/fixtures/InterVariable.ttf"),
-        tmp.path().join("InterVariable.ttf"),
-    )
-    .unwrap();
+    let fixtures = root.join("web/tests/fixtures");
+    let font = "InterVariable.ttf";
+    fs::copy(fixtures.join(font), tmp.path().join(font)).unwrap();
     fs::write(
         tmp.path().join("font-stacks.json"),
         r#"{
@@ -754,8 +752,9 @@ fn variable_font_weights_match_in_the_label_and_worker() {
     )
     .unwrap();
     let source = root.join("apple/fonts/FontsHost.swift");
+    let heading = root.join("apple/fonts/HeadingWeight.swift");
     let probe = root.join("apple/tool/tests/typography/VariableWeight.swift");
-    compile_swift(&[&source, &probe], &["TYPOGRAPHY"], &bin);
+    compile_swift(&[&source, &heading, &probe], &["TYPOGRAPHY"], &bin);
     let sim = acquire_simulator().expect("an iOS simulator for font resolution");
     let result = run_on_sim(&sim, &bin);
     assert!(result.status.success(), "{result:?}");

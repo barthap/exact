@@ -1,6 +1,6 @@
 use super::{DeliveryHooks, SwiftHooks, DELIVERY_HOOKS, ORIGIN_DELIVERY_HOOKS};
 
-fn host_hooks(hooks: SwiftHooks) -> String {
+fn host_hooks(hooks: &SwiftHooks) -> String {
     let mut out = String::new();
     hooks.emit_host_hooks(&mut out);
     out
@@ -21,52 +21,56 @@ fn the_label_fallback_uses_foundation_literal_equality() {
 }
 
 #[test]
+fn only_bundled_fonts_and_resident_hosts_read_heading_weights_for_font_families() {
+    let linked = |heading, app_fonts, resident| {
+        host_hooks(&SwiftHooks {
+            custom_fonts: true,
+            typography: true,
+            heading,
+            app_fonts,
+            resident,
+            ..SwiftHooks::default()
+        })
+        .contains("func fontFamilyWeight(")
+    };
+    let fonts = || vec!["assets/Inter.ttf".into()];
+    assert!(!linked(false, fonts(), false));
+    assert!(!linked(true, vec![], false));
+    assert!(linked(true, fonts(), false));
+    assert!(linked(true, vec![], true));
+}
+
+#[test]
 fn a_label_defers_only_to_the_controls_a_product_selects() {
-    let hook = |hooks: SwiftHooks| {
+    let hook = |hooks: &SwiftHooks| {
         host_hooks(hooks)
             .lines()
             .find(|line| line.contains("func drawsItsOwnText"))
             .map(str::to_owned)
     };
-    let typography = || SwiftHooks {
-        typography: true,
+    let mut hooks = SwiftHooks {
+        button: true,
         ..SwiftHooks::default()
     };
-    assert_eq!(hook(typography()), None);
-    assert_eq!(
-        hook(SwiftHooks {
-            button: true,
-            ..SwiftHooks::default()
-        }),
-        None
-    );
-    let button = hook(SwiftHooks {
-        button: true,
-        ..typography()
-    })
-    .unwrap();
+    assert_eq!(hook(&hooks), None);
+    hooks.typography = true;
+    let button = hook(&hooks).unwrap();
     assert!(button.contains("view is UIButton") && !button.contains("UITextField"));
-    let both = hook(SwiftHooks {
-        button: true,
-        field: true,
-        ..typography()
-    })
-    .unwrap();
+    hooks.field = true;
+    let both = hook(&hooks).unwrap();
     assert!(both.contains("view is UIButton || view is UITextField"));
-    let select_only = hook(SwiftHooks {
-        select_control: true,
-        ..typography()
-    })
-    .unwrap();
+    hooks.button = false;
+    hooks.field = false;
+    assert_eq!(hook(&hooks), None);
+    hooks.select_control = true;
+    let select_only = hook(&hooks).unwrap();
     assert!(select_only.contains("view is UIButton") && !select_only.contains("UITextField"));
 
-    let mut shown_select = String::new();
-    SwiftHooks {
+    let shown_select = host_hooks(&SwiftHooks {
         select_control: true,
         captured_shown: true,
         ..SwiftHooks::default()
-    }
-    .emit_host_hooks(&mut shown_select);
+    });
     assert!(
         shown_select.contains("guard let shown = snapshot.shown(target) else"),
         "deliverSelectValue unwraps snapshot first and must not optional-chain snapshot?.shown"
@@ -76,7 +80,7 @@ fn a_label_defers_only_to_the_controls_a_product_selects() {
 
 #[test]
 fn only_a_product_with_a_drive_caller_keeps_turn_records() {
-    let keeps = |hooks| host_hooks(hooks).contains("exact_session_keep_turns(session)");
+    let keeps = |hooks| host_hooks(&hooks).contains("exact_session_keep_turns(session)");
     let default = SwiftHooks::default;
     assert!(!keeps(default()));
     assert!(keeps(SwiftHooks {
@@ -406,7 +410,7 @@ fn fold_env_selection_omits_hello_and_selects_fold_regions_1245() {
 #[test]
 fn view_types_follow_the_linked_hosts() {
     for (images, vectors) in [(true, false), (false, true), (false, false), (true, true)] {
-        let links = host_hooks(SwiftHooks {
+        let links = host_hooks(&SwiftHooks {
             images,
             vectors,
             ..SwiftHooks::default()

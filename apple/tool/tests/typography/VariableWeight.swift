@@ -7,19 +7,24 @@ struct ExactSceneHeading { let weight: UInt32 }
 struct ExactSceneTextStyle {
   let family: UInt32 = 8
   let weight: UInt32
+  let own_weight: UInt32
   let slant: UInt32 = 0
   let numeric: UInt32 = 0
 }
 struct Snapshot {
   let heading: ExactSceneHeading
+  let authored: Bool
   func row<T>(_ id: UInt32, _ table: SceneTable) -> T? {
     id == 2 ? heading as? T : nil
   }
 }
-final class SessionView: NSObject {
+@MainActor final class SessionView: NSObject {
   var snapshot: Snapshot?
   func textStyle(_ id: UInt32) -> ExactSceneTextStyle? {
-    snapshot.map { ExactSceneTextStyle(weight: id == 1 ? $0.heading.weight : 0) }
+    snapshot.map {
+      ExactSceneTextStyle(
+        weight: id == 1 && $0.authored ? $0.heading.weight : 0, own_weight: $0.authored ? 1 : 0)
+    }
   }
 }
 
@@ -60,7 +65,7 @@ struct VariableWeight {
     }
     let weights: [(UInt32, UIFont.Weight)] = [(500, .medium), (600, .semibold), (400, .regular)]
     for (weight, trait) in weights {
-      view.snapshot = Snapshot(heading: ExactSceneHeading(weight: weight))
+      view.snapshot = Snapshot(heading: ExactSceneHeading(weight: weight), authored: true)
       let fallback = UIFont.systemFont(ofSize: 17, weight: trait)
       let body = view.resolveSessionFontFamily(1, fallback: fallback)
       let heading = view.resolveSessionFontFamily(2, fallback: fallback)
@@ -68,6 +73,12 @@ struct VariableWeight {
       precondition(heading == body, "heading and text differ at weight \(weight)")
       precondition(abs(width(heading) - width(worker)) < 1.0 / 64)
     }
+    // A default heading and unweighted text should both follow the platform font's bold trait.
+    view.snapshot = Snapshot(heading: ExactSceneHeading(weight: 600), authored: false)
+    let fallback = UIFont.systemFont(ofSize: 17, weight: .semibold)
+    let implicit = view.resolveSessionFontFamily(2, fallback: fallback)
+    let expected = view.resolveSessionFontFamily(1, fallback: fallback)
+    precondition(implicit == expected, "unweighted heading lost its default face")
     let bold = host.resolveUIFont(family: 11, size: 17, weight: 700, slant: 0)!
     precondition(
       bold.familyName == "Georgia" && bold.fontDescriptor.symbolicTraits.contains(.traitBold))
