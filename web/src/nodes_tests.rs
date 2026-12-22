@@ -75,6 +75,8 @@ fn projection(kind: N, property: Option<(P, &str)>, svg: bool) -> (String, Strin
     };
     let tag = if kind == N::WebView {
         "iframe"
+    } else if property.is_some_and(|p| p.0 == P::ReportComposition) {
+        r#"textarea aria-label="Editor""#
     } else if property.is_some_and(|p| p.0 == P::Closedby) {
         "dialog"
     } else {
@@ -294,6 +296,8 @@ fn cases() -> Value {
                     " type=\"button\""
                 } else if tag == "dialog" {
                     " style=\"position:absolute;\""
+                } else if tag == "textarea" {
+                    r#" aria-label="Editor" style="white-space:pre-wrap;overflow-wrap:break-word;""#
                 } else {
                     ""
                 };

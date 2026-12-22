@@ -599,7 +599,7 @@
   },
   {
    "property": "glassGroup",
-   "reason": "a glass group draws nothing and changes no layout off Apple hosts"
+   "reason": "glass grouping and touch feedback belong to native glass"
   },
   {
    "property": "buttonStyle",
@@ -815,7 +815,7 @@
   },
   {
    "property": "glassInteractive",
-   "reason": "this property needs host behaviour beyond an HTML attribute"
+   "reason": "glass grouping and touch feedback belong to native glass"
   },
   {
    "property": "tip",
@@ -2536,6 +2536,18 @@
   "generated": "<svg id=\"target\"><use rel=\"a &amp; &lt; b\"></use></svg>",
   "live": "[{tag:'svg',ns:\"http://www.w3.org/2000/svg\",key:'n0'+k,attrs:{id:\"target\"},children:[{tag:'use',ns:\"http://www.w3.org/2000/svg\",key:'n1'+k,attrs:{rel:\"a & \\u003c b\"},children:[]}]}]",
   "reference": "<svg id=\"target\"><use rel=\"a &amp; &lt; b\"></use></svg>",
+  "same": true
+ },
+ "reportComposition=true": {
+  "generated": "<div id=\"target\"><textarea aria-label=\"Editor\" data-exact-report-composition style=\"white-space:pre-wrap;overflow-wrap:break-word;\"></textarea></div>",
+  "live": "[{tag:'div',key:'n0'+k,attrs:{id:\"target\"},children:[{tag:'textarea',key:'n1'+k,attrs:{'aria-label':\"Editor\",'data-exact-report-composition':\"\",style:\"white-space:pre-wrap;overflow-wrap:break-word;\"},children:[]}]}]",
+  "reference": "<div id=\"target\"><textarea data-exact-report-composition aria-label=\"Editor\" style=\"white-space:pre-wrap;overflow-wrap:break-word;\"></textarea></div>",
+  "same": true
+ },
+ "reportComposition=false": {
+  "generated": "<div id=\"target\"><textarea aria-label=\"Editor\" style=\"white-space:pre-wrap;overflow-wrap:break-word;\"></textarea></div>",
+  "live": "[{tag:'div',key:'n0'+k,attrs:{id:\"target\"},children:[{tag:'textarea',key:'n1'+k,attrs:{'aria-label':\"Editor\",style:\"white-space:pre-wrap;overflow-wrap:break-word;\"},children:[]}]}]",
+  "reference": "<div id=\"target\"><textarea aria-label=\"Editor\" style=\"white-space:pre-wrap;overflow-wrap:break-word;\"></textarea></div>",
   "same": true
  }
 }
