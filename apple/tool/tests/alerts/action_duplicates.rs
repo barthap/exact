@@ -169,7 +169,7 @@ final class SessionView: UIView {
   func attachStack(_ nav: UINavigationController, to view: UIView, owner: UIViewController) {}
   @discardableResult func nativeInput(
     _ t: NativeTarget, _ k: SceneNativeEvent, request: UInt64 = 0, value: String = "",
-    reportError: Bool = true
+    reportError: Bool = true, completion: ((Bool) -> Void)? = nil
   ) -> Bool {
     if k == .activate { onActivate?(t.target.node) }
     return true

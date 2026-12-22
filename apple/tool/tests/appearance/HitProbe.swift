@@ -197,7 +197,8 @@ final class SessionView: UIView {
   func styleText(_ label: UILabel, _ id: UInt32) {}
   func packedControlColour(_ light: UInt32, _ dark: UInt32) -> UIColor { packedColour(light, dark) }
   @discardableResult func nativeInput(
-    _ target: NativeTarget, _ event: SceneNativeEvent, value: String = ""
+    _ target: NativeTarget, _ event: SceneNativeEvent, value: String = "",
+    completion: ((Bool) -> Void)? = nil
   ) -> Bool { true }
 
   func open(_ location: String, launching: Bool = false) {

@@ -1125,7 +1125,7 @@ final class DialogHost: NSObject, UIAdaptivePresentationControllerDelegate {
       }
     }
   }
-  @discardableResult func activate(_ id: UInt32) -> Bool {
+  @discardableResult func activate(_ id: UInt32, completion: ((Bool) -> Void)? = nil) -> Bool {
     guard let host = host, let s = host.snapshot else { return false }
     let part: ExactSceneDialogPart? = s.row(id, .dialogpart)
     let invocation: ExactSceneInvocation? = s.row(id, .invocation)
@@ -1136,7 +1136,7 @@ final class DialogHost: NSObject, UIAdaptivePresentationControllerDelegate {
       return true
     }
     guard let captured = s.nativeTarget(id) else { return false }
-    host.nativeInput(captured, .activate)
+    host.nativeInput(captured, .activate, completion: completion)
     if let i = invocation {
       switch i.command {
       case 1, 4: show(i.target, invoker: id)

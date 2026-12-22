@@ -161,14 +161,16 @@ final class SessionView: UIView {
   var views: [UInt32: UIView] = [:]
   var departingLayers = Set<CALayer>()
   var events: [(UInt32, SceneNativeEvent)] = []
+  var activation: ((Bool) -> Void)?
   lazy var dialogues = DialogHost(self)
   func worked(_ kind: String, _ id: UInt32) {}
   func refuse(_ msg: String) {}
   @discardableResult func nativeInput(
     _ input: NativeTarget, _ kind: SceneNativeEvent, request: UInt64 = 0, value: String = "",
-    reportError: Bool = true
+    reportError: Bool = true, completion: ((Bool) -> Void)? = nil
   ) -> Bool {
     events.append((input.target.node, kind))
+    if kind == .activate { activation = completion }
     return true
   }
 }
@@ -532,7 +534,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
       await waitShown(15)
       d.close(15)
       check(d.controllers[15]?.isBeingDismissed == true, "expected 15 to be dismissing")
-      _ = d.activate(200)
+      var delivered = false
+      _ = d.activate(200) { delivered = $0 }
+      check(!delivered, "toggle completed before the posted activation")
+      host.activation?(true)
+      check(delivered, "sheet toggle lost the tap completion")
       let reopened = await waitUntil(timeoutMs: 3000) {
         d.controllers[15]?.presentingViewController === rootVC
           && d.controllers[15]?.transitionCoordinator == nil

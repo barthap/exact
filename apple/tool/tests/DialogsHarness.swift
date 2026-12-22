@@ -126,7 +126,7 @@ final class SessionView: UIView {
   func refuse(_ msg: String) { refusals.append(msg) }
   @discardableResult func nativeInput(
     _ input: NativeTarget, _ kind: SceneNativeEvent, request: UInt64 = 0, value: String = "",
-    reportError: Bool = true
+    reportError: Bool = true, completion: ((Bool) -> Void)? = nil
   ) -> Bool {
     if kind == .close { closes.append(input.target) }
     events.append((input.target.node, kind))

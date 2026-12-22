@@ -413,9 +413,9 @@ extension SessionView {
     shown: CapturedPress? = nil, completion: ((Bool) -> Void)? = nil
   ) {
     if let node {
-      if followHref(node) { return }
+      if followHref(node, completion: completion) { return }
       #if ALERTS
-        if dialogues.activate(node) { return }
+        if dialogues.activate(node, completion: completion) { return }
       #endif
     }
     #if DEVELOPMENT

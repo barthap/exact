@@ -30,14 +30,14 @@ extension Snapshot {
 extension SessionView {
   @discardableResult func nativeInput(
     _ input: NativeTarget, _ kind: SceneNativeEvent, request: UInt64 = 0,
-    value: String = "", reportError: Bool = true
+    value: String = "", reportError: Bool = true, completion: ((Bool) -> Void)? = nil
   ) -> Bool {
     guard postNativeInput(input, kind, request: request, value: value, reportError: reportError)
     else { return false }
     #if CAPTURED_SHOWN || CANVAS_FIELD_EVENTS
-      runPosted(shown: true, activation: kind == .submit)
+      runPosted(shown: true, activation: kind == .submit, completion: completion)
     #else
-      runPosted(activation: kind == .submit)
+      runPosted(activation: kind == .submit, completion: completion)
     #endif
     return true
   }

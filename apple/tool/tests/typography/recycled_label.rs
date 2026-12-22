@@ -216,7 +216,7 @@ final class SessionView: UIView {
   func worked(_ name: String, _ id: UInt32) {}
   func refuse(_ msg: String) {}
   func notifyExternalHrefCompleted(_ dest: String, _ opened: Bool) {}
-  func nativeInput(_ target: NativeTarget, _ event: SceneNativeEvent, value: String) {}
+  func nativeInput(_ target: NativeTarget, _ event: SceneNativeEvent, value: String, completion: ((Bool) -> Void)? = nil) {}
   func labelInk(_ ink: ExactSceneTextColour?) -> UIColor {
     guard let ink else { return .label }
     return ink.light == 1 ? .systemBlue : .systemRed

@@ -215,7 +215,7 @@ final class SessionView: UIView {
   func teardownSplitColumns(_ outlet: UInt32) {}
   @discardableResult func nativeInput(
     _ input: NativeTarget, _ kind: SceneNativeEvent, request: UInt64 = 0, value: String = "",
-    reportError: Bool = true
+    reportError: Bool = true, completion: ((Bool) -> Void)? = nil
   ) -> Bool {
     events.append((input.target.node, kind))
     return true

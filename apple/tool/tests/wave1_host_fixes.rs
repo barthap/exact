@@ -947,7 +947,7 @@ extension SessionView: UINavigationControllerDelegate, UITextFieldDelegate {
   func updateHover(_ view: UIView, _ node: ExactSceneNode) {}
   func updateTestIdentifier(_ id: UInt32) {}
   func attachStack(_ nav: UINavigationController, to target: UIView, owner: UIViewController? = nil) {}
-  @discardableResult func nativeInput(_ t: NativeTarget, _ k: SceneNativeEvent, request: UInt64 = 0, value: String = "", reportError: Bool = true) -> Bool { true }
+  @discardableResult func nativeInput(_ t: NativeTarget, _ k: SceneNativeEvent, request: UInt64 = 0, value: String = "", reportError: Bool = true, completion: ((Bool) -> Void)? = nil) -> Bool { true }
 }
 func bindLinkDestination(_: SessionView, _: UIView) {}
 extension DialogHost {

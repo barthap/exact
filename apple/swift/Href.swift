@@ -9,21 +9,20 @@ final class LinkTextControl: SceneControlBase {
   }
 }
 extension SessionView {
-  @discardableResult func followHref(_ id: UInt32) -> Bool {
+  @discardableResult func followHref(_ id: UInt32, completion: ((Bool) -> Void)? = nil) -> Bool {
     guard let s = snapshot, let r: ExactSceneHref = s.row(id, .href) else { return false }
     let destination = s.hrefValue(id)
     if r.external == 0 {
-      if let target = s.nativeTarget(id) { nativeInput(target, .navigate, value: destination) }
-    } else {
-      guard let url = URL(string: destination) else {
-        refuse("href is not a URL; include its scheme")
-        return true
-      }
+      guard let target = s.nativeTarget(id) else { return true }
+      nativeInput(target, .navigate, value: destination, completion: completion)
+    } else if let url = URL(string: destination) {
       UIApplication.shared.open(url, options: [:]) { [weak self] opened in
         guard let self = self else { return }
         if !opened { self.refuse("external href was refused; use a URL the system can open") }
         self.notifyExternalHrefCompleted(destination, opened)
       }
+    } else {
+      refuse("href is not a URL; include its scheme")
     }
     return true
   }

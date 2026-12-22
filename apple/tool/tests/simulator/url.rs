@@ -577,7 +577,7 @@ extension SessionView {
     func notifyCanvasRefused(_ error: Error) {}
     func notifyCanvasImageMountAcknowledged() {}
     func loadVectorsIfNeeded() throws {}
-    @discardableResult func followHref(_ id: UInt32) -> Bool { false }
+    @discardableResult func followHref(_ id: UInt32, completion: ((Bool) -> Void)? = nil) -> Bool { false }
     func captureViewportFrame(_ revision: UInt64) {}
     func refreshImages() {}
     func createSessionInApp(_ app: UnsafeMutableRawPointer, _ id: UInt64, _ primary: Bool, _ rooted: Bool, _ w: Float, _ h: Float, _ font: Float, _ open: Bool) -> UnsafeMutableRawPointer? { nil }

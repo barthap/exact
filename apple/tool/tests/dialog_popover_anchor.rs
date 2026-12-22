@@ -266,7 +266,7 @@ final class SessionView: UIView {
   func refuse(_ msg: String) {}
   @discardableResult func nativeInput(
     _ t: NativeTarget, _ k: SceneNativeEvent, request: UInt64 = 0, value: String = "",
-    reportError: Bool = true
+    reportError: Bool = true, completion: ((Bool) -> Void)? = nil
   ) -> Bool { true }
 }
 

@@ -430,7 +430,7 @@ final class SessionView: UIView {
     func seeded(_ name: String) -> Bool { false }
     func worked(_ kind: String, _ id: UInt32) { work[kind, default: []].append(id) }
     func refuse(_ msg: String) { refusals.append(msg) }
-    @discardableResult func nativeInput(_ input: NativeTarget, _ kind: SceneNativeEvent, request: UInt64 = 0, value: String = "", reportError: Bool = true) -> Bool {
+    @discardableResult func nativeInput(_ input: NativeTarget, _ kind: SceneNativeEvent, request: UInt64 = 0, value: String = "", reportError: Bool = true, completion: ((Bool) -> Void)? = nil) -> Bool {
         events.append((input.target.node, kind))
         return true
     }

@@ -641,7 +641,7 @@ impl SwiftHooks {
         }
         if !self.hrefs {
             out.push_str("  @inline(__always) func hrefFace(_ id: UInt32) {}\n");
-            out.push_str("  @inline(__always) @discardableResult func followHref(_ id: UInt32) -> Bool { false }\n");
+            out.push_str("  @inline(__always) @discardableResult func followHref(_ id: UInt32, completion: ((Bool) -> Void)? = nil) -> Bool { false }\n");
         }
         if !self.images {
             out.push_str("  @inline(__always) func imageFace(_ id: UInt32) {}\n");

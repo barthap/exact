@@ -139,7 +139,7 @@ final class DialogHost {
   var controllers: [UInt32: UIViewController] = [:]
   var moving = false
   func setTestIdentifier(_ node: UInt32, _ identifier: String?) {}
-  func activate(_ node: UInt32) -> Bool { false }
+  func activate(_ node: UInt32, completion: ((Bool) -> Void)? = nil) -> Bool { false }
 }
 
 final class SessionView: UIView {
@@ -219,7 +219,7 @@ final class SessionView: UIView {
   func notifyLateScrollFrame() {}
   func notifyCanvasImageMountAcknowledged() {}
   func captureViewportFrame(_ rev: UInt64) {}
-  func followHref(_ id: UInt32) -> Bool { false }
+  func followHref(_ id: UInt32, completion: ((Bool) -> Void)? = nil) -> Bool { false }
   func drainWindowIntents() {}
   func seedCanvasRevision(_ revision: inout Revision) {}
   func mount(_ id: UInt32, ordering: Bool, framing: Bool) {
