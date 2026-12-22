@@ -29,7 +29,10 @@ fn only_date_and_select_apps_ship_the_native_picker() {
         ("text \"Hello\"", false),
         ("input type=\"text\" aria-label=\"Name\"", false),
         ("input type=\"date\" aria-label=\"Date\"", true),
-        ("select aria-label=\"Size\":\n      option \"Small\" value=\"s\"", true),
+        (
+            "select aria-label=\"Size\":\n      option \"Small\" value=\"s\"",
+            true,
+        ),
         ("input type=\"time\" aria-label=\"Time\"", false),
     ] {
         let plan = contract::compile(&format!("component App:\n  view:\n    {control}\n")).unwrap();
