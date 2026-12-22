@@ -193,6 +193,14 @@ impl Selected {
         }
     }
 
+    pub(super) fn field_header(&self, header: &str) -> String {
+        if self.links.is_some() && !self.config.field_length {
+            format!("#define EXACT_NO_FIELD_LENGTH\n{header}")
+        } else {
+            header.to_owned()
+        }
+    }
+
     /// Whether the product builds on the incremental core.
     pub(super) fn is_core(&self) -> bool {
         self.module_host || matches!(self.own, Some(Own::Core | Own::Tier2))
@@ -749,6 +757,7 @@ fn recipe_for_plan(directory: &str, plan: &CoreArchivePlan, links: Option<&str>)
             (plan.slider_text, "exact_slider_text"),
             (plan.bound_path, "exact_bound_path"),
             (plan.date_picker, "exact_date_input"),
+            (plan.field_length, "exact_field_length"),
             (plan.orientationlock, "exact_orientationlock"),
             (plan.audio, "exact_audio"),
             (plan.wakelock, "exact_wakelock"),
@@ -785,6 +794,7 @@ fn dynamic_recipe(
         (true, "exact_bar_menus"),
         (true, "exact_arrangement"),
         (true, "exact_date_input"),
+        (true, "exact_field_length"),
         (true, "exact_wall_clock"),
         (catalogue.starts_with("rust-vectors"), "exact_bound_path"),
         (ios, IOS_DEVELOPMENT),
@@ -872,6 +882,7 @@ pub struct CoreArchivePlan {
     pub mac_reader: bool,
     pub mac_table: bool,
     pub selection_events: bool,
+    pub field_length: bool,
     pub mac_replacements: bool,
     pub mac_text_export: bool,
     pub mac_export_check: bool,

@@ -674,6 +674,7 @@ fn build_at(
         hooks.growing_textarea = textarea && enabled(selection::growing_textarea);
         hooks.field_selection = hooks.field && enabled(selection::field_selection);
         own.config.selection_events = hooks.field_selection;
+        own.config.field_length = enabled(selection::field_length);
         flags.field_policy = enabled(selection::field_policy);
         let resident_submit = is_resident && !canvas;
         let field_submit;
@@ -1126,7 +1127,7 @@ fn build_at(
             &mut registry,
         );
         if hooks.field {
-            sources.swift(enabled(selection::field_length), "controls/FieldLength");
+            sources.swift(own.config.field_length, "controls/FieldLength");
             if field_submit {
                 crate::swift_sources! { registry;
                     enabled(selection::next_on_pad) => [include_str!("../../swift/FieldNext.swift")]
@@ -1367,7 +1368,7 @@ fn build_at(
             typography,
             images || companion,
         );
-        fs::write(out.join("Scene.h"), scene_h).map_err(|e| e.to_string())?;
+        fs::write(out.join("Scene.h"), own.field_header(scene_h)).map_err(|e| e.to_string())?;
         fs::write(out.join("Scene.swift"), scene_swift).map_err(|e| e.to_string())?;
         motion::emit_wire_sources(
             &out,

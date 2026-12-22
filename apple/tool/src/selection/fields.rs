@@ -105,10 +105,6 @@ pub(super) fn inputs(plan: &Plan) -> impl Iterator<Item = NodesRow> + '_ {
         .filter(|node| node.node_type == NodeType::TextInput as u8)
 }
 
-pub(crate) fn field_length(plan: &Plan) -> bool {
-    field_property(plan, PropId::Maxlength, |_| true)
-}
-
 /// An unrestricted field with a value and only an input handler uses the ordinary editor.
 pub(crate) fn field_policy(plan: &Plan) -> bool {
     let observes_focus =

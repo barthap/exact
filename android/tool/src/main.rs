@@ -90,6 +90,8 @@ fn run() -> Result<()> {
             println!("min_sdk={min_sdk}");
             let inputs = exact_android_tool::uses_single_line_inputs(&plan);
             println!("single_line_inputs={}", u8::from(inputs));
+            let limited = exact_core_plan::native_tables::uses_field_length(&plan);
+            println!("field_length={}", u8::from(limited));
         }
         #[cfg(windows)]
         [command, stage, app] if command == "package-hybrid" => {

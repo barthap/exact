@@ -2,15 +2,6 @@
 
 use crate::NodeType;
 
-/// HTML limits user edits in text fields and text areas, in UTF-16 units.
-/// Pass "text" for a text area. A negative limit leaves the field unrestricted.
-pub fn text_maxlength(input_type: &str, value: i64) -> Option<usize> {
-    match input_type {
-        "text" | "search" | "url" | "tel" | "email" | "password" => usize::try_from(value).ok(),
-        _ => None,
-    }
-}
-
 /// Which platform control a `Control` node is, by its `type` prop (and a
 /// checkbox's role).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,5 +57,15 @@ impl ControlKind {
             _ if role == Some("switch") => Self::Switch,
             _ => Self::Checkbox,
         })
+    }
+}
+
+/// HTML limits user edits in text fields and text areas, in UTF-16 units.
+/// Pass "text" for a text area. A negative limit leaves the field unrestricted.
+#[inline]
+pub fn text_maxlength(input_type: &str, value: i64) -> Option<usize> {
+    match input_type {
+        "text" | "search" | "url" | "tel" | "email" | "password" => usize::try_from(value).ok(),
+        _ => None,
     }
 }

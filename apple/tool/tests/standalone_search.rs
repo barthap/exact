@@ -280,7 +280,53 @@ struct Runner {
     return h
   }
 
+  static func limits() {
+    let host = SessionView()
+    let snap = host.snapshot!
+    snap.nodes[1] = makeNode(1, flags: SceneFlag.editable | SceneFlag.fieldPolicy | SceneFlag.fieldInput)
+    snap.hints[1] = makeHints(1, keyboard: 0, returnkey: 0, search: 0)
+    let field = SessionView.PlatformTextField()
+    field.tag = 1
+    host.views[1] = field
+    host.addSubview(field)
+    installEditor(host, field)
+    func insert(_ text: String, marked: Bool = false) {
+      let range = field.textInputSelection!
+      check(host.textField(field, shouldChangeCharactersIn: range, replacementString: text),
+        "UIKit must be able to mark the proposed text")
+      let before = host.postedTexts.count
+      let original = field.text
+      if marked {
+        field.setMarkedText(text, selectedRange: NSRange(location: text.utf16.count, length: 0))
+      } else {
+        field.insertText(text)
+      }
+      if before == host.postedTexts.count && original != field.text { host.edit(field) }
+    }
+    snap.hints[1]!.max_length_plus_one = 5
+    field.text = "a12z"
+    field.selectedTextRange = field.textInputRange(NSRange(location: 1, length: 2))
+    insert("x😀")
+    check(field.text == "axz" && host.postedTexts.last?.1 == "axz", "paste must keep the suffix")
+    insert("😀")
+    check(field.text == "axz" && host.postedTexts.count == 1, "a refused insertion must post nothing")
+    field.text = "abcd"
+    field.selectedTextRange = field.textInputRange(NSRange(location: 2, length: 1))
+    insert("😀")
+    check(field.text == "abd" && host.postedTexts.last?.1 == "abd" && host.postedTexts.count == 2,
+      "a replacement must delete the selection even when no scalar fits")
+
+    snap.hints[1]!.max_length_plus_one = 3
+    field.text = ""
+    insert("nihao", marked: true)
+    check(field.text == "nihao" && field.markedTextRange != nil, "leave the first candidate intact")
+    insert("你好啊")
+    check(field.text == "你好" && field.markedTextRange == nil && host.postedTexts.last?.1 == "你好",
+      "limit the committed text before posting")
+  }
+
   static func main() {
+    limits()
     for rtl in [false, true] {
       exercise(rtl)
       print("\(rtl ? "RTL" : "LTR") edits, drafts and adopted editors passed")
@@ -458,22 +504,6 @@ struct Runner {
       textField.keyboardType == .webSearch && textField.returnKeyType == .search,
       "input type=text still receives webSearch keyboard and search return key")
 
-    snap.hints[2]?.max_length_plus_one = 5
-    textField.text = "a12z"
-    let middle = NSRange(location: 1, length: 2)
-    check(
-      !host.textField(textField, shouldChangeCharactersIn: middle, replacementString: "x😀"),
-      "the full replacement would exceed four UTF-16 units")
-    check(textField.text == "axz", "paste must keep the suffix and drop the incomplete scalar")
-    let caret = NSRange(location: 2, length: 0)
-    check(
-      host.textField(textField, shouldChangeCharactersIn: caret, replacementString: "x"),
-      "one UTF-16 unit still fits")
-    check(
-      !host.textField(textField, shouldChangeCharactersIn: caret, replacementString: "😀"),
-      "an astral scalar needs two UTF-16 units")
-    check(textField.text == "axz", "a refused insertion must preserve the editor text")
-
     // Node 3: input type="search" with appearance="none" (SceneFlag.fieldBare).
     let bareFlags = baseFlags | SceneFlag.fieldBare
     snap.nodes[3] = makeNode(3, flags: bareFlags)
@@ -605,6 +635,21 @@ fn standalone_search_field_mounts_uisearchtextfield_with_padding_and_controlled_
     let padded = compile("padded", true, None);
     let plain = compile("plain", false, None);
     let seeds = [
+        (
+            compile("selection", false, Some(("edit.removed > 0", "false"))),
+            "a replacement must delete the selection",
+        ),
+        (
+            compile(
+                "commit",
+                false,
+                Some((
+                    "let end = value.length - edit.tail",
+                    "let end = edit.observer == nil ? value.length - edit.tail : edit.start",
+                )),
+            ),
+            "limit the committed text",
+        ),
         (
             compile("hint", true, Some(("r.search != 0", "false"))),
             "must select PlatformSearchField",

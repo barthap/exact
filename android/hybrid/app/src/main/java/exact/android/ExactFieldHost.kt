@@ -7,9 +7,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.text.Editable
-import android.text.InputFilter
 import android.text.InputType
-import android.text.Spanned
 import android.text.TextWatcher
 import android.text.method.KeyListener
 import android.util.TypedValue
@@ -187,9 +185,9 @@ internal class ExactFieldHost(
             return next
         }
 
-        // Connections share the editable. Even a replaced connection can finish its
-        // composing span, but only the current connection controls the batch.
+        // Old connections can finish the shared span. Only the current one controls the batch.
         private fun changed() {
+            if (FIELD_LENGTH) finishLength()
             if (!inImeBatchEdit) onCompositionChanged?.invoke()
         }
 
@@ -250,7 +248,6 @@ internal class ExactFieldHost(
         var isAxHidden: Boolean = false
         var expandedState: Int = AccessibilityNodeInfo.EXPANDED_STATE_UNDEFINED
         var fieldHints: Int = Int.MIN_VALUE
-        var maxLength: Int = -1
         var acceptsSubmit: Boolean = false
         var isDisabled: Boolean = false
         var isReadonly: Boolean = false
@@ -806,7 +803,7 @@ internal class ExactFieldHost(
 
     private fun commitAndSubmit(id: Int, binding: FieldBinding, target: SceneNode) {
         val edit = binding.view
-        edit.clearComposingText()
+        if (FIELD_LENGTH) edit.commitComposition() else edit.clearComposingText()
         val live = edit.text?.toString() ?: ""
         val needsFlush = if (binding.changeOnlyMode) {
             binding.changeDraftDirty && live != binding.changeDraftOriginal
@@ -1031,7 +1028,7 @@ internal class ExactFieldHost(
                 edit.setPadding(padH, 0, padH, 0)
             }
         }
-
+        if (FIELD_LENGTH) binding.syncLength(node.fieldHints)
         if (forceApply || binding.isDisabled != disabled) {
             binding.isDisabled = disabled
             edit.isEnabled = !disabled
@@ -1062,19 +1059,6 @@ internal class ExactFieldHost(
                 applyInputType(binding, hints)
             }
             applyImeAndAutofill(binding, hints)
-        }
-        val limit = node.fieldHints?.maxLength ?: -1
-        if (binding.maxLength != limit) {
-            binding.maxLength = limit
-            edit.filters = if (limit < 0) emptyArray() else arrayOf(object : InputFilter.LengthFilter(limit) {
-                override fun filter(
-                    source: CharSequence, start: Int, end: Int, dest: Spanned, dstart: Int, dend: Int,
-                ): CharSequence? {
-                    // An assignment may exceed the limit. Only constrain edits to the live buffer.
-                    if (binding.suppressWatch) return null
-                    return super.filter(source, start, end, dest, dstart, dend)
-                }
-            })
         }
     }
 

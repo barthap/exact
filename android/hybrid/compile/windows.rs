@@ -14,6 +14,7 @@ pub(crate) const KOTLIN: &str = "android/hybrid/app/src/main/java/exact/android"
 #[derive(Default)]
 pub(crate) struct Features {
     stub_inputs: bool,
+    field_length: bool,
     images: bool,
     image_sizes: bool,
     paragraphs: bool,
@@ -68,6 +69,7 @@ impl Features {
         }
         Self {
             stub_inputs: !crate::uses_single_line_inputs(plan),
+            field_length: exact_core_plan::native_tables::uses_field_length(plan),
             images,
             image_sizes,
             tier2,
@@ -94,6 +96,10 @@ impl Features {
 
     pub(crate) fn kotlin_sources(&self, src: &Path, dir: &Path) -> Result<Vec<PathBuf>> {
         let mut sources = kotlin_files(src)?;
+        if self.field_length {
+            sources.retain(|p| !p.ends_with("FieldLengthStub.kt"));
+            sources.push(src.join("fields/FieldLength.kt"));
+        }
         if self.stub_inputs {
             sources.retain(|p| !p.ends_with("InputEditText.kt"));
             sources.push(src.join("fields/InputEditTextStub.kt"));
@@ -314,6 +320,9 @@ pub(crate) fn compile_rust(
             .args(features.tier2.then_some("--tier2")),
         "generate Android core links",
     )?;
+    if features.field_length {
+        flags.push("--cfg=exact_field_length");
+    }
     if !features.stub_inputs {
         flags.push("--cfg=exact_single_line_inputs");
     }

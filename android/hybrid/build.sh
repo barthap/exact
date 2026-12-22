@@ -426,45 +426,26 @@ fi
 if [ "$has_scene_admission" = "1" ]; then
     rustflags="--cfg exact_scene_admission $rustflags"
 fi
-if [ "$has_clock" = "1" ]; then
-    rustflags="--cfg exact_clock $rustflags"
-fi
-if [ "$has_wall_clock" = "1" ]; then
-    rustflags="--cfg exact_wall_clock $rustflags"
-fi
-if [ "$has_page" = "1" ]; then
-    rustflags="--cfg exact_page $rustflags"
-fi
-if [ "$has_video" = "1" ]; then
-    rustflags="--cfg exact_video $rustflags"
-fi
-if [ "$has_field_commands" = "1" ]; then
-    rustflags="--cfg exact_field_commands $rustflags"
-fi
-if [ "$has_list_reveals" = "1" ]; then
-    rustflags="--cfg exact_list_reveals $rustflags"
-fi
-if [ "$has_invokers" = "1" ]; then
-    rustflags="--cfg exact_invokers $rustflags"
-fi
-if [ "$has_dialogs" = "1" ]; then
-    rustflags="--cfg exact_dialogs $rustflags"
-fi
-if [ "$has_popovers" = 1 ]; then
-    rustflags="--cfg exact_popovers $rustflags"
-fi
-if [ "$has_date_picker" = 1 ]; then
-    rustflags="--cfg exact_date_input $rustflags"
-fi
-if [ "$has_inputs" = "1" ]; then
-    rustflags="--cfg exact_single_line_inputs $rustflags"
-fi
+select_cfg() {
+    if [ "$1" = 1 ]; then
+        rustflags="--cfg $2 $rustflags"
+    fi
+}
+select_cfg "$has_clock" exact_clock
+select_cfg "$has_wall_clock" exact_wall_clock
+select_cfg "$has_page" exact_page
+select_cfg "$has_video" exact_video
+select_cfg "$has_field_commands" exact_field_commands
+select_cfg "$has_list_reveals" exact_list_reveals
+select_cfg "$has_invokers" exact_invokers
+select_cfg "$has_dialogs" exact_dialogs
+select_cfg "$has_popovers" exact_popovers
+select_cfg "$has_date_picker" exact_date_input
+select_cfg "$has_inputs" exact_single_line_inputs
 if [ "$has_field_sizing" = "1" ]; then
     rustflags="--cfg exact_field_sizing $rustflags"
 fi
-if [ "$has_routes" = "1" ]; then
-    rustflags="--cfg exact_back_fence $rustflags"
-fi
+select_cfg "$has_routes" exact_back_fence
 if [ "$has_colour_roles" = "1" ]; then
     rustflags="--cfg exact_dynamic_colours $rustflags"
 else
@@ -714,6 +695,12 @@ if [ "$use_core" = 1 ] && {
     fi
     rustflags="--cfg exact_core_product $rustflags"
 fi
+field_length=$(sed -n 's/^field_length=//p' "$stage/providers.meta")
+: "${field_length:?Update exact-android-tool to report field length limits}"
+if [ -z "$links" ] || [ "$field_length" = 1 ]; then
+    rustflags="--cfg exact_field_length $rustflags"
+    field_length=1
+fi
 sysroot=""
 if [ "$profile" = web ] && [ "$installed" = 0 ]; then sysroot=$(rustc --print sysroot 2>/dev/null || true); fi
 # All packages build and copy the same Cargo cdylib.
@@ -807,6 +794,9 @@ for f in "$root"/android/hybrid/app/src/main/java/exact/android/*.kt; do
     fi
     if [ "$base" = InputEditText.kt ] && [ "$has_inputs" = 0 ]; then
         f="$root/android/hybrid/app/src/main/java/exact/android/fields/InputEditTextStub.kt"
+    fi
+    if [ "$base" = FieldLengthStub.kt ] && [ "$field_length" = 1 ]; then
+        f="$root/android/hybrid/app/src/main/java/exact/android/fields/FieldLength.kt"
     fi
     if [ "$base" = FieldCommandsStub.kt ] && [ "$has_field_commands" = 1 ]; then
         f="$root/android/hybrid/app/src/main/java/exact/android/fields/FieldCommands.kt"
@@ -1190,7 +1180,7 @@ compile_host() {
     rm -f "$stage/classes/exact/android/SettingsStubKt.class" "$stage/classes/exact/android/ScrollSnapStubKt.class"
     rm -f "$stage/classes/exact/android/orientation/ScreenActivityStubKt.class" \
         "$stage/classes/exact/android/power/WakeActivityStubKt.class"
-    rm -f "$stage/classes/exact/android/PopoverStubKt.class"
+    rm -f "$stage/classes/exact/android/PopoverStubKt.class" "$stage/classes/exact/android/FieldLengthStubKt.class"
     rm -f "$stage/classes/exact/android/OpenUrlStubKt.class"
     rm -f "$stage/classes/exact/android/ExactGradientsStubKt.class"
     if [ "$has_date_picker" = 0 ]; then

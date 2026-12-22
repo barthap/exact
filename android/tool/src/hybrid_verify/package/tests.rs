@@ -874,6 +874,8 @@ fn seeded_source_selects_kotlin_sources_by_plan() {
         r#"text "Card""#,
         r#"input aria-label="Name""#,
         r#"textarea aria-label="Notes""#,
+        r#"textarea aria-label="Limited notes" maxlength=0"#,
+        r#"input aria-label="Code" maxlength=4"#,
         CARD,
         THEME,
         TITLE,
@@ -891,6 +893,9 @@ fn seeded_source_selects_kotlin_sources_by_plan() {
             .unwrap();
         let has = |name: &str| sources.iter().any(|p| p.ends_with(name));
         let input = body.starts_with("input ");
+        let limited = body.contains("maxlength=");
+        assert_eq!(has("FieldLength.kt"), limited);
+        assert_eq!(has("FieldLengthStub.kt"), !limited);
         assert_eq!(has("InputEditText.kt"), input);
         assert_eq!(has("InputEditTextStub.kt"), !input);
         assert_eq!(has("Paragraph.kt"), paragraphs);

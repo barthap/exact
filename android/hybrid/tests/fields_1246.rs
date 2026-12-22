@@ -402,6 +402,24 @@ component App:
 
 #[cfg(exact_native)]
 #[test]
+fn field_hints_omit_an_absent_limit_and_round_trip_zero() {
+    use exact_scene::FieldHints;
+    let mut hints = FieldHints::default();
+    let plain = serde_json::to_value(hints).unwrap();
+    assert!(plain.get("max_length_plus_one").is_none());
+    assert_eq!(serde_json::from_value::<FieldHints>(plain).unwrap(), hints);
+
+    hints.max_length_plus_one = 1;
+    let limited = serde_json::to_value(hints).unwrap();
+    assert_eq!(limited["max_length_plus_one"], 1);
+    assert_eq!(
+        serde_json::from_value::<FieldHints>(limited).unwrap(),
+        hints
+    );
+}
+
+#[cfg(exact_native)]
+#[test]
 fn maxlength_tracks_the_live_limit_without_truncating_the_value() {
     let plan = compile_plan(
         r#"component App:

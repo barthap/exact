@@ -200,6 +200,7 @@ fn ignores_capitalization(ty: &str) -> bool {
 
 pub(super) fn field(props: &Properties, ty: &str, row: &mut FieldHints) -> Result<(), String> {
     let read = |id| word(props, id);
+    #[cfg(any(not(exact_core_product), exact_field_length))]
     if let Some(Value::Int(n)) = props
         .carried()
         .as_ref()

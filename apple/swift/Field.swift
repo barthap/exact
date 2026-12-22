@@ -109,6 +109,7 @@ extension SessionView {
   func fieldCompletionInputSettled<T>(_ id: T) {}
   @inline(__always) func textInputReadsValue<T>(_ flags: T) -> Bool { true }
   @inline(__always) private func permitsEdit<T>(_ flags: T) -> Bool { true }
+  @inline(__always) func acceptFieldLength<T>(_ input: T) -> Bool { true }
   func textInputShouldChange<T>(_ input: TextInputView, _ range: T, _ text: String) -> Bool {
     textInputPermitsEdit(input, continuingComposition: true)
   }
@@ -248,9 +249,7 @@ extension SessionView: UITextFieldDelegate {
     func textInputIsChangeOnly(_ flags: UInt32) -> Bool {
       flags & SceneFlag.fieldPolicy != 0 && flags & SceneFlag.fieldInput == 0
     }
-    func textFieldShouldClear(_ field: UITextField) -> Bool {
-      textInputPermitsEdit(field)
-    }
+    func textFieldShouldClear(_ field: UITextField) -> Bool { textInputPermitsEdit(field) }
     func textField(
       _ field: UITextField, shouldChangeCharactersIn range: NSRange, replacementString text: String
     ) -> Bool {
@@ -462,7 +461,8 @@ extension SessionView: UITextFieldDelegate {
   }
   func textInputDidEdit(_ input: TextInputView) {
     let id = UInt32(clamping: input.tag)
-    guard let snapshot, views[id] === input, let n = snapshot.node(id) else { return }
+    guard let snapshot, views[id] === input, let n = snapshot.node(id), acceptFieldLength(input)
+    else { return }
     let allowed =
       !snapshot.fieldInert(id) && n.flags & SceneFlag.disabled == 0
       && n.flags & SceneFlag.editable != 0
@@ -472,11 +472,8 @@ extension SessionView: UITextFieldDelegate {
     guard let session else {
       #if DEVELOPMENT
         if allowed {
-          if input is UITextField {
-            textSink?(target)
-          } else {
-            recordTextInputSink(target)
-          }
+          let sink = input is UITextField ? textSink : recordTextInputSink
+          sink?(target)
         }
       #endif
       return

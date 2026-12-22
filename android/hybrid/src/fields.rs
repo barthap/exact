@@ -108,13 +108,11 @@ pub(crate) fn uses_insets(snapshot: &Snapshot, id: u32) -> bool {
 }
 
 /// Encode the optional self-framing `FieldHints` tail inside `MASK_META_STR`:
-/// - tag 2 carries the minimum and maximum in epoch days. An absent bound uses i32::MIN.
-/// - `0u8` when both hints and insets are absent (or under `not(exact_native)` / seeded drop).
+/// - Tag 0 carries no hints. Tag 2 carries minimum and maximum epoch days (i32::MIN if absent).
 /// - `1u8` + `packed_traits: u32` + `placeholder_color_argb: u32` when present.
 /// - Tag 3 adds the field's nonzero `FieldInsets` row after the two words.
 /// - Tag 4 carries just the insets for a text label.
 /// - Tags 5 and 6 add top and bottom scroll margins after the words of tags 1 and 3.
-/// - Bit 3 on those four field tags prefixes the words with the UTF-16 limit.
 /// Uncoloured hints use the dynamic placeholder or the node's local colour scheme.
 pub fn encode_field_hints(
     buf: &mut Vec<u8>,
@@ -195,12 +193,7 @@ pub fn encode_field_hints(
                     (true, false) => 5,
                     (true, true) => 6,
                 };
-                if let Some(limit) = h.max_length_plus_one.checked_sub(1) {
-                    buf.push(tag | 8);
-                    buf.extend_from_slice(&limit.to_le_bytes());
-                } else {
-                    buf.push(tag);
-                }
+                encode_field_tag(buf, h, tag);
                 buf.extend_from_slice(&packed.to_le_bytes());
                 buf.extend_from_slice(&argb.to_le_bytes());
                 if margins {
@@ -235,6 +228,18 @@ pub(crate) fn java_units<'a>(s: &str, buf: &'a mut [u16]) -> std::borrow::Cow<'a
         n += 1;
     }
     (&buf[..n]).into()
+}
+
+/// Bit 3 prefixes the trait words with the UTF-16 limit, including an explicit zero.
+#[cfg(exact_native)]
+fn encode_field_tag(buf: &mut Vec<u8>, _hints: &exact_scene::FieldHints, tag: u8) {
+    #[cfg(any(not(exact_core_product), exact_field_length))]
+    if let Some(limit) = _hints.max_length_plus_one.checked_sub(1) {
+        buf.push(tag | 8);
+        buf.extend_from_slice(&limit.to_le_bytes());
+        return;
+    }
+    buf.push(tag);
 }
 
 /// Lossless UTF-16 slice decoder used by the JNI bridge (`GetStringLength`/`GetStringRegion`)

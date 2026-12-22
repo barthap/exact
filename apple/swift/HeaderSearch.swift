@@ -134,13 +134,13 @@ private final class SearchEvents: NSObject, UISearchBarDelegate, UISearchControl
     current(bar)?.textInputShouldChange(bar.searchTextField, range, replacementText) == true
   }
 
-  func searchBar(_ bar: UISearchBar, textDidChange text: String) {
+  func searchBar(_ bar: UISearchBar, textDidChange _: String) {
     origin = nil
     guard !cancelled, let host = current(bar) else { return }
     clear.pending = false
-    if host.fieldValues[id] == nil, bar.searchTextField.markedTextRange == nil { draft = text }
-    observeCommit(bar)
     host.edit(bar.searchTextField)
+    if host.fieldValues[id] == nil, bar.searchTextField.markedTextRange == nil { draft = bar.text }
+    observeCommit(bar)
     revealSearchResults(host, bar)
   }
 
