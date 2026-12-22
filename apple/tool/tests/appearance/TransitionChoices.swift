@@ -22,13 +22,14 @@ extension SessionView {
     row.node = id
     row.transitions = 2
     row.scale = 1
-    func update(_ target: Float, _ seconds: Float, _ curve: UInt32) {
+    func update(_ target: Float, _ seconds: Float, _ curve: UInt32, hold: Double = 0) {
       row.opacity_timing.duration = seconds
       row.opacity_timing.curve = curve
       snapshot.transform = row
       layer.opacity = target
       presenter.sync(id, on: self)
       presenter.finish(in: self)
+      layer.timeOffset += hold
       CATransaction.flush()
     }
     func sample(_ elapsed: Double, _ expected: Float, _ label: String) {
@@ -38,7 +39,9 @@ extension SessionView {
       check(abs(shown - expected) < 0.015, "\(label) expected \(expected), displayed \(shown)")
     }
     update(1, 0.5, 3)
-    update(0.5, 0.11, 0)
+    // Preparing the keyboard can hold the transaction longer than the fade.
+    update(0.5, 0.11, 0, hold: 0.12)
+    sample(0, 1, "press at commit")
     sample(0.055, 0.75, "press")
     update(0.5, 0.5, 3)
     sample(0.0275, 0.625, "changed timing")

@@ -443,9 +443,9 @@ private final class PresentationPolicy {
         if !layout && timing.curve != 5 && (from as? CGFloat) == value { return cancel() }
         let animation = timing.animation(
           key, from: from, to: value, now: now, replacing: layout ? nil : previous)
-        // Sample reversal progress at layer time, then start undelayed transforms
-        // with the same commit as their keyframes.
-        if transformsOnly && timing.delay == 0 { animation.beginTime = 0 }
+        // Start transforms and fades at commit so keyboard preparation cannot
+        // consume the animation before its first visible frame.
+        if (transformsOnly || key == "opacity") && timing.delay == 0 { animation.beginTime = 0 }
         layer.add(animation, forKey: name)
         for shadow in mirrors { shadow.add(animation, forKey: name) }
       }
