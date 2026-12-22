@@ -291,6 +291,35 @@ impl Display for () {
 /// the script, drawing at each `draw` and at phase 1 after the last tick. The
 /// picture is drawn on the GPU when a screenshot or a report asks for it. A world
 /// that stays paused is refused with how to resume it.
+///
+/// The result is in memory. Pass it to [`write()`], as the command line does.
+/// `write` writes the command's `screenshot`, `report`, `frames` and `save` files,
+/// keeps the world in the game's store if it has one, and returns the text that
+/// `hash` asks for:
+///
+/// ```
+/// use exact_game_native::{held, Command};
+/// # use exact_game_native::{Options, Start};
+/// # use exact_game_web_fixture::{Args, Drift, IDENTITY};
+///
+/// # fn main() -> Result<(), String> {
+/// # let options = Options::<Drift> {
+/// #     title: "Drift",
+/// #     start: Start::new(IDENTITY, Args::default()),
+/// #     bindings: None,
+/// #     size: [544.0, 544.0],
+/// # };
+/// let save = std::env::temp_dir().join(format!("held-run-{}.save", std::process::id()));
+/// let command = Command { ticks: 30, save: Some(save.clone()), ..Command::default() };
+/// let (mut world, drawn) = held::run(&options, &command)?;
+/// held::write(&command, &mut world, &drawn)?;
+///
+/// let resume = Command { load: Some(save.clone()), ..Command::default() };
+/// let (_, resumed) = held::run(&options, &resume)?;
+/// assert_eq!(resumed.hash, drawn.hash);
+/// # std::fs::remove_file(save).map_err(|e| e.to_string())
+/// # }
+/// ```
 #[cfg(feature = "wgpu")]
 pub fn run<G: Game>(options: &Options<G>, command: &Command) -> Result<(World, Drawn), String> {
     run_with::<crate::Wgpu, G>(options, command)
@@ -871,7 +900,8 @@ pub fn png(pixels: &[u8], [width, height]: [u32; 2], flipped: bool) -> Vec<u8> {
     out
 }
 
-/// Writes what a held command asks for; returns what goes to standard output.
+/// Writes what a held command asks for, from what `run` or a variant of it
+/// returned; returns what goes to standard output.
 pub fn write(command: &Command, world: &mut World, drawn: &Drawn) -> Result<String, String> {
     write_with(
         command,
