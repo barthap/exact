@@ -20,6 +20,7 @@ func capturedInputChecks(_ container: UIView, frame: CGRect) async {
       }
       try await checkEmptyPress(in: container, frame: frame, failures: &failures)
       try await checkNestedTakes(in: container, frame: frame, failures: &failures)
+      try await checkLinkMenu(in: container, frame: frame, failures: &failures)
       try await checkClock(
         in: container, frame: frame, failures: &failures, observations: &observations)
       try await checkLiveClock(
@@ -495,6 +496,66 @@ private func runCallbacks(holding frame: CFRunLoopObserver) async {
       {
         failures.append("nested take with refusal \(refused) released \(result)")
       }
+    }
+  }
+
+  @MainActor
+  private func checkLinkMenu(in container: UIView, frame: CGRect, failures: inout [String])
+    async throws
+  {
+    let host = testHost(in: container, frame: frame)
+    defer {
+      host.dispose()
+      host.removeFromSuperview()
+    }
+    try await settle(host)
+    guard let raw = host.session,
+      let menu = host.views.values.flatMap(\.interactions).compactMap({ $0 as? LinkMenu }).first
+    else { throw NSError(domain: "missing link menu", code: 1) }
+    var titles: [[String]] = []
+    func open() throws {
+      guard let show = menu.provider(host) else {
+        throw NSError(domain: "link menu lost its provider", code: 1)
+      }
+      show { titles.append($0.map(\.title)) }
+      guard exact_session_has_posted_run(raw, 1) else {
+        throw NSError(domain: "menu did not queue", code: 1)
+      }
+    }
+    // Resize consumes the first aim. Its new title is visible before layout acknowledges it.
+    try open()
+    guard
+      exact_session_resize(
+        raw, Float(host.viewport.width - 1), Float(host.viewport.height), host.font),
+      !exact_session_has_posted_run(raw, 1)
+    else { throw NSError(domain: "resize did not consume the menu", code: 1) }
+    host.take()
+    guard let frame = host.acknowledgement else {
+      throw NSError(domain: "menu did not publish", code: 1)
+    }
+    await runCallbacks(holding: frame)
+    if titles != [["After"]] || host.acknowledgement !== frame {
+      failures.append("held menu returned \(titles)")
+    }
+    try await settle(host)
+    let applied = try state(host)
+    try open()
+    try await settle(host)
+    let repeated = try state(host)
+    if titles != [["After"], ["After"]] || repeated.revision != applied.revision
+      || repeated.turns != applied.turns + 1 || host.failure != nil
+    {
+      failures.append("unchanged menu returned \(titles)")
+    }
+    // The third aim commits, but a relative destination elsewhere prevents projection.
+    try open()
+    try await settle(host)
+    let failed = try state(host)
+    if titles != [["After"], ["After"], []] || failed.revision != repeated.revision
+      || failed.turns != repeated.turns + 1 || host.failure?.text?.contains("relative") != true
+      || host.postedRuns != 0 || host.settledRuns != 0
+    {
+      failures.append("refused menu returned \(titles)")
     }
   }
 

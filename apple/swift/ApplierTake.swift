@@ -112,8 +112,9 @@ extension SessionView {
     #if FIELD
       let queuedEdits = fieldEditsQueued(session)
     #endif
+    let error = taken == nil ? sessionError() : ""
     #if CAPTURED_SHOWN
-      if taken != nil { unappliedFrame = true }
+      if taken != nil || !error.isEmpty { unappliedFrame = true }
       // Only this prefix can settle here. UIKit can drain more inputs during apply.
       var drained = settledRuns
       while drained < postedRuns, !exact_session_has_posted_run(session, postedRuns - drained) {
@@ -125,7 +126,6 @@ extension SessionView {
     guard let raw = taken else {
       // A completed take consumes the resize even when it produces no rows.
       applyKeyboardLayout(self, enabled: false) {}
-      let error = sessionError()
       completeModuleCommands(self, error.isEmpty)
       guard hatchSessionAlive(self, session) else { return }
       if !error.isEmpty { refuse(error) }
@@ -140,9 +140,11 @@ extension SessionView {
         opening?.finish(error.isEmpty ? .presented : .refused(error))
       #endif
       if error.isEmpty {
+        // A command may have published or refused a nested frame.
+        guard acknowledgement == nil else { return }
         #if CAPTURED_SHOWN
-          // A take can return no rows while an earlier frame is applying or has failed.
-          if !unappliedFrame { settledRuns = max(settledRuns, drained) }
+          guard !unappliedFrame else { return }
+          settledRuns = max(settledRuns, drained)
         #endif
         settleFoldDisplay(self)
         syncTestIdentifiers(session)
@@ -286,11 +288,8 @@ extension SessionView {
       #else
         let takePushLayout = false
       #endif
-      guard hatchObserverAlive(self, session, snapshot, observer) else {
-        CFRunLoopObserverInvalidate(observer)
-        return
-      }
       CFRunLoopObserverInvalidate(observer)
+      guard hatchObserverAlive(self, session, snapshot, observer) else { return }
       let h = snapshot.header
       var ack = ExactSceneAcknowledgement(
         session: h.session, revision: h.revision, generation: h.generation)
@@ -515,9 +514,10 @@ extension SessionView {
       #if CAPTURED_SHOWN
         let settled = current && self.settledRuns > 0
         if settled { self.settledRuns -= 1 }
-        // A consumed tap needs no more paint. A menu also needs its delivery receipt.
+        // A requested publication must succeed. Menus also need their delivery receipt.
         let completed =
-          settled ? (menu == 0 || delivered) : ready && delivered && !self.unappliedFrame
+          settled
+          ? (menu == 0 || delivered) : !publish && ready && delivered && !self.unappliedFrame
       #else
         let completed = ready && delivered
       #endif

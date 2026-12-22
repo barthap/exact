@@ -195,8 +195,7 @@ fn the_queue_question_immediately_follows_the_take_entry() {
                 "    #endif\n",
                 "    #if FIELD\n",
                 "      let queuedEdits = fieldEditsQueued(session)\n",
-                "    #endif\n",
-                "    #if CAPTURED_SHOWN\n"
+                "    #endif\n"
             ))
             && field.split_once(helper).is_some_and(|(_, body)| {
                 body.starts_with(concat!(
