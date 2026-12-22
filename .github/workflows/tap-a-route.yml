@@ -1,8 +1,8 @@
-name: Scroll to the last row and time the first tap
+name: Time the tap as each row appears
 'on':
   push:
     branches:
-    - checks/scroll-until-the-last-row-056e3a
+    - checks/where-the-first-tap-waits-056e3a
     paths:
     - .github/workflows/tap-a-route.yml
     - .github/open-a-route/**
@@ -50,20 +50,20 @@ jobs:
         cp "$d/Observe.swift" "$d/Submitted.swift"
         xcrun swift-format format --in-place "$d/Observe.swift"
         xcrun swift-format lint --strict "$d/Observe.swift"
-    - name: Read the before builds
+    - name: Read the release builds
       uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
       with:
-        artifact-ids: 17547563689
-        run-id: 51050638016
-        path: ${{ runner.temp }}/press/before
+        artifact-ids: 17584303216
+        run-id: 51114492548
+        path: ${{ runner.temp }}/press/clean
         merge-multiple: true
         github-token: ${{ github.token }}
-    - name: Read the after builds
+    - name: Read the builds with timers
       uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
       with:
-        artifact-ids: 17552303310
-        run-id: 51050638016
-        path: ${{ runner.temp }}/press/after
+        artifact-ids: 17586535248
+        run-id: 51114492548
+        path: ${{ runner.temp }}/press/marked
         merge-multiple: true
         github-token: ${{ github.token }}
     - name: Follow links in the signed apps

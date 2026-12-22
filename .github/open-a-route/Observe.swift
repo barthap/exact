@@ -63,8 +63,9 @@ final class Observe: XCTestCase {
       XCTAssertNil(env["PRESS_RECORDER"])
       app.launchEnvironment = [:]
     } else {
+      let recorder = try XCTUnwrap(env["PRESS_RECORDER"])
       app.launchEnvironment = [
-        "DYLD_INSERT_LIBRARIES": try XCTUnwrap(env["PRESS_RECORDER"]),
+        "DYLD_INSERT_LIBRARIES": recorder, "PRESS_RECORDER": recorder,
         "PRESS_MODE": mode, "PRESS_TAG": String(tag),
       ]
     }

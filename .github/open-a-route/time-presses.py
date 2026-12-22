@@ -2,6 +2,7 @@
 import gzip, json, math, os, shutil, stat, struct, traceback, uuid
 from contextlib import nullcontext
 from pathlib import Path
+from stages import stages
 from native import ID, open_build
 from visit import HERE, PHONE, SIM, devices, fresh_phone, logged, read, record, sha, tree, write
 
@@ -34,7 +35,7 @@ def recorder(out, name):
     write(out / "recorder.json", dict(binary=sha(lib), uuid=read("dwarfdump", "--uuid", lib)))
 
 
-def clock(raw, mode, route):
+def clock(raw, mode, route, marked):
     assert len(raw) == 16 + EVENT.size * 8192, "truncated trace"
     magic, size, count, index = struct.unpack_from("<4I", raw)
     assert (magic, size, index) == (0x31504D54, EVENT.size, LINKS.index(route)), "header"
@@ -46,7 +47,7 @@ def clock(raw, mode, route):
         assert all(map(math.isfinite, [start, end, cpu, *values])), "invalid reading"
         assert 0 < start <= end and cpu >= 0 and main == 1, "thread or clock"
         seen.append(kind)
-    allowed = {1}
+    allowed = {1, 8} if marked else {1}
     assert 1 in seen, "no finger lift"
     if mode != "touch":
         allowed.add(5)
@@ -58,10 +59,10 @@ def clock(raw, mode, route):
         allowed |= {2, 3, 4}
         assert (4 if route.startswith("sheet") else 2) in seen, "missing navigation"
     assert set(seen) <= allowed, "unexpected event"
-    return used
+    return used, stages(EVENT.iter_unpack(used[16:]), marked)
 
 
-def collect(out, folder, mode, routes):
+def collect(out, folder, mode, routes, marked):
     failures = {}
     expected = {} if mode == "reach" else {str(LINKS.index(r)): r for r in routes}
     found = {p.name for p in folder.iterdir()}
@@ -75,7 +76,9 @@ def collect(out, folder, mode, routes):
             continue
         raw = file.read_bytes()
         try:
-            raw = clock(raw, mode, expected[name])
+            raw, costs = clock(raw, mode, expected[name], marked)
+            with gzip.open(out / (expected[name] + ".spans.json.gz"), "xt") as report:
+                json.dump(costs, report, allow_nan=False)
         except (ValueError, TypeError, KeyError, AssertionError) as error:
             failures[name] = repr(error)
         with gzip.open(out / (expected[name] + ".clock.gz"), "xb") as dest:
@@ -84,7 +87,7 @@ def collect(out, folder, mode, routes):
     return failures
 
 
-def press(udid, app, routes, mode, common, out):
+def press(udid, app, routes, mode, common, out, marked):
     logged(out / "install.log", *SIM, "install", udid, app, timeout=180)
     installed = Path(read(*SIM, "get_app_container", udid, ID, "app")).resolve(strict=True)
     docs = Path(read(*SIM, "get_app_container", udid, ID, "data")).resolve(strict=True) / "Documents"
@@ -121,7 +124,7 @@ def press(udid, app, routes, mode, common, out):
                     data = read(*tool, "get", "test-results", view, "--path", result)
                     write(out / (view + ".json"), json.loads(data))
         finally:
-            missing = collect(out, logs, mode, routes)
+            missing = collect(out, logs, mode, routes, marked)
     assert result.exists() and not missing, missing
 
 
@@ -137,9 +140,9 @@ def main():
     stage = os.environ["PRESS_STAGE"]
     apps = open_build(plan["packages"])
     rid = runtime(out)
-    mode = "reach" if stage == "reach" else "clock"
-    if mode == "clock":
-        recorder(out, mode)
+    mode = "reach" if stage == "reach" else "phases"
+    if mode == "phases":
+        recorder(out, "clock")
 
     common = ["xcodebuild", "-project", HERE / "Observe.xcodeproj", "-scheme", "Observe",
               "-derivedDataPath", HERE / "tests", "-jobs", "1", "-parallel-testing-enabled", "NO",
@@ -157,7 +160,7 @@ def main():
             print(which, app, *routes, flush=True)
             try:
                 with fresh_phone(folder, rid, used, template) as udid:
-                    press(udid, apps[app], routes, arm, common, folder)
+                    press(udid, apps[app], routes, arm, common, folder, app.startswith("marked-"))
             except Exception:
                 failures[which] = traceback.format_exc()
                 print(failures[which], flush=True)

@@ -12,10 +12,9 @@ def open_build(packages):
     for side, package in packages.items():
         source = HERE / side
         assert tree(source) == package["sha"], side
-        assert json.loads((source / "fresh.json").read_bytes())["tree"] == packages["before"]["product"][1]
         sdk = gzip.decompress((source / "tools/sdk.stdout.gz").read_bytes()).decode().split()
         assert sdk == package["product"], side
-        assert json.loads((source / "unverified.json").read_bytes()) == []
+        assert not gzip.decompress((source / "tools/at-start.stdout.gz").read_bytes())
         for folder, case in (("presses", "plain"), ("windowed", "windowed")):
             name = side + "-" + case
             receipt = source / folder / "receipt.json"

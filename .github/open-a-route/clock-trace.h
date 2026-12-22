@@ -6,7 +6,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-enum PressKind { PressLift = 1, PressPush, PressBar, PressModal, PressRuler, PressPulse, PressPause };
+enum PressKind { PressLift = 1, PressPush, PressBar, PressModal, PressRuler, PressPulse, PressPause, PressRow };
 enum { capacity = 8192 };
 typedef struct {
   _Atomic uint32_t kind;
@@ -49,18 +49,33 @@ static PressStamp sampleTime(void) {
   return (PressStamp){CACurrentMediaTime(), now.tv_sec + now.tv_nsec / 1e9};
 }
 
-static void writeSpan(enum PressKind kind, PressStamp start, double a, double b, double c, double d) {
-  PressStamp end = sampleTime();
+static void recordStamp(enum PressKind kind, double at, double end, double cpu, double a, double b, double c, double d) {
   uint32_t i = atomic_fetch_add_explicit(&clockTrace->count, 1, memory_order_relaxed);
   if (i >= capacity) return;
   PressEntry *e = &clockTrace->events[i];
-  e->at = start.at;
-  e->end = end.at;
-  e->cpu = start.cpu < 0 || end.cpu < 0 ? -1 : end.cpu - start.cpu;
+  e->at = at;
+  e->end = end;
+  e->cpu = cpu;
   e->onMain = pthread_main_np() != 0;
   e->a = a;
   e->b = b;
   e->c = c;
   e->d = d;
   atomic_store_explicit(&e->kind, kind, memory_order_release);
+}
+
+
+static void writeSpan(enum PressKind kind, PressStamp start, double a, double b, double c, double d) {
+  PressStamp end = sampleTime();
+  double cpu = start.cpu < 0 || end.cpu < 0 ? -1 : end.cpu - start.cpu;
+  recordStamp(kind, start.at, end.at, cpu, a, b, c, d);
+}
+
+// Called by the timed build. The two wall times bracket the absolute
+// thread CPU reading, including any time we spent off CPU.
+void mark_exact_rows(int32_t tag, uint64_t revision, intptr_t count, double seconds) {
+  if (!clockTrace) return;
+  double at = CACurrentMediaTime();
+  PressStamp end = sampleTime();
+  recordStamp(PressRow, at, end.at, end.cpu, tag, revision, count, seconds);
 }
