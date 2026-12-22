@@ -1,0 +1,16 @@
+{
+  "read": {
+    "app.contract": "58cca090476fa14e9f232c2ec0f9d9753764f4399e4b39837881bf2d3a92187a",
+    "app.json": "37a9e53b052044857ad65d2b21d98e39689d0c26f99539f4fd2174a9ebda32a3",
+    "modules/counter/android/CounterBoxModule.kt": "18a20accf6ae8bbcaa11455cd156087ad9af82de0fb86321266db00f428dc416",
+    "modules/counter/android/billing-data.aar": "227108ad5cdc484caacfb6bb5a203fbd04cfa1470e22ab71031ae7d0dfba4778",
+    "modules/counter/module.contract": "ce6ad50271f8774e8caf28be7f9ce9ce8c85268559135e3dedb1605060b021c2"
+  },
+  "stale": {
+    "app.contract": "58cca090476fa14e9f232c2ec0f9d9753764f4399e4b39837881bf2d3a92187a",
+    "app.json": "37a9e53b052044857ad65d2b21d98e39689d0c26f99539f4fd2174a9ebda32a3",
+    "modules/counter/android/CounterBoxModule.kt": "18a20accf6ae8bbcaa11455cd156087ad9af82de0fb86321266db00f428dc416",
+    "modules/counter/android/billing-data.aar": "acb3c493cb3206f4345d45f6d30f949931becab7b43e22a9eac99a301e1a03b9",
+    "modules/counter/module.contract": "ce6ad50271f8774e8caf28be7f9ce9ce8c85268559135e3dedb1605060b021c2"
+  }
+}

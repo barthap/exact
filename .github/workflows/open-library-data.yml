@@ -1,0 +1,68 @@
+name: Read a library file on Android
+'on':
+  push:
+    branches:
+    - checks/open-library-data-on-android-056e3a
+    paths:
+    - .github/read-the-library/**
+    - .github/workflows/open-library-data.yml
+permissions: {}
+env:
+  SDK: 869efbb72112c3074b462ae711ad29aa3731986e
+  TREE: 7476ffcd8b073a831607bafe494dc38a09c9b76b
+  EXACT_FEEDBACK: '0'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_HOST_DEV_DEBUG: '0'
+jobs:
+  open:
+    if: ${{ github.repository == 'expo/exact' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+    - name: Check out the SDK that built the local reader
+      shell: bash
+      run: |
+        git clone -q --no-tags --single-branch --branch "$GITHUB_REF_NAME" --filter=blob:none --no-checkout https://github.com/expo/exact.git .
+        git fetch -q origin "$GITHUB_SHA"
+        git switch -q --detach "$GITHUB_SHA"
+        test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+        cp -R .github/read-the-library "$RUNNER_TEMP/test-kit"
+        git switch -q --detach "$SDK"
+        test "$(git show -s --format='%H %T')" = "$SDK $TREE"
+        test ! -e target
+        mkdir "$RUNNER_TEMP/proof"
+        printf '%s\n' "$GITHUB_SHA" "$SDK" "$TREE" "$ImageVersion" >"$RUNNER_TEMP/proof/source.txt"
+        echo "JAVA_HOME=$JAVA_HOME_21_X64" >>"$GITHUB_ENV"
+        echo "$JAVA_HOME_21_X64/bin" >>"$GITHUB_PATH"
+
+    - name: Sign both readers
+      shell: bash
+      run: |
+        df -h "$RUNNER_TEMP"
+        vendor="$RUNNER_TEMP/test-kit/billing-9.1.0.aar"
+        curl -q --proto '=https' --max-time 120 --retry 3 --max-filesize 543478 -fsS -o "$vendor" https://dl.google.com/dl/android/maven2/com/android/billingclient/billing/9.1.0/billing-9.1.0.aar
+        echo "d28286d4e4c18725510980de01211d9b72501e7146d96817fa0c9999af9b0d22  $vendor" | sha256sum -c
+        rustup show active-toolchain
+        rustup target add aarch64-linux-android
+        cargo fetch --quiet --locked
+        unset CARGO_TARGET_DIR
+        python3 -I -B "$RUNNER_TEMP/test-kit/build.py" "$ANDROID_HOME" "$RUNNER_TEMP/readers" "$RUNNER_TEMP/proof"
+        test -z "$(git status --porcelain -uall)"
+        # Both verified APKs are outside the compiler’s output directory.
+        cargo clean --target-dir "$GITHUB_WORKSPACE/target"
+
+    - name: Press the button in each installed app
+      shell: bash
+      run: |
+        df -h "$RUNNER_TEMP"
+        python3 -I -B "$RUNNER_TEMP/test-kit/boot.py" "$ANDROID_HOME" "$RUNNER_TEMP/readers" "$RUNNER_TEMP/proof"
+
+    - name: Keep the taps, screens and file hashes
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: the-two-readers
+        path: ${{ runner.temp }}/proof
+        if-no-files-found: error
+        retention-days: 5
