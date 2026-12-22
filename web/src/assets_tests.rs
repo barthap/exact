@@ -20,7 +20,7 @@ fn conditional_photos_visit_each_instruction_once() {
     .unwrap();
     let plan = Plan::new(&compiled);
     let mut walker = AssetWalker::new(&plan);
-    walker.run(plan.derives[0].body, None, 0);
+    walker.run(plan.derives[0].body, None);
     assert_eq!(walker.out, ["assets/a", "assets/b", "assets/c", "assets/d"]);
 }
 
@@ -62,7 +62,7 @@ fn walk_images(source: &str) -> (Vec<String>, Visits) {
         .collect();
     let mut walker = AssetWalker::new(&plan);
     for (expr, arm) in seeds.into_iter().rev() {
-        walker.run(expr, arm, 0);
+        walker.run(expr, arm);
     }
     (walker.out, walker.visits)
 }

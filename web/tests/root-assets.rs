@@ -89,6 +89,16 @@ fn seeded_computed_image_path_is_reported_before_publication() {
     assert_eq!(built.exit_code, 1);
     assert!(!out.exists());
 
+    for button in [
+        r#"button "Swap" disabled=true press=swap"#,
+        r#"button "Swap" display="none" press=swap"#,
+        r#"button "Swap" inert=true press=swap"#,
+    ] {
+        let guarded = source.replace(r#"button "Swap" press=swap"#, button);
+        let findings = exact_static_web::check_source(&entry, &guarded);
+        assert!(findings.is_empty(), "{button} {findings:?}");
+    }
+
     let fixed = source.replace(
         "`assets/${name}.svg`",
         r#"(name == "picture" ? "assets/picture.svg" : "assets/other.svg")"#,
@@ -164,22 +174,74 @@ fn seeded_published_paths_survive_composition_and_state_updates() {
     std::fs::write(&entry, source).unwrap();
     let built = build(app, &app.join("site"));
     assert_eq!(built.exit_code, 0, "{:?}", built.findings);
+    // The first press appends a query. Every later suffix stays inside it.
+    let late_suffix = source.replace("#icon", ".bak");
+    let findings = exact_static_web::check_source(&entry, &late_suffix);
+    assert!(findings.is_empty(), "{findings:?}");
+    let one_write = source.replace("    file = file + suffix", "");
+    let changed_file = source
+        .replace(r#"    name = name == "picture" ? "other" : "picture""#, "")
+        .replace("file + suffix", r#"file + ".bak""#);
     for (line, bad) in [
-        (11, source.replace("#icon", ".bak")),
-        (12, source.replace("assets/other.svg", "assets/picture.svg")),
+        (11, changed_file),
         (
             12,
-            source.replace(
+            one_write.replace("assets/other.svg", "assets/picture.svg"),
+        ),
+        (
+            12,
+            one_write.replace(
                 "`assets/${name}.svg`",
                 r#"`assets/picture.svg${name == "picture" ? "?v=1" : ".bak"}`"#,
             ),
         ),
     ] {
         let findings = exact_static_web::check_source(&entry, &bad);
-        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert_eq!(findings.len(), 1, "{bad} {findings:?}");
         assert_eq!(findings[0].id, "web.input-invalid");
         assert_eq!(findings[0].range.as_ref().unwrap().line, line);
     }
+}
+
+#[test]
+fn seeded_composed_paths_only_use_reachable_values() {
+    let dir = fixture();
+    let app = dir.path();
+    let entry = app.join("app.contract");
+    let source = r#"component App:
+  state name = "picture"
+  state count = 1
+  state file = "assets/picture.svg"
+  state suffix = " ?v=2 "
+  action swap:
+    name = name == "picture" ? "other" : "picture"
+    count = count == 1 ? 2 : 1
+    file = file + suffix.trim()
+  view:
+    column:
+      image file alt="Query"
+      image `assets/${name}-${name}.svg` alt="Repeated"
+      image `assets/${count}.svg` alt="Number"
+      if name == "picture":
+        image `assets/${name}.svg` alt="Guarded"
+      image "assets/picture-picture.svg" alt=""
+      image "assets/other-other.svg" alt=""
+      image "assets/1.svg" alt=""
+      image "assets/2.svg" alt=""
+      button "Swap" press=swap
+"#;
+    for stem in ["picture-picture", "other-other", "1", "2"] {
+        std::fs::copy(
+            app.join("assets/picture.svg"),
+            app.join(format!("assets/{stem}.svg")),
+        )
+        .unwrap();
+    }
+    std::fs::write(&entry, source).unwrap();
+    let findings = exact_static_web::check_source(&entry, source);
+    assert!(findings.is_empty(), "{findings:?}");
+    let built = build(app, &app.join("site"));
+    assert_eq!(built.exit_code, 0, "{:?}", built.findings);
 }
 
 #[test]
