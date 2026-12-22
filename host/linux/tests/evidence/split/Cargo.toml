@@ -1,0 +1,12 @@
+[workspace]
+[package]
+name = "native-probe"
+version = "0.0.0"
+edition = "2024"
+[dependencies]
+exact-linux = { path = "../exact/host/linux" }
+exact-scene = { path = "../exact/scene" }
+contract = { path = "../exact/contract/cli" }
+[[bin]]
+name="compare"
+path="compare.rs"

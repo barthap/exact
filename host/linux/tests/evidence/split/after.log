@@ -1,0 +1,5 @@
+phase=initial url=/library value=Some("Total 0") add_inert=false add_presented=true add_rect=Some((320.0, 0.0, 400.0, 44.0))
+pointer_down(520, 22)
+phase=down url=/library value=Some("Total 0") add_inert=false add_presented=true add_rect=Some((320.0, 0.0, 400.0, 44.0))
+pointer_up(520, 22)
+phase=up url=/library value=Some("Total 1") add_inert=false add_presented=true add_rect=Some((320.0, 0.0, 400.0, 44.0))
