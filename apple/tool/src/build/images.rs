@@ -232,7 +232,12 @@ mod tests {
                 assert_eq!(header.contains(&name), admission);
                 assert_eq!(swift.contains(&name), admission);
             }
-            assert!(header.contains("exact_images_snapshot_visit_reorders"));
+            assert!(header.contains(
+                "void exact_images_snapshot_visit_reorders(const void *, void *, ExactReorderRowEmit);"
+            ));
+            assert!(swift.contains(
+                "let exact_snapshot_visit_reorders = exact_images_snapshot_visit_reorders"
+            ));
         }
     }
 

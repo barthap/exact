@@ -29,7 +29,7 @@ extension GestureSessionHost {
     var mounted = Mounted(host: host)
     let live = withUnsafeMutablePointer(to: &mounted) { ptr in
       exact_gesture_reorder_sync_snapshot(
-        raw, scene.raw, exact_snapshot_visit_reorders, now, ptr,
+        raw, scene.raw, { exact_snapshot_visit_reorders($0, $1, $2) }, now, ptr,
         { ctx, id, out in
           guard let ctx, let out else { return false }
           let p = ctx.assumingMemoryBound(to: Mounted.self)
