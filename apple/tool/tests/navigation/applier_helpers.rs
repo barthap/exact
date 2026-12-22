@@ -15,8 +15,7 @@ pub fn extract_applier_animation_helpers(applier_swift: &str) -> String {
     format!("import UIKit\n\n{}\n", &rest[..end])
 }
 
-/// Extracts `SessionView`'s departing-layer helper methods (`clearDepartingLayers`,
-/// `retireNavigationView`, `keepsDepartingAttachment`, `leavesWithPop`) from `Applier.swift`.
+/// Extracts the production departing-layer helpers so the navigation probe uses the same subtree walk.
 #[allow(dead_code)]
 pub fn extract_applier_departing_methods(applier_swift: &str) -> String {
     let start = applier_swift

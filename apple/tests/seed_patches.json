@@ -648,7 +648,7 @@
       ],
       "infrastructure": false,
       "find": "    #endif\n    if whole { gates = Set(snapshot.all) }\n    #if NAVIGATION\n",
-      "replace": "    #endif\n    if whole || seeded(\"remounts-all\") { gates = Set(snapshot.all) }\n    #if NAVIGATION\n      if seeded(\"misses-entry-gates\") && navChanged && !whole { gates = [] }\n    #endif\n    #if NAVIGATION\n"
+      "replace": "    #endif\n    if whole || seeded(\"remounts-all\") { gates = Set(snapshot.all) }\n    #if NAVIGATION\n      if seeded(\"misses-entry-gates\") && navChanged && !whole { gates = [] }\n"
     },
     {
       "file": "ApplierApply.swift",
