@@ -1052,6 +1052,6 @@ fn check_parcel<G: Game>(options: &Options<G>, input: &str, parcel: [u32; 2]) ->
 }
 ```
 
-Choose a pixel inside the expected parcel at the held viewport size. The first return value gives access to the same simulation through `sim()`. Check the colour of the parcel and its carrier in a region around their destination, and the carrier's absence at its starting location. The runner returns the readback in memory. The CLI's separate write step writes the PNG.
+Choose a pixel inside the expected parcel at the held viewport size. The first return value gives access to the same simulation through `sim()`. Check the colour of the parcel and its carrier in a region around their destination, and the carrier's absence at its starting location. `held::run` returns the readback in memory and does not write `delivery.png`. To write it, or a `--report` or `--save` file, pass the command, the world and `drawn` to `held::write`, as the command line does.
 
 On Linux, “no adapter” can mean the Vulkan loader or driver is missing from the process's search path. An existing software Vulkan installation also works headlessly. Put its loader directory on `LD_LIBRARY_PATH` and point `VK_ICD_FILENAMES` at its ICD JSON for the run.
