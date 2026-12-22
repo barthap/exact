@@ -44,7 +44,7 @@ internal class NativePress(
 
     // Another control can activate between key down and key up. A completed click,
     // however, still belongs to its original target when the next finger lands.
-    fun begin(node: SceneNode): () -> Unit {
+    fun begin(node: SceneNode, stillCurrent: () -> Boolean = { true }): () -> Unit {
         val sequence = ++held
         val epoch = interval
         val focus = guard
@@ -57,7 +57,7 @@ internal class NativePress(
         val revision = scene.revision
         fun live() = interval == epoch && scene.generation == session && scene.nodes[id] === node &&
             node.mountedAt == mounted && scene.enclosingEntryVisit(id) == visit && isCanvasTargetLive(scene, id, generation) &&
-            node.isPressable && !node.isDisabled && active()
+            node.isPressable && !node.isDisabled && active() && stillCurrent()
         if (!live()) return {}
         return release@{
             if (sequence != held) return@release
