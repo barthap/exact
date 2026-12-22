@@ -3,6 +3,7 @@ package exact.android
 import android.app.Activity
 import android.os.Looper
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -98,6 +99,29 @@ class NativeToolbarTest {
             assertEquals(4, item.top)
             assertEquals(312, item.left)
             assertTrue(item.requestFocusFromTouch())
+            val buttons = listOf(MotionEvent.BUTTON_PRIMARY, MotionEvent.BUTTON_SECONDARY, MotionEvent.BUTTON_STYLUS_PRIMARY)
+            for (button in buttons) {
+                val time = SystemClock.uptimeMillis()
+                val stylus = button == MotionEvent.BUTTON_STYLUS_PRIMARY
+                val pointer = MotionEvent.PointerProperties().apply {
+                    id = 0
+                    toolType = if (stylus) MotionEvent.TOOL_TYPE_STYLUS else MotionEvent.TOOL_TYPE_MOUSE
+                }
+                val coords = MotionEvent.PointerCoords().apply {
+                    x = 24f
+                    y = 24f
+                }
+                for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                    val source = if (stylus) InputDevice.SOURCE_STYLUS else InputDevice.SOURCE_MOUSE
+                    val e = MotionEvent.obtain(time, time, action, 1, arrayOf(pointer), arrayOf(coords),
+                        0, if (action == MotionEvent.ACTION_DOWN) button else 0, 1f, 1f, 0, 0, source, 0)
+                    try { assertTrue(back.dispatchTouchEvent(e)) } finally { e.recycle() }
+                }
+                shadowOf(Looper.getMainLooper()).idle()
+                val expected = if (button == MotionEvent.BUTTON_PRIMARY) listOf(1) else emptyList()
+                assertEquals("button $button", expected, taps)
+                taps.clear()
+            }
             val graphic = item.drawable
             s.nodes.getValue(6).textColor = 0xff114488.toInt()
             sync()
