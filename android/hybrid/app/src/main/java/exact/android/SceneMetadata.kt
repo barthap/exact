@@ -31,6 +31,7 @@ const val ROLE_STATUS = 72
 const val ROLE_SWITCH = 77
 const val ROLE_TAB = 78
 const val ROLE_TABLIST = 80
+const val ROLE_TOOLBAR = 85
 
 class ReorderSlotMeta(
     val rowNode: Int,
@@ -339,4 +340,13 @@ internal fun SceneState.takePendingScroll(pending: MutableMap<Int, Pair<Int, Boo
         ) return node
     }
     return null
+}
+
+internal fun SceneState.indexToolbar(node: SceneNode) {
+    if (node.role == ROLE_TOOLBAR) {
+        val ids = toolbarIds ?: mutableSetOf<Int>().also { toolbarIds = it }
+        ids.add(node.id)
+    } else {
+        toolbarIds?.remove(node.id)
+    }
 }

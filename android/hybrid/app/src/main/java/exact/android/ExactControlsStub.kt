@@ -14,6 +14,7 @@ internal inline fun mountControls(
     dispatch: (Long, Int, Int) -> Unit,
 ): ExactControls? = null
 
+internal inline fun ExactControls.preview(active: Boolean) {}
 internal inline fun ExactControls.sync() {}
 internal inline fun ExactControls.interrupt() {}
 internal inline fun ExactControls.clear() {}

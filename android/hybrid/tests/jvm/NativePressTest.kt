@@ -26,6 +26,12 @@ internal fun testNativePress() {
     check(calls == listOf(0L to 2, 1L to 1))
 
     calls.clear()
+    var current = true
+    press.begin(first) { current }()
+    current = false
+    drain()
+    check(calls.isEmpty())
+
     fun cancel(change: () -> Unit) {
         press.begin(first)()
         change()

@@ -334,6 +334,7 @@ class ExactActivity : PageActivity() {
         if (ExactPredictiveBack.ENABLED) {
             canvasView.onPredictiveBackTransformChanged = { frame, outId, outX, outY ->
                 fieldHost.applyPredictiveBackTransform(frame, outId, outX, outY)
+                controls?.preview(frame != null)
             }
         }
         worldHost.attach(

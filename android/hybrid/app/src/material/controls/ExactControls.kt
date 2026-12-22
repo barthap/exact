@@ -32,6 +32,7 @@ internal class ExactControls(
     canvas: ExactCanvasView? = null,
 ) : LinearLayout(page.context), NativeControl {
     private val tabs = NativeTabs(this, scene, press)
+    private val toolbars = NativeToolbars(page, scene, press)
     private var window: WindowInsets? = null
     private var delivered: WindowInsets? = null
 
@@ -62,20 +63,25 @@ internal class ExactControls(
         deliverInsets()
     }
 
+    fun preview(active: Boolean) = toolbars.preview(active)
+
     override fun sync() {
         val before = tabs.view
         tabs.sync()
+        toolbars.sync()
         if (before !== tabs.view) window?.let { tabs.view?.dispatchApplyWindowInsets(it) }
     }
 
     override fun interrupt() {
         press.interrupt()
         tabs.interrupt()
+        toolbars.interrupt()
     }
 
     override fun clear() {
         interrupt()
         tabs.clear()
+        toolbars.clear()
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {

@@ -280,6 +280,7 @@ class SceneState : PlacementOwner() {
     val imageNodesByUrl = HashMap<String, MutableSet<Int>>(128)
     internal var tabBar = 0
     val editableIds = HashSet<Int>(8)
+    internal var toolbarIds: MutableSet<Int>? = null
     internal var autofocusRequests: ArrayList<Int>? = null
     private var _liveRegionIds: HashSet<Int>? = null
     private var _axTouchedIds: HashSet<Int>? = null
@@ -396,6 +397,7 @@ class SceneState : PlacementOwner() {
         imageNodesByUrl.clear()
         tabBar = 0
         editableIds.clear()
+        toolbarIds?.clear()
         _liveRegionIds?.clear()
         if (EXACT_NATIVE_VIEWS_ENABLED && trackNativeViews) {
             nativeViewIds?.clear()
@@ -491,6 +493,7 @@ class SceneState : PlacementOwner() {
                 scrollRequests?.remove(id)
                 if (tabBar == id) tabBar = 0
                 val old = nodes.remove(id)
+                toolbarIds?.remove(id)
                 if (DATE_PICKERS) removePicker(id)
                 if (SCROLL_SNAP) removeSnap(id)
                 vectorRemoveHook?.invoke(id)
@@ -618,6 +621,7 @@ class SceneState : PlacementOwner() {
                 node.generation = nextGeneration
                 node.kind = buf.get().toInt() and 0xFF
                 node.role = buf.get().toInt() and 0xFF
+                if (NATIVE_CONTROLS) indexToolbar(node)
                 node.flags = buf.int
                 if (node.flags and FLAG_TAB_BAR != 0) tabBar = id else if (tabBar == id) tabBar = 0
                 check((node.flags and (FLAG_AX_EXPANDED or FLAG_AX_COLLAPSED)) != (FLAG_AX_EXPANDED or FLAG_AX_COLLAPSED)) {
