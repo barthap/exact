@@ -195,11 +195,13 @@ private func checkShown(
 }
 
 #if CLOCK
+  private let fixtureUptime = TaskLocal<Double>(wrappedValue: 1_000_000_000_000)
+
   @MainActor
   private func arm(_ host: SessionView) async throws -> WakeArm {
     let fieldTarget = try target(host, kind: "text")
     guard let session = host.session, let field = host.views[fieldTarget.node] as? UITextField,
-      exact_session_live_clock(session, { 1_000_000_000_000 })
+      exact_session_live_clock(session, { fixtureUptime.get() })
     else {
       throw NSError(domain: "the clock fixture needs a live search field", code: 1)
     }
@@ -226,7 +228,7 @@ private func checkShown(
     let old = try await arm(host)
     guard let session = host.session, let oldSource = host.wake.timer,
       let oldHandler = host.wake.installedHandler,
-      exact_session_live_clock(session, { 1_000_000_000_000 })
+      exact_session_live_clock(session, { fixtureUptime.get() })
     else {
       throw NSError(domain: "the clock fixture could not retire the first source", code: 1)
     }
@@ -275,8 +277,11 @@ private func checkShown(
       throw NSError(domain: "the pending deadline disappeared after the edit", code: 1)
     }
     let beforeWake = try state(host)
-    host.wake.fire(host, currentArm, now: currentArm.due)
-    host.wake.fire(host, currentArm, now: currentArm.due)
+    // The engine caps a wake at the live clock sample, even with an explicit deadline.
+    fixtureUptime.withValue(currentArm.due) {
+      host.wake.fire(host, currentArm, now: currentArm.due)
+      host.wake.fire(host, currentArm, now: currentArm.due)
+    }
     let current = try state(host)
     observations["current-wake"] = host.wake.wakes - wakes
     if current.turns != beforeWake.turns + 1 || host.wake.wakes != wakes + 1 {

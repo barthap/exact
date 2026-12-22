@@ -74,8 +74,9 @@ fn refused_style_names_the_binding_without_its_value() {
     let (mut session, target) = mounted_press(
         r#"component App:
   state shown = false
-  state size = -12345
+  state size = 12345
   action show:
+    size = -size
     shown = true
   view:
     column:
