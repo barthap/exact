@@ -14,7 +14,8 @@ pub struct Popover {
 pub struct Occurrence {
     pub node: u32,
     pub generation: u32,
-    visit: u64,
+    // Visit zero is a real pane. Only an absent visit belongs to the window.
+    visit: Option<u64>,
     surface: Option<u32>,
 }
 
@@ -51,14 +52,12 @@ impl TerminalCompanion {
     pub fn mounted(&self, scene: &Snapshot, node: u32) -> Option<Occurrence> {
         let n = scene.item(node)?.node;
         let entries = scene.entries();
-        let visit = ancestors(scene, node)
-            .find_map(|id| {
-                entries
-                    .iter()
-                    .find(|(e, _)| e.node == id)
-                    .map(|(e, _)| e.visit)
-            })
-            .unwrap_or_default();
+        let visit = ancestors(scene, node).find_map(|id| {
+            entries
+                .iter()
+                .find(|(e, _)| e.node == id)
+                .map(|(e, _)| e.visit)
+        });
         let surface = ancestors(scene, node).find(|id| {
             self.nodes
                 .get(id)
@@ -98,7 +97,7 @@ impl TerminalCompanion {
             let to = self.mounted(scene, n)?;
             // A window-level popover can serve a visit. Include it in the
             // same uniqueness check, never a sibling visit or another modal.
-            let shared = to.visit == 0
+            let shared = to.visit.is_none()
                 && self.menu_root(n)
                 && self
                     .nodes
