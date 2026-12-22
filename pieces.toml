@@ -4273,6 +4273,7 @@ grow = [
   [24, "Choose the direct Wayland presenter per window in builds with command support and verify that command windows stay on GTK (LLP 1231.000 D3)."],
   [327, "Transfer plain text without blocking Wayland input and refuse stale pastes after a field or selection change (LLP 1231.000 D3)."],
   [93, "Compose local accents and multi-key text in Wayland fields and cancel stale prefixes on editor changes (LLP 1231.000 D3)."],
+  [53, "Share numeric slider values and explicit adjustments with desktop accessibility clients (LLP 1197 D1, LLP 1231.000 D22)."],
 ]
 
 [[piece]]
