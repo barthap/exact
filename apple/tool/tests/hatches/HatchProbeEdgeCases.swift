@@ -389,6 +389,18 @@ func runTestIdentifierCursorProbes() {
     s.onCompleteCommands = { _ in check(false, "blocked take consumed the outer commands") }
     s.take()
     check(s.hapticDrains == 1, "blocked take deferred immediate feedback")
+    let opening = OpenPresentation()
+    s.takeOpening(opening)
+    if case .refused = opening.end {
+      check(s.nextOpenFrame == nil && opening.attempts == 0, "blocked opening retained its attempt")
+    } else {
+      check(false, "blocked opening must finish with a refusal")
+    }
+    s.takeError = "engine still owns the revision"
+    s.take()
+    check(
+      s.hapticDrains == 2 && s.fieldSettlements == 0 && s.takeError.isEmpty,
+      "blocked error changed field ownership or stranded feedback")
   }
 
   for accepted in [false, true] {
@@ -396,13 +408,21 @@ func runTestIdentifierCursorProbes() {
     s.session = UnsafeMutableRawPointer(bitPattern: 0x6015)
     var outcomes = [Bool]()
     s.onCompleteCommands = { outcomes.append($0) }
-    s.onApplyRevision = { _ in throw NSError(domain: "fixture refused revision", code: 1) }
+    s.onApplyRevision = { [weak s] _ in
+      if !accepted { s?.takeError = "engine rejected refusal" }
+      throw NSError(domain: "fixture refused revision", code: 1)
+    }
     nextTakeRevision = UnsafeMutableRawPointer(bitPattern: 0x7101)
     acceptRevisionRefusal = accepted
     _ = HatchProbeMain.takeEvents()
     s.take()
     acceptRevisionRefusal = false
     let ev = HatchProbeMain.takeEvents()
+    if !accepted {
+      check(
+        s.takeError.isEmpty && ev.contains { $0.hasSuffix("engine rejected refusal") },
+        "refusal left its diagnostic for a later take")
+    }
     check(
       s.unappliedFrame == !accepted && outcomes == (accepted ? [false, true] : [false])
         && ev.contains("world:drain") == accepted,

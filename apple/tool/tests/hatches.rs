@@ -292,6 +292,8 @@ void exact_identifier_cursor_free(struct ExactIdentifierCursor *cursor) {
                 "-D",
                 "FIELD",
                 "-D",
+                "RESIDENT",
+                "-D",
                 "ACCESSIBILITY",
                 "-D",
                 "TEST_IDENTIFIERS",
@@ -476,12 +478,23 @@ void exact_identifier_cursor_free(struct ExactIdentifierCursor *cursor) {
         String::from_utf8_lossy(&sidr.stderr)
     );
 
-    // A nested command can close the session before the host finishes the take.
     let take_src = fs::read_to_string(&real_applier_take).unwrap();
     for (tag, needle, replacement, expected_err) in [
         (
+            "take_open_while_blocked",
+            "guard acknowledgement == nil, !unappliedFrame else {",
+            "guard acknowledgement == nil else {",
+            "blocked opening must finish with a refusal",
+        ),
+        (
+            "take_blocked_error",
+            "if taken == nil && unappliedFrame {",
+            "if taken == nil && unappliedFrame && error.isEmpty {",
+            "blocked take consumed the outer commands",
+        ),
+        (
             "take_stale_refusal",
-            "        if accepted { unappliedFrame = false }\n",
+            "        unappliedFrame = !accepted\n",
             "",
             "refusal accepted=true left incorrect retry state",
         ),
@@ -554,16 +567,19 @@ void exact_identifier_cursor_free(struct ExactIdentifierCursor *cursor) {
         prompt_hooks_fn,
     );
     let seeded_route_probe = temp.path().join("hatch_probe_seeded_route");
-    assert!(compile_probe(
+    let route = compile_probe(
         &real_providers,
         &real_hatch_host,
         &real_test_ids,
         &real_applier_take,
         &seeded_links,
         &seeded_route_probe,
-    )
-    .status
-    .success());
+    );
+    assert!(
+        route.status.success(),
+        "seeded route compile failed:\n{}",
+        String::from_utf8_lossy(&route.stderr)
+    );
     let srr = Command::new(&seeded_route_probe).output().unwrap();
     assert!(
         !srr.status.success()

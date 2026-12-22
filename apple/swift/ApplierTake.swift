@@ -58,7 +58,7 @@ extension SessionView {
 
   #if RESIDENT
     func takeOpening(_ attempt: OpenPresentation) {
-      guard acknowledgement == nil else {
+      guard acknowledgement == nil, !unappliedFrame else {
         return attempt.finish(.refused("present the previous frame before opening a URL"))
       }
       let earlierError = sessionError()
@@ -109,7 +109,10 @@ extension SessionView {
     #endif
     let error = taken == nil ? sessionError() : ""
     // Immediate feedback can run while a revision blocks the take. Module commands need its result.
-    if taken == nil && unappliedFrame && error.isEmpty { return drainImmediateCommands() }
+    if taken == nil && unappliedFrame {
+      if !error.isEmpty { NSLog("Exact blocked take: %@", error) }
+      return drainImmediateCommands()
+    }
     if taken != nil { unappliedFrame = true }
     #if RESIDENT
       let opening = nextOpenFrame
@@ -220,23 +223,25 @@ extension SessionView {
       #if DEVELOPMENT
         refusedChanges += 1
       #endif
+      var message = String(describing: error)
       func refuseRevision() -> Bool {
         #if CANVAS
           let accepted = settleCanvasPublication(session, &ack, refused: true)
         #else
           let accepted = revision.header.whole == 0 && exact_session_refuse(session, &ack)
         #endif
-        if accepted { unappliedFrame = false }
+        unappliedFrame = !accepted
+        let detail = accepted ? "" : sessionError()
+        if !detail.isEmpty { message += "; " + detail }
         return accepted
       }
-      let message = String(describing: error)
       #if CANVAS
         if revision.header.whole != 0 {
-          let reason = refuseRevision() ? message : message + "; " + sessionError()
+          _ = refuseRevision()
           #if RESIDENT
-            opening?.finish(.refused(reason))
+            opening?.finish(.refused(message))
           #endif
-          refuse(reason)
+          refuse(message)
           return
         }
       #endif
@@ -254,8 +259,9 @@ extension SessionView {
       #endif
       completeModuleCommands(self, false)
       guard hatchSessionAlive(self, session) else { return }
+      let retry = refuseRevision()
       refuse(message)
-      if refuseRevision() { take() }
+      if retry { take() }
       return
     }
     observeLaunchCommit(self, revision.header.revision)

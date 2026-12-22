@@ -144,7 +144,22 @@ final class DialogHost {
 
 @MainActor func drainHapticCommands(_ view: SessionView) { view.hapticDrains += 1 }
 
+func loadBundledPlan() throws -> Data { Data() }
+func exact_session_plan_flags(_ bytes: UnsafePointer<UInt8>?, _ count: Int) -> UInt32 { 16 }
+
+final class OpenPresentation {
+  enum End {
+    case presented
+    case refused(String)
+  }
+  private(set) var end: End?
+  var attempts = 0
+  func finish(_ result: End) { if end == nil { end = result } }
+}
+
 final class SessionView: UIView {
+  var hostStarted = true
+  var nextOpenFrame: OpenPresentation?
   var hapticDrains = 0
   var session: UnsafeMutableRawPointer?
   var snapshot: Snapshot? = Snapshot()
@@ -216,7 +231,10 @@ final class SessionView: UIView {
   func listPostsClose() -> Bool { false }
   func recordListCloseWake() {}
   func fieldCompletionInputsDrained(_ runs: Int) {}
-  func sessionError() -> String { takeError }
+  func sessionError() -> String {
+    defer { takeError = "" }
+    return takeError
+  }
   func drainWorldCommands() { events.append("world:drain") }
   func loadVectorsIfNeeded() throws {}
   func apply(_ revision: Revision) throws -> [UInt32] {
