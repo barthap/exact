@@ -114,11 +114,8 @@ component App:
     )
     .unwrap();
     let mut view = wire::Mirror::default();
-    for (change, expected) in [
-        (None, "dark:24"),
-        (Some(false), "light:24"),
-        (Some(true), "dark:24"),
-    ] {
+    let top = if cfg!(exact_native) { 24 } else { 0 };
+    for (change, scheme) in [(None, "dark"), (Some(false), "light"), (Some(true), "dark")] {
         if let Some(dark) = change {
             assert!(session.set_dark(dark));
             assert!(session.take_delta().is_none());
@@ -129,7 +126,7 @@ component App:
         assert!(view.apply(delta).whole, "theme needs a whole frame");
         assert_eq!(
             view.nodes[&view.by_test_id("appearance").unwrap()].text,
-            expected
+            format!("{scheme}:{top}")
         );
         assert!(!session.set_dark(change.unwrap_or(true)));
     }
