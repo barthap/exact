@@ -651,6 +651,7 @@ final class SessionView: UIView {{
   var pressShadows: [UInt32: CALayer] = [:]
   fileprivate var gesture: GestureProbe?
   var activateCount = 0
+  var onPress: (() -> Void)?
 
   func worked(_ key: String, _ id: UInt32) {{}}
   func style(_ id: UInt32) {{
@@ -665,6 +666,7 @@ final class SessionView: UIView {{
 
   @objc func onActivate(_ sender: UIControl) {{
     activateCount += 1
+    onPress?()
   }}
 }}
 

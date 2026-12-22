@@ -24,6 +24,7 @@ final class MotionHost: NSObject {
     var row: ExactScenePressFeedback
     weak var control: UIControl?
     var pressedAt: CFTimeInterval?
+    var fillRelease: FillRelease?
     var isPressed: Bool { pressedAt != nil }
   }
 
@@ -154,15 +155,14 @@ final class MotionHost: NSObject {
         let rest = authoredTransform(for: id, size: size, on: session)
         updateRestingTransform(rest, in: &anim)
         animStates[id] = anim
-        if anim.committedPose.hasTransform {
-          applyPoseTransform(anim.committedPose, for: id, on: session)
-        } else if hadTransform {
-          let base = baseTransform(for: id, on: session)
+        if hadTransform || anim.committedPose.hasTransform {
+          let resting = restingTransform(for: id, size: size, on: session)
+          let transform = makeTransform(for: anim.committedPose, restTransform: resting)
           CATransaction.begin()
           CATransaction.setDisableActions(true)
-          session.views[id]?.layer.transform = base
-          paintLayerFor(id, on: session)?.transform = base
-          syncBoxShadowTransformHook(session, id, base)
+          session.views[id]?.layer.transform = transform
+          paintLayerFor(id, on: session)?.transform = transform
+          syncBoxShadowTransformHook(session, id, transform)
           CATransaction.commit()
         }
       }
@@ -592,6 +592,10 @@ final class MotionHost: NSObject {
     }
   }
 
+  func pressCompletion(_ id: UInt32) -> ((Bool) -> Void)? {
+    pressStates[id]?.fillRelease?.complete
+  }
+
   @objc private func handlePressDown(_ control: UIControl) {
     guard let session, control.isEnabled, control.isUserInteractionEnabled else { return }
     let id = UInt32(bitPattern: Int32(truncatingIfNeeded: control.tag))
@@ -599,6 +603,7 @@ final class MotionHost: NSObject {
     if state.isPressed { return }
     tapped = nil
     state.pressedAt = CACurrentMediaTime()
+    state.fillRelease = state.row.flags & MotionPressFlag.hasBg != 0 ? FillRelease() : nil
     pressStates[id] = state
     applyPressVisual(id, row: state.row, pressed: true, animated: true, on: session)
   }
@@ -717,7 +722,8 @@ final class MotionHost: NSObject {
       bgLayer.backgroundColor = targetBg
       edge.add(
         bgLayer, "backgroundColor", from: oldBg ?? UIColor.clear.cgColor,
-        to: targetBg ?? UIColor.clear.cgColor, releasingFillIn: tapStart == nil ? nil : session)
+        to: targetBg ?? UIColor.clear.cgColor, releasingFillIn: tapStart == nil ? nil : session,
+        pending: pressStates[id]?.fillRelease)
     }
 
     CATransaction.commit()
@@ -996,7 +1002,6 @@ final class MotionHost: NSObject {
       for: nodeId,
       view: view,
       paintLayer: paintLayer,
-      size: size,
       restTransform: restTransform,
       isDark: isDarkScheme(for: view, on: session),
       on: session
@@ -1106,7 +1111,6 @@ final class MotionHost: NSObject {
               for: id,
               view: view,
               paintLayer: paintLayer,
-              size: size,
               restTransform: restTransform,
               isDark: isDark,
               on: session
@@ -1187,7 +1191,6 @@ final class MotionHost: NSObject {
                 for: id,
                 view: view,
                 paintLayer: paintLayer,
-                size: size,
                 restTransform: restTransform,
                 isDark: isDark,
                 on: session
@@ -1249,7 +1252,6 @@ final class MotionHost: NSObject {
                 for: id,
                 view: view,
                 paintLayer: paintLayer,
-                size: size,
                 restTransform: restTransform,
                 isDark: isDark,
                 on: session
@@ -1397,7 +1399,6 @@ final class MotionHost: NSObject {
           for: id,
           view: view,
           paintLayer: paintLayer,
-          size: size,
           restTransform: restTransform,
           isDark: isDark,
           on: session

@@ -346,13 +346,12 @@ extension SessionView {
         #if CANVAS && IMAGES
           if accepted { self?.flushCanvasImageSizes() }
         #endif
-        if !tookLayout { self?.take() }
-        if let self {
-          resumeImageLoadHost(self)
-          reconcileRefreshHost(self, 0)
-        }
+        guard let self else { return }
+        if !tookLayout { self.take() }
+        resumeImageLoadHost(self)
+        reconcileRefreshHost(self, 0)
         #if DEVELOPMENT
-          if self?.presentationIsSettled == true { self?.afterPresentation?() }
+          if self.presentationIsSettled { self.afterPresentation?() }
         #endif
       }
     }
@@ -365,6 +364,8 @@ extension SessionView {
       let n = snapshot.node(UInt32(control.tag)), !snapshot.inert(n.node),
       n.flags & SceneFlag.disabled == 0
     else { return }
+    let target = pressTarget(n.node, n.generation, in: snapshot)
+    let completion = pressCompletionHook(self, n.node)
     #if DIALOG_COMMANDS
       #if RESIDENT
         let waitsForDialogCommands = usesDialogCommands
@@ -373,10 +374,8 @@ extension SessionView {
       #endif
       if waitsForDialogCommands && acknowledgement != nil {
         guard heldDialogPresses.count < 64 else {
-          refuse("finish presenting the dialog before pressing again")
-          return
+          return refuse("finish presenting the dialog before pressing again")
         }
-        let target = pressTarget(n.node, n.generation, in: snapshot)
         guard let shown = snapshot.shown(target) else { return }
         heldDialogPresses.append { [weak self, weak control] in
           guard let self, let control, control.window != nil else { return }
@@ -390,12 +389,12 @@ extension SessionView {
             else { return nil }
             return node.node
           }
-          self.dispatchPress(node, target: captured, shown: shown)
+          self.dispatchPress(node, target: captured, shown: shown, completion: completion)
         }
         return
       }
     #endif
-    dispatchPress(n.node, generation: n.generation, snapshot: snapshot)
+    dispatchPress(n.node, target: target, snapshot: snapshot, completion: completion)
   }
 
   private func pressTarget(_ node: UInt32, _ generation: UInt32, in snapshot: Snapshot)
@@ -411,7 +410,7 @@ extension SessionView {
 
   private func dispatchPress(
     _ node: UInt32?, target: ExactSceneTarget, snapshot: Snapshot? = nil,
-    shown: CapturedPress? = nil
+    shown: CapturedPress? = nil, completion: ((Bool) -> Void)? = nil
   ) {
     if let node {
       if followHref(node) { return }
@@ -426,25 +425,26 @@ extension SessionView {
       #endif
     #endif
     #if CAPTURED_SHOWN || CANVAS_FIELD_EVENTS
-      if let input = shown ?? snapshot?.shown(target) { deliverPress(input) }
+      guard let input = shown ?? snapshot?.shown(target) else { return }
+      deliverPress(input, completion: completion)
     #elseif !CAPTURED_SESSION
       guard let session = session else { return }
       var press = target
       guard exact_session_press(session, &press) else { return refuse(sessionError()) }
-      runPosted(activation: true)
+      runPosted(activation: true, completion: completion)
     #endif
   }
 
   #if CAPTURED_SHOWN || CANVAS_FIELD_EVENTS
     typealias CapturedPress = ShownTarget
 
-    func deliverPress(_ shown: ShownTarget) {
+    func deliverPress(_ shown: ShownTarget, completion: ((Bool) -> Void)? = nil) {
       guard let session else { return }
       var target = shown.target
       var queued = false
       let accepted = exact_session_press(session, &target, shown.authority.raw, &queued)
       if !accepted { refuse(sessionError()) }
-      if queued { runPosted(shown: true, activation: true) }
+      if queued { runPosted(shown: true, activation: true, completion: completion) }
     }
   #else
     typealias CapturedPress = Never
@@ -498,10 +498,9 @@ extension SessionView {
       #endif
       #if FIELD
         // A layout report can drain an edit without taking its revision.
-        let needsTake = publish || ibexDelivered || !self.dirtyFields.isEmpty
-      #else
-        let needsTake = publish || ibexDelivered
+        if !self.dirtyFields.isEmpty { publish = true }
       #endif
+      let needsTake = publish || ibexDelivered
       if needsTake {
         self.take()
       } else {
@@ -545,6 +544,7 @@ private func drainClipboardWrites(_: some UIView) {}
 private func completeModuleCommands(_: some UIView, _: Bool) {}
 
 private func activateNativeModules(_: some UIView) {}
+private func pressCompletionHook(_: some UIView, _: UInt32) -> ((Bool) -> Void)? { nil }
 
 @MainActor private func syncScreenRequests(_: some UIView) {}
 private func sampleViewGeometry(_: some UIView) -> Bool { false }

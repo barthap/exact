@@ -214,7 +214,6 @@ extension MotionHost: AppleKeyframeTracks {
     for id: UInt32,
     view: UIView?,
     paintLayer: CALayer?,
-    size: CGSize,
     restTransform: MotionRestTransform,
     isDark: Bool,
     on session: SessionView
@@ -241,7 +240,6 @@ extension MotionHost: AppleKeyframeTracks {
     for id: UInt32,
     view: UIView?,
     paintLayer: CALayer?,
-    size: CGSize,
     restTransform: MotionRestTransform,
     isDark: Bool,
     on session: SessionView
@@ -268,7 +266,6 @@ extension MotionHost: AppleKeyframeTracks {
         for: id,
         view: view,
         paintLayer: paintLayer,
-        size: size,
         restTransform: restTransform,
         isDark: isDark,
         on: session
@@ -276,18 +273,9 @@ extension MotionHost: AppleKeyframeTracks {
     }
   }
 
-  func applyPoseTransform(_ pose: MotionPose, for id: UInt32, on session: SessionView) {
-    let view = session.views[id]
-    let paintLayer = paintLayerFor(id, on: session)
-    let size = targetBoundsSize(for: id, view: view, on: session)
-    let restTransform = restingTransform(for: id, size: size, on: session)
-    let t = makeTransform(for: pose, restTransform: restTransform)
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    view?.layer.transform = t
-    paintLayer?.transform = t
-    syncBoxShadowTransformHook(session, id, t)
-    CATransaction.commit()
+  final class FillRelease: NSObject, CAAnimationDelegate {
+    var published = false
+    func complete(_ applied: Bool) { published = applied }
   }
 
   // A scroll view can deliver down and up together. Hold the pressed model
@@ -295,7 +283,6 @@ extension MotionHost: AppleKeyframeTracks {
   @MainActor struct PressAnimation {
     let animated: Bool
     let release: CFTimeInterval?
-    private final class FillRelease: NSObject, CAAnimationDelegate {}
 
     init(animated: Bool, tapStart: CFTimeInterval?) {
       self.animated = animated
@@ -326,7 +313,7 @@ extension MotionHost: AppleKeyframeTracks {
 
     func add(
       _ layer: CALayer, _ path: String, from: Any, to: Any,
-      releasingFillIn session: SessionView? = nil
+      releasingFillIn session: SessionView? = nil, pending: FillRelease? = nil
     ) {
       let key = "exact.press." + path
       guard animated else {
@@ -342,23 +329,22 @@ extension MotionHost: AppleKeyframeTracks {
         anim.beginTime = layer.convertTime(release, from: nil)
         anim.fillMode = .backwards
       }
-      if let session, !CFEqual(from as CFTypeRef, to as CFTypeRef) {
-        let pending = FillRelease()
+      if let session, let pending, !CFEqual(from as CFTypeRef, to as CFTypeRef) {
         func owns(_ layer: CALayer) -> Bool { layer.animation(forKey: key)?.delegate === pending }
         anim.delegate = pending
         anim.speed = 0
-        func resume(_ layer: CALayer, _ session: SessionView, inputRan: Bool = false) {
+        func resume(_ layer: CALayer, _ session: SessionView, waitedForLayout: Bool = false) {
           afterFrameCommit { [weak layer, weak session, frame = session.acknowledgement] in
             // Recheck a held frame without waking the main queue.
             guard let layer, let session, owns(layer) else { return }
             if let frame, session.acknowledgement === frame {
-              return resume(layer, session, inputRan: inputRan)
+              return resume(layer, session, waitedForLayout: waitedForLayout)
             }
             DispatchQueue.main.async { [weak layer, weak session] in
               guard let layer, let session, owns(layer), Self.reconcileFill(layer) else { return }
-              // A layout can precede the queued tap. Later publications need no delay.
-              if !inputRan, session.acknowledgement != nil {
-                return resume(layer, session, inputRan: true)
+              // A sheet can hold its own frame open after the tap has already taken effect.
+              if !pending.published, !waitedForLayout, session.acknowledgement != nil {
+                return resume(layer, session, waitedForLayout: true)
               }
               anim.delegate = nil
               anim.speed = 1

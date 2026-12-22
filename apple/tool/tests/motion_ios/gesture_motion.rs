@@ -216,17 +216,37 @@ pub(super) fn checks() -> String {
     check(followUp && paintLayer.animation(forKey: pressFillKey) == nil,
       "a late release hid the selection after presentation")
   }}
-  // The tap queues behind a layout. An unrelated revision can follow it without an idle frame.
   func nextPublication() -> CFRunLoopObserver {{
     CFRunLoopObserverCreateWithHandler(
       nil, CFRunLoopActivity.beforeWaiting.rawValue, false, 1_500_000
     ) {{ _, _ in }}
   }}
+  // A sheet can keep the tap's own frame open long after its contents have applied.
+  let sheet = nextPublication()
+  session.onPress = {{
+    let completion = motion.pressCompletion(btnId)
+    DispatchQueue.main.async {{
+      session.acknowledgement = sheet
+      completion?(true)
+    }}
+  }}
+  paintLayer.backgroundColor = oldFill
+  triggerEvent(control, .touchDown)
+  triggerEvent(control, .touchUpInside)
+  session.onPress = nil
+  drainTap()
+  check(session.acknowledgement === sheet && paintLayer.animation(forKey: pressFillKey)?.speed == 1,
+    "a sheet held its own button pressed")
+
+  // A different tap waits behind a layout, even if the first tap finishes late.
+  let earlierPress = motion.pressCompletion(btnId)
   paintLayer.backgroundColor = oldFill
   session.acknowledgement = nextPublication()
   triggerEvent(control, .touchDown)
   triggerEvent(control, .touchUpInside)
   session.acknowledgement = nextPublication()
+  motion.pressCompletion(btnId)?(false)
+  earlierPress?(true)
   drainTap()
   check(paintLayer.animation(forKey: pressFillKey)?.speed == 0,
     "the release outran the layout ahead of the tap")
