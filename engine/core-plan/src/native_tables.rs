@@ -137,17 +137,14 @@ fn window_links(plan: &Plan, appkit: bool) -> bool {
         let mut target = None;
         let mut settings = false;
         for binding in node_bindings(plan, &node) {
-            if binding.kind != BindingKind::Prop {
-                continue;
-            }
-            if binding.id == PropId::Href as u16 {
+            if binding.is_prop(PropId::Href) {
                 internal = literal_string(plan, binding.expr)
                     .is_none_or(|url| url.starts_with('/') && !url.starts_with("//"));
-            } else if binding.id == PropId::Target as u16 {
+            } else if binding.is_prop(PropId::Target) {
                 target = Some(literal_string(plan, binding.expr).is_none_or(|value| {
                     new_window_target(value) || appkit && appkit_window_name(value)
                 }));
-            } else if appkit && binding.id == PropId::AccessibilityKeyShortcuts as u16 {
+            } else if appkit && binding.is_prop(PropId::AccessibilityKeyShortcuts) {
                 settings = literal_string(plan, binding.expr).is_none_or(appkit_settings_shortcut);
             }
         }
@@ -185,13 +182,9 @@ pub struct KeyListeners {
 /// Preserve declaration identity for admission and host feature selection.
 pub fn listeners(plan: &Plan, event: EventKind) -> impl Iterator<Item = (NodesId, NodesRow)> + '_ {
     (0..)
+        .map(NodesId)
         .zip(plan.nodes.iter())
-        .filter_map(move |(index, node)| {
-            node.handlers
-                .iter()
-                .any(|h| plan.handler(h).event == event)
-                .then_some((NodesId(index), node))
-        })
+        .filter(move |(_, node)| crate::handles(plan, node, event))
 }
 
 pub fn key_listeners(plan: &Plan) -> KeyListeners {
@@ -399,12 +392,11 @@ fn view_root(plan: &Plan) -> Option<NodesRow> {
 
 /// Before the first scene, only a literal on the unconditional root can request cover.
 pub fn opening_viewport_cover(plan: &Plan) -> bool {
-    let Some(root) = view_root(plan) else {
-        return false;
-    };
-    node_bindings(plan, &root).any(|b| {
-        b.is_prop(crate::vocab::PropId::ViewportFit)
-            && crate::literal_value(plan, &b).is_some_and(|v| v.as_str() == Some("cover"))
+    view_root(plan).is_some_and(|root| {
+        node_bindings(plan, &root).any(|b| {
+            b.is_prop(PropId::ViewportFit)
+                && crate::literal_value(plan, &b).is_some_and(|v| v.as_str() == Some("cover"))
+        })
     })
 }
 
