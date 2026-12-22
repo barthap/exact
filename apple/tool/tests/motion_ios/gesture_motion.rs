@@ -174,6 +174,27 @@ pub(super) fn checks() -> String {
   let resumed = paintLayer.animation(forKey: pressFillKey) as? CABasicAnimation
   check(resumed?.speed == 1 && (resumed?.toValue as! CGColor) == oldFill,
     "a tap without a selection change kept the pressed fill")
+  paintLayer.backgroundColor = pressedFill
+  session.refreshMotionAppearance()
+  check(paintLayer.animation(forKey: pressFillKey) == nil,
+    "a released fill hid an appearance change")
+
+  // Selection can move a plain button's background to its own paint layer.
+  session.layers[btnId] = nil
+  control.layer.backgroundColor = oldFill
+  triggerEvent(control, .touchDown)
+  triggerEvent(control, .touchUpInside)
+  check(control.layer.animation(forKey: pressFillKey)?.speed == 0,
+    "the plain button did not hold its fill")
+  control.layer.backgroundColor = nil
+  session.layers[btnId] = paintLayer
+  session.syncMotionApply([btnId])
+  check(control.layer.animation(forKey: pressFillKey) == nil,
+    "the control kept painting over its new fill layer")
+  drainTap()
+  check(control.layer.animation(forKey: pressFillKey) == nil,
+    "a queued fill returned to the plain button")
+  paintLayer.backgroundColor = oldFill
   triggerEvent(control, .touchDown)
   triggerEvent(control, .touchUpInside)
   triggerEvent(control, .touchDown)

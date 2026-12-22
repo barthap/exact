@@ -391,7 +391,9 @@ extension MotionHost: AppleKeyframeTracks {
         layer.add(curve, forKey: key)
       }
     }
+    let key = "exact.press.backgroundColor"
     if let paint {
+      if paint !== source { source.removeAnimation(forKey: key) }
       copy("exact.press.transform", to: paint)
       copy("exact.press.opacity", to: paint)
     }
@@ -399,7 +401,6 @@ extension MotionHost: AppleKeyframeTracks {
 
     // Selection may have replaced the old resting fill in the tap's own update.
     let fill = paint ?? source
-    let key = "exact.press.backgroundColor"
     if let end = (fill.animation(forKey: key) as? CABasicAnimation)?.toValue,
       !CFEqual(end as CFTypeRef, fill.backgroundColor ?? UIColor.clear.cgColor)
     {

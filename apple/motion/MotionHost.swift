@@ -185,8 +185,8 @@ final class MotionHost: NSObject {
     for id in Array(animStates.keys) {
       syncKeyframes(id, on: session)
     }
-    for (id, state) in pressStates where state.isPressed {
-      applyPressVisual(id, row: state.row, pressed: true, animated: false, on: session)
+    for id in Array(pressStates.keys) {
+      syncPress(id, on: session)
     }
   }
 
