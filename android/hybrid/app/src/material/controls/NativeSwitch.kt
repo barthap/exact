@@ -30,6 +30,15 @@ internal fun SceneState.switchFace(view: ExactCanvasView, node: SceneNode): Butt
         override fun dispatchTouchEvent(event: MotionEvent) = false
         override fun toggle() = Unit
 
+        // Each thumb frame is drawn inside the row's cached display list.
+        override fun invalidate() {
+            super.invalidate()
+            if (isAttachedToWindow) {
+                markEnclosingRowDirty(node.id)
+                view.invalidate()
+            }
+        }
+
         override fun bind(node: SceneNode): Boolean {
             if (node.role != ROLE_SWITCH || node.isScrollable || node.inert ||
                 !node.isPressable || node.isPointerNone || view.isDarkMode != dark
@@ -52,7 +61,7 @@ internal fun SceneState.switchFace(view: ExactCanvasView, node: SceneNode): Butt
             layoutDirection = if (rtl) LAYOUT_DIRECTION_RTL else LAYOUT_DIRECTION_LTR
             setPaddingRelative(0, 0, (inset * density).roundToInt().coerceAtLeast(0), 0)
             isEnabled = !node.isDisabled
-            isChecked = node.isAxChecked
+            if (isChecked != node.isAxChecked) isChecked = node.isAxChecked
             end.nativeControl = true
             track = end
             return true

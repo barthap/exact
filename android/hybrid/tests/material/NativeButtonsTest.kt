@@ -387,6 +387,9 @@ class NativeButtonsTest {
         button.flags = button.flags or FLAG_AX_CHECKED
         update()
         check(switches().single() === widget && widget.isChecked)
+        button.renderDirty = false
+        widget.invalidate()
+        check(button.renderDirty)
         val info = canvas.accessibilityNodeProvider.createAccessibilityNodeInfo(button.id)!!
         check(info.className == Switch::class.java.name)
         check(info.isCheckable && info.isChecked && info.childCount == 0)
