@@ -1085,6 +1085,7 @@ fn check_picker(
   view:
     column:
       input type="{control}" value=day min="{min}" max="{max}" input=edit change=commit(" change ") aria-label="Sample date" testId="day"
+      input type="{control}" value=day readonly=true aria-label="Fixed" testId="fixed"
       text log testId="log"
 "#)).unwrap();
     let mut engine = CoreEngine::new(
@@ -1111,12 +1112,15 @@ fn check_picker(
     };
     let day = find("day");
     let log = find("log");
+    let fixed = find("fixed");
     let node = scene.item(day).unwrap().node;
     assert_eq!(node.kind, kind as u32);
     assert_eq!(
         scene.row::<exact_scene::Text>(day).map(|r| r.1.as_str()),
         Some(initial)
     );
+    let read_only = |id| scene.item(id).unwrap().node.flags & exact_scene::flag::FIELDREADONLY != 0;
+    assert_eq!((read_only(day), read_only(fixed)), (false, true));
     let bounds = scene.row::<exact_scene::FormControl>(day).unwrap().0;
     assert_eq!(
         (bounds.flags, bounds.min, bounds.max),

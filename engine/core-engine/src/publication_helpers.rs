@@ -92,8 +92,10 @@ pub(super) fn custom_radio_group<const SELECT: u32>(role: u32, row: &TextNode) -
 }
 
 pub(super) fn editor_flags(kind: Kind, row: &TextNode) -> u32 {
-    #[cfg(all(exact_native, exact_date_input))]
-    if kind == Kind::Date && row.properties.flag(PropId::Editable as u16) == Some(false) {
+    #[cfg(all(exact_native, any(not(exact_core_product), exact_date_input)))]
+    if matches!(kind, Kind::Date | Kind::Time)
+        && row.properties.flag(PropId::Editable as u16) == Some(false)
+    {
         return exact_scene::flag::FIELDREADONLY;
     }
     if kind != Kind::Field {
