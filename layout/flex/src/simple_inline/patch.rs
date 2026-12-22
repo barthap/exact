@@ -1,8 +1,8 @@
 //! Observation recording and chunk-shared incremental patching for `simple_inline` flex.
-use super::solve_child_container;
+use super::solve_simple_flex;
 use super::support::{
     all_zero_edges, needs_general_sizing, prebuilt_info, resolve_border_axis, ContainerMetrics,
-    SimpleItem,
+    PrebuiltGuard, SimpleItem,
 };
 use crate::geometry::*;
 #[cfg(exact_core_no_std)]
@@ -226,11 +226,14 @@ pub(super) fn record_flex_child_obs(
         ineligible: !(main_ok && cross_ok),
         measure_unconstrained_block,
         intrinsic_sizes,
+        max_content_only: it.min_deferred(),
     });
 }
 
 /// Compute automatic minimum main size when `flex-basis` is definite (`opt_base`) and
 /// the item has children or a measured leaf, returning `None` when `FlexJob` is needed.
+/// A container's minimum is not measured: it is zero, with an upper bound when the
+/// bound exceeds the base size, which the line then checks its targets against.
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn auto_min_for_opt_base(
@@ -246,7 +249,7 @@ pub(super) fn auto_min_for_opt_base(
     env: EnvRevision,
     memos: &mut Pages<LeafMemo>,
     depth: u8,
-) -> Option<U> {
+) -> Option<(U, Option<U>)> {
     if a == 1 {
         return None;
     }
@@ -256,16 +259,14 @@ pub(super) fn auto_min_for_opt_base(
         let sugg = (min_w + edges[0])
             .min(size[0].unwrap_or(U::MAX))
             .min(max[0].unwrap_or(U::MAX));
-        return Some((sugg - edges[0]).max(ZERO));
+        return Some(((sugg - edges[0]).max(ZERO), None));
     }
     let min_w = simple_min_content_width(tree, ch, env, memos, depth)?;
     let sugg = min_w
         .min(size[0].unwrap_or(U::MAX))
         .min(max[0].unwrap_or(U::MAX));
-    if (sugg - edges[0]).max(ZERO) > base {
-        return None;
-    }
-    Some(ZERO)
+    let bound = (sugg - edges[0]).max(ZERO);
+    Some((ZERO, (bound > base).then_some(bound)))
 }
 
 /// Simple upper bound on a flex item's min-content inline width when it is a plain
@@ -326,6 +327,36 @@ fn simple_min_content_width(
             max_child = max_child.max(cw + mx);
         }
         return Some(max_child + edges_x);
+    }
+    if s.display == Display::Flex && s.flex_direction == FlexDirection::Row {
+        // A single line's min-content width is the sum of its items' min-content
+        // contributions, and a wrapping one's their largest; the sum bounds both. As in
+        // browsers, an unshrinkable item contributes its min-content width, not CSS
+        // Flexbox 1 §9.9.1's flex base size.
+        let gap = resolve_length(s.gap[0], None, calc)
+            .ok()?
+            .unwrap_or(ZERO)
+            .max(ZERO);
+        let mut sum = 0i64;
+        let mut count = 0i64;
+        for &ch in info.children {
+            let cs = tree.style(ch);
+            if cs.display == Display::None || cs.position == Position::Absolute {
+                continue;
+            }
+            if cs.flex_basis != LengthValue::Auto
+                || cs.margin.iter().any(|m| *m == LengthValue::Auto)
+            {
+                return None;
+            }
+            let cm = resolve_lengths(cs.margin, [None; 4], calc).ok()?;
+            let mx = cm[3].unwrap_or(ZERO) + cm[1].unwrap_or(ZERO);
+            let cw = simple_min_content_width(tree, ch, env, memos, depth - 1)?;
+            sum += i64::from((cw + mx).max(ZERO).raw());
+            count += 1;
+        }
+        sum += (count - 1).max(0) * i64::from(gap.raw());
+        return Some(LayoutSum::from_raw(sum).saturate_to_unit() + edges_x);
     }
     None
 }
@@ -492,7 +523,7 @@ fn try_patch_prev_flex_inner(
         abs_count: 0,
     };
     let norm = space.normalize_for(info.deps, info.hints);
-    let (prev_ok, old_h, old_bl, mut list) = ctx.arena.with(pf, |f| {
+    let (prev_ok, old_h, old_bl) = ctx.arena.with(pf, |f| {
         let ok = f.node == node
             && info.style_epoch <= f.key.1
             && f.children.len() == kids.len()
@@ -508,16 +539,7 @@ fn try_patch_prev_flex_inner(
                     height: f.size.height,
                     ..Default::default()
                 };
-        (
-            ok.then_some(f.key.0),
-            f.size.height,
-            f.baselines,
-            if ok {
-                f.children.clone()
-            } else {
-                ChildList::default()
-            },
-        )
+        (ok.then_some(f.key.0), f.size.height, f.baselines)
     });
     let prev_space_id = prev_ok?;
     if ctx.arena.space(prev_space_id) != norm {
@@ -527,11 +549,11 @@ fn try_patch_prev_flex_inner(
     let mut dirty = [0usize; 4];
     let mut dirty_len = 0usize;
     for (i, &ch) in kids.iter().enumerate() {
-        let p = list.get(i)?;
         let clean = !cold.has_patched(ch)
             && ctx
                 .arena
-                .with(p.fragment, |f| f.node == ch && f.key.1 == tree.epoch(ch));
+                .prev_child_at(pf, i, ch)
+                .is_some_and(|(_, epoch)| epoch == tree.epoch(ch));
         if !clean {
             if dirty_len == dirty.len() || (is_row_wrap && dirty_len == 1) {
                 return None;
@@ -558,6 +580,7 @@ fn try_patch_prev_flex_inner(
         cold.mark_transient_decline();
         return None;
     }
+    let mut list = ctx.arena.with(pf, |f| f.children.clone());
     if is_col {
         patch_column_flex(
             node,
@@ -601,6 +624,60 @@ fn try_patch_prev_flex_inner(
             prev_serial,
         )
     }
+}
+
+struct FragGuard<'a>(&'a FragmentArena, Option<FragmentId>);
+impl Drop for FragGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(id) = self.1.take() {
+            self.0.release(id);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn resolve_patch_child(
+    ch: NodeKey,
+    cinfo: &NodeInfo<'_>,
+    child_space: &ConstraintSpace,
+    provisional: Option<EstimateRevision>,
+    prev_frag: FragmentId,
+    prev_serial: Option<u64>,
+    ctx: &StepContext<'_>,
+    cold: &mut ColdContext<'_>,
+    budget: &mut Budget,
+    depth: u8,
+) -> Option<(FragmentId, Option<u64>)> {
+    let cs = cinfo.style;
+    let csolver = cs.display.child_solver();
+    if let Some(cid) = cold.lookup_cached(
+        ctx.arena,
+        ch,
+        csolver,
+        child_space,
+        cinfo.deps,
+        cinfo.hints,
+        cinfo.epoch,
+    ) {
+        return Some((cid, None));
+    }
+    let cid = solve_child_container(
+        ch,
+        cs.display,
+        child_space,
+        provisional,
+        ctx,
+        cold,
+        Some(prev_frag),
+        budget,
+        depth,
+        false,
+    )?;
+    let crun = prev_serial
+        .is_some()
+        .then(|| cold.last_serial())
+        .filter(|&v| v != 0);
+    Some((cid, crun))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -663,7 +740,7 @@ fn patch_column_flex(
             || cs.order != 0
             || cs.float != FloatSide::None
             || cs.writing != Writing::default()
-            || cs.columns.is_some()
+            || cs.block.is_some()
             || cs.aspect_ratio.is_some()
             || cs.has_stretch_size()
             || cs.flex_basis != LengthValue::Auto
@@ -730,38 +807,21 @@ fn patch_column_flex(
             child_space.available[1] = Available::Definite(fixed_h);
         }
         let csolver = cs.display.child_solver();
-        let (new_id, child_run) = if let Some(cid) = cold.lookup_cached(
-            ctx.arena,
+        let (new_id, child_run) = resolve_patch_child(
             ch,
-            csolver,
+            &cinfo,
             &child_space,
-            cinfo.deps,
-            cinfo.hints,
-            cinfo.epoch,
-        ) {
-            (cid, None)
-        } else {
-            let cid = solve_child_container(
-                ch,
-                cs.display,
-                &child_space,
-                provisional,
-                ctx,
-                cold,
-                Some(old.fragment),
-                budget,
-                depth,
-                false,
-            )?;
-            let crun = prev_serial
-                .is_some()
-                .then(|| cold.last_serial())
-                .filter(|&v| v != 0);
-            (cid, crun)
-        };
+            provisional,
+            old.fragment,
+            prev_serial,
+            ctx,
+            cold,
+            budget,
+            depth,
+        )?;
+        let new_guard = FragGuard(ctx.arena, Some(new_id));
         let (nsz, nov, nbl, npr, noof_empty) = prebuilt_info(ctx.arena, new_id, cs);
         if !noof_empty || npr == HeightProof::Unproved || nsz[0] != old_sz.width {
-            ctx.arena.release(new_id);
             return None;
         }
         let prev_end_y = if i == 0 {
@@ -770,13 +830,9 @@ fn patch_column_flex(
             let prev_p = *list.get(i - 1)?;
             let prev_s = tree.style(kids[i - 1]);
             if prev_s.position != Position::Static {
-                ctx.arena.release(new_id);
                 return None;
             }
-            let Ok(pm_bot) = resolve_length(prev_s.margin[2], m.item_basis[0], calc) else {
-                ctx.arena.release(new_id);
-                return None;
-            };
+            let pm_bot = resolve_length(prev_s.margin[2], m.item_basis[0], calc).ok()?;
             let prev_h = ctx.arena.with(prev_p.fragment, |f| f.size.height);
             prev_p.offset.y + prev_h + pm_bot.unwrap_or(ZERO) + row_gap
         };
@@ -785,7 +841,6 @@ fn patch_column_flex(
             if dirty.contains(&(i + 1)) {
                 // Multi-dirty adjacent items: fall back only if vertical margin shifted.
                 if new_y != old.offset.y + cum_dy {
-                    ctx.arena.release(new_id);
                     return None;
                 }
                 old.offset.y + old_sz.height + cm_bot
@@ -793,13 +848,9 @@ fn patch_column_flex(
                 let old_next = *list.get(i + 1)?;
                 let next_s = tree.style(kids[i + 1]);
                 if next_s.position != Position::Static {
-                    ctx.arena.release(new_id);
                     return None;
                 }
-                let Ok(nm_top) = resolve_length(next_s.margin[0], m.item_basis[0], calc) else {
-                    ctx.arena.release(new_id);
-                    return None;
-                };
+                let nm_top = resolve_length(next_s.margin[0], m.item_basis[0], calc).ok()?;
                 old_next.offset.y - row_gap - nm_top.unwrap_or(ZERO)
             }
         } else {
@@ -821,7 +872,6 @@ fn patch_column_flex(
                 },
             )
         {
-            ctx.arena.release(new_id);
             return None;
         }
         if let Some(pser) = prev_serial {
@@ -838,6 +888,7 @@ fn patch_column_flex(
                 ineligible: false,
                 measure_unconstrained_block: false,
                 intrinsic_sizes: None,
+                max_content_only: false,
             });
         }
         list.replace(
@@ -848,7 +899,7 @@ fn patch_column_flex(
                 offset: new_off,
             },
         );
-        ctx.arena.release(new_id);
+        drop(new_guard);
         if i == 0 {
             new_first_bl = Some(new_off.y + nbl.first.unwrap_or(nsz[1]));
         }
@@ -934,7 +985,7 @@ fn patch_row_wrap_flex(
         || cs.order != 0
         || cs.float != FloatSide::None
         || cs.writing != Writing::default()
-        || cs.columns.is_some()
+        || cs.block.is_some()
         || cs.aspect_ratio.is_some()
         || cs.size[1] != LengthValue::Auto
         || cs.min_size[1] != LengthValue::Auto
@@ -1053,46 +1104,29 @@ fn patch_row_wrap_flex(
     unstretched.available[0] = Available::Definite(old_w);
 
     let csolver = cs.display.child_solver();
-    let (new_id, child_run) = if let Some(cid) = cold.lookup_cached(
-        ctx.arena,
+    let (new_id, child_run) = resolve_patch_child(
         ch,
-        csolver,
+        &cinfo,
         &unstretched,
-        cinfo.deps,
-        cinfo.hints,
-        cinfo.epoch,
-    ) {
-        (cid, None)
-    } else {
-        let cid = solve_child_container(
-            ch,
-            cs.display,
-            &unstretched,
-            provisional,
-            ctx,
-            cold,
-            Some(old_p.fragment),
-            budget,
-            depth,
-            false,
-        )?;
-        let crun = prev_serial
-            .is_some()
-            .then(|| cold.last_serial())
-            .filter(|&v| v != 0);
-        (cid, crun)
-    };
+        provisional,
+        old_p.fragment,
+        prev_serial,
+        ctx,
+        cold,
+        budget,
+        depth,
+    )?;
+    let mut new_guard = FragGuard(ctx.arena, Some(new_id));
     let (nsz, nov, nbl, npr, noof_empty) = prebuilt_info(ctx.arena, new_id, cs);
     if !noof_empty || npr == HeightProof::Unproved || nsz[0] != old_w {
-        ctx.arena.release(new_id);
         return None;
     }
     let new_outer_h = ch_mt + nsz[1] + ch_mb;
     // Measure siblings' natural heights only when the edited item shrank below `old_line_cross`
     // so we handle both grow and shrink toggles in O(line_len).
-    let mut sib_nat_ids = [None; 32];
+    let mut sib_nat_buf = [None; 32];
+    let mut sib_nat_ids = PrebuiltGuard::new(ctx.arena, &mut sib_nat_buf);
     let mut sib_nat_runs = [None; 32];
-    let line_len = line_end - line_start;
     let mut new_line_cross = new_outer_h;
     if new_outer_h < old_line_cross {
         for j in line_start..line_end {
@@ -1117,54 +1151,26 @@ fn patch_row_wrap_flex(
                 || jinfo.has_text
                 || !matches!(jst.display, Display::Block | Display::Flex | Display::Grid)
             {
-                ctx.arena.release(new_id);
-                for id in sib_nat_ids.iter().flatten() {
-                    ctx.arena.release(*id);
-                }
                 return None;
             }
             let mut j_un = jsp;
             j_un.fixed[1] = None;
             j_un.available[1] = Available::MaxContent;
-            let jsolver = jst.display.child_solver();
-            let (jid, jrun) = if let Some(cid) = cold.lookup_cached(
-                ctx.arena,
+            let (jid, jrun) = resolve_patch_child(
                 jk,
-                jsolver,
+                &jinfo,
                 &j_un,
-                jinfo.deps,
-                jinfo.hints,
-                jinfo.epoch,
-            ) {
-                (cid, None)
-            } else {
-                let Some(cid) = solve_child_container(
-                    jk,
-                    jst.display,
-                    &j_un,
-                    provisional,
-                    ctx,
-                    cold,
-                    Some(jp.fragment),
-                    budget,
-                    depth,
-                    false,
-                ) else {
-                    ctx.arena.release(new_id);
-                    for id in sib_nat_ids.iter().flatten() {
-                        ctx.arena.release(*id);
-                    }
-                    return None;
-                };
-                let crun = prev_serial
-                    .is_some()
-                    .then(|| cold.last_serial())
-                    .filter(|&v| v != 0);
-                (cid, crun)
-            };
+                provisional,
+                jp.fragment,
+                prev_serial,
+                ctx,
+                cold,
+                budget,
+                depth,
+            )?;
             let jh = ctx.arena.with(jid, |f| f.size.height);
             new_line_cross = new_line_cross.max(jmt + jh + jmb);
-            sib_nat_ids[j - line_start] = Some(jid);
+            sib_nat_ids.set(j - line_start, jid);
             sib_nat_runs[j - line_start] = jrun;
         }
     }
@@ -1177,50 +1183,25 @@ fn patch_row_wrap_flex(
     let di_stretch = matches!(cs.alignment_in(s), AlignItems::Stretch | AlignItems::Normal);
     let (final_di_id, final_di_run, final_di_sz, final_di_ov, final_di_bl) =
         if di_stretch && di_target_h != nsz[1] {
-            ctx.arena.release(new_id);
+            drop(new_guard);
             let mut st_sp = unstretched;
             st_sp.fixed[1] = Some((di_target_h, Definite(true)));
             st_sp.available[1] = Available::Definite(di_target_h);
-            let (sid, srun) = if let Some(cid) = cold.lookup_cached(
-                ctx.arena,
+            let (sid, srun) = resolve_patch_child(
                 ch,
-                csolver,
+                &cinfo,
                 &st_sp,
-                cinfo.deps,
-                cinfo.hints,
-                cinfo.epoch,
-            ) {
-                (cid, None)
-            } else {
-                let Some(cid) = solve_child_container(
-                    ch,
-                    cs.display,
-                    &st_sp,
-                    provisional,
-                    ctx,
-                    cold,
-                    Some(old_p.fragment),
-                    budget,
-                    depth,
-                    false,
-                ) else {
-                    for id in sib_nat_ids.iter().flatten() {
-                        ctx.arena.release(*id);
-                    }
-                    return None;
-                };
-                let crun = prev_serial
-                    .is_some()
-                    .then(|| cold.last_serial())
-                    .filter(|&v| v != 0);
-                (cid, crun)
-            };
+                provisional,
+                old_p.fragment,
+                prev_serial,
+                ctx,
+                cold,
+                budget,
+                depth,
+            )?;
+            new_guard = FragGuard(ctx.arena, Some(sid));
             let (ssz, sov, sbl, spr, soof) = prebuilt_info(ctx.arena, sid, cs);
             if !soof || spr == HeightProof::Unproved || ssz[0] != old_w {
-                ctx.arena.release(sid);
-                for id in sib_nat_ids.iter().flatten() {
-                    ctx.arena.release(*id);
-                }
                 return None;
             }
             (sid, srun, ssz, sov, sbl)
@@ -1228,10 +1209,6 @@ fn patch_row_wrap_flex(
             (new_id, child_run, nsz, nov, nbl)
         };
     if !rect_fits_in_box(final_di_ov, old_p.offset, new_size) {
-        ctx.arena.release(final_di_id);
-        for id in sib_nat_ids.iter().flatten() {
-            ctx.arena.release(*id);
-        }
         return None;
     }
     if let Some(pser) = prev_serial {
@@ -1250,6 +1227,7 @@ fn patch_row_wrap_flex(
             ineligible: !(di_main_ok && di_cross_ok),
             measure_unconstrained_block: false,
             intrinsic_sizes: None,
+            max_content_only: false,
         });
     }
     list.replace(
@@ -1260,7 +1238,7 @@ fn patch_row_wrap_flex(
             offset: old_p.offset,
         },
     );
-    ctx.arena.release(final_di_id);
+    drop(new_guard);
 
     // Re-stretch siblings on the same line if line cross height changed.
     let mut touched = 1u32;
@@ -1269,7 +1247,7 @@ fn patch_row_wrap_flex(
             if j == di {
                 continue;
             }
-            let nat_id = sib_nat_ids[j - line_start].take();
+            let mut nat_guard = FragGuard(ctx.arena, sib_nat_ids.take(j - line_start));
             let nat_run = sib_nat_runs[j - line_start];
             let jk = kids[j];
             let jinfo = tree.node_info(jk);
@@ -1278,9 +1256,6 @@ fn patch_row_wrap_flex(
             let j_stretch = matches!(j_align, AlignItems::Stretch | AlignItems::Normal)
                 && jst.size[1] == LengthValue::Auto;
             if !j_stretch {
-                if let Some(nid) = nat_id {
-                    ctx.arena.release(nid);
-                }
                 continue;
             }
             if jinfo.children.is_empty()
@@ -1290,90 +1265,48 @@ fn patch_row_wrap_flex(
                 || jst.max_size[1] != LengthValue::Auto
                 || !matches!(jst.display, Display::Block | Display::Flex | Display::Grid)
             {
-                if let Some(nid) = nat_id {
-                    ctx.arena.release(nid);
-                }
-                for id in sib_nat_ids[..line_len].iter().flatten() {
-                    ctx.arena.release(*id);
-                }
                 return None;
             }
             let jp = *list.get(j)?;
             let (jsp_id, jold_sz) = ctx.arena.with(jp.fragment, |f| (f.key.0, f.size));
-            let Ok(jm) = resolve_lengths(jst.margin, [m.item_basis[0]; 4], calc) else {
-                if let Some(nid) = nat_id {
-                    ctx.arena.release(nid);
-                }
-                for id in sib_nat_ids[..line_len].iter().flatten() {
-                    ctx.arena.release(*id);
-                }
-                return None;
-            };
+            let jm = resolve_lengths(jst.margin, [m.item_basis[0]; 4], calc).ok()?;
             let j_target_h =
                 (new_line_cross - jm[0].unwrap_or(ZERO) - jm[2].unwrap_or(ZERO)).max(ZERO);
             if j_target_h == jold_sz.height {
-                if let Some(nid) = nat_id {
-                    ctx.arena.release(nid);
-                }
                 continue;
             }
             let jsolver = jst.display.child_solver();
-            let (jid, jrun) = if let Some(nid) =
-                nat_id.filter(|&nid| ctx.arena.with(nid, |f| f.size.height == j_target_h))
+            let (jid, jrun) = if let Some(nid) = nat_guard
+                .1
+                .filter(|&nid| ctx.arena.with(nid, |f| f.size.height == j_target_h))
             {
+                nat_guard.1 = None;
                 (nid, nat_run)
             } else {
-                if let Some(nid) = nat_id {
-                    ctx.arena.release(nid);
-                }
+                drop(nat_guard);
                 let mut jspace = ctx.arena.space(jsp_id);
                 jspace.fixed[1] = Some((j_target_h, Definite(true)));
                 jspace.available[1] = Available::Definite(j_target_h);
-                if let Some(cid) = cold.lookup_cached(
-                    ctx.arena,
+                resolve_patch_child(
                     jk,
-                    jsolver,
+                    &jinfo,
                     &jspace,
-                    jinfo.deps,
-                    jinfo.hints,
-                    jinfo.epoch,
-                ) {
-                    (cid, None)
-                } else {
-                    let Some(cid) = solve_child_container(
-                        jk,
-                        jst.display,
-                        &jspace,
-                        provisional,
-                        ctx,
-                        cold,
-                        Some(jp.fragment),
-                        budget,
-                        depth,
-                        false,
-                    ) else {
-                        for id in sib_nat_ids[..line_len].iter().flatten() {
-                            ctx.arena.release(*id);
-                        }
-                        return None;
-                    };
-                    let crun = prev_serial
-                        .is_some()
-                        .then(|| cold.last_serial())
-                        .filter(|&v| v != 0);
-                    (cid, crun)
-                }
+                    provisional,
+                    jp.fragment,
+                    prev_serial,
+                    ctx,
+                    cold,
+                    budget,
+                    depth,
+                )?
             };
+            let j_guard = FragGuard(ctx.arena, Some(jid));
             let (jsz, jov, _, jpr, joof_empty) = prebuilt_info(ctx.arena, jid, jst);
             if !joof_empty
                 || jpr == HeightProof::Unproved
                 || jsz[0] != jold_sz.width
                 || !rect_fits_in_box(jov, jp.offset, new_size)
             {
-                ctx.arena.release(jid);
-                for id in sib_nat_ids[..line_len].iter().flatten() {
-                    ctx.arena.release(*id);
-                }
                 return None;
             }
             if let Some(pser) = prev_serial {
@@ -1393,6 +1326,7 @@ fn patch_row_wrap_flex(
                     ineligible: !(j_main_ok && j_cross_ok),
                     measure_unconstrained_block: false,
                     intrinsic_sizes: None,
+                    max_content_only: false,
                 });
             }
             list.replace(
@@ -1403,15 +1337,12 @@ fn patch_row_wrap_flex(
                     offset: jp.offset,
                 },
             );
-            ctx.arena.release(jid);
+            drop(j_guard);
             touched += 1;
         }
         list.shift_y_from(ctx.arena, line_end, dy);
-    } else {
-        for id in sib_nat_ids[..line_len].iter().flatten() {
-            ctx.arena.release(*id);
-        }
     }
+    drop(sib_nat_ids);
 
     let first_bl = if line_start == 0 {
         let p0 = list.get(0)?;
@@ -1470,4 +1401,78 @@ fn patch_row_wrap_flex(
         cold.set_last_serial(pser);
     }
     Some(id)
+}
+
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub(super) fn solve_child_container(
+    child: NodeKey,
+    display: Display,
+    child_space: &ConstraintSpace,
+    provisional: Option<EstimateRevision>,
+    ctx: &StepContext<'_>,
+    cold: &mut ColdContext<'_>,
+    child_prev: Option<FragmentId>,
+    budget: &mut Budget,
+    depth: u8,
+    validated: bool,
+) -> Option<FragmentId> {
+    if display == Display::Flex {
+        if cold.is_declined(child) {
+            return None;
+        }
+        let saved = core::mem::replace(&mut cold.prev, child_prev);
+        let obs_mark = cold.obs_mark();
+        let res = solve_simple_flex(
+            child,
+            child_space,
+            None,
+            provisional,
+            ctx,
+            cold,
+            budget,
+            depth - 1,
+            validated,
+        );
+        cold.prev = saved;
+        if res.is_none() {
+            cold.truncate_obs(obs_mark);
+        }
+        let transient = cold.take_transient_decline();
+        if res.is_none()
+            && !transient
+            && depth > 1
+            && child_space.available[0] != Available::MinContent
+            && child_space.available[1] != Available::MinContent
+        {
+            cold.mark_declined(child);
+        }
+        if transient {
+            cold.mark_transient_decline();
+        }
+        res
+    } else {
+        let solver = match display {
+            Display::Block => Solver::Block,
+            Display::Grid | Display::GridLanes => Solver::Grid,
+            _ => return None,
+        };
+        let child_ctx = StepContext {
+            prior: None,
+            tree: ctx.tree,
+            arena: ctx.arena,
+            node: child,
+            key: None,
+            child: None,
+            child_proof: None,
+            provisional,
+            shaping: &[],
+            inline_cache: None,
+        };
+        let qk = QuestionKind::Layout(*child_space);
+        match cold.try_answer(solver, &qk, &child_ctx, child_prev, budget)? {
+            Ok(FrameAnswer::Layout(id)) => Some(id),
+            _ => None,
+        }
+    }
 }

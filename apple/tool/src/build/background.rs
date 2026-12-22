@@ -7,14 +7,14 @@
 //! slots, and dispatches wakes into the declared bundled JS handler. Plain apps emit
 //! nothing and retain zero `BackgroundTasks` or `ExactBackgroundAdapter` symbols (`P9`).
 
-use super::super::{clipboard, root, Result};
+use super::super::Result;
 use super::{DeliveryHooks, SwiftHooks};
-use exact_apple_stamp::plist::{background_tasks_from_manifest, BackgroundTaskSpec};
+use exact_apple_stamp::plist::{
+    background_tasks_from_manifest, physical_slot_suffix, BackgroundTaskSpec,
+};
 use exact_plan::TypeKind;
 use std::collections::BTreeSet;
 use std::fmt::Write;
-use std::fs;
-use std::path::Path;
 
 impl SwiftHooks {
     pub(in crate::build) fn prepare_background(
@@ -45,48 +45,29 @@ pub(in crate::build) fn prepare(
     has_delivery: bool,
 ) -> Result<Vec<BackgroundTaskSpec>> {
     let tasks = background_tasks_from_manifest(bundle_id, manifest).map_err(|e| e.to_string())?;
-    if tasks.is_empty() {
-        return Ok(tasks);
-    }
-    if has_delivery {
-        return Err(
-            "background_tasks cannot be combined with over-the-air delivery; background handlers execute bundled bytecode only".into(),
-        );
-    }
-    let Some(bytes) = ibex_bytes else {
-        return Err(
-            "background_tasks require bundled app bytecode (`app.ts` exporting each declared handler as a zero-argument Contract app source)".into(),
-        );
-    };
+    return_if!(tasks.is_empty() => Ok(tasks));
+    reject_if!(has_delivery =>
+        "background_tasks cannot be combined with over-the-air delivery; background handlers execute bundled bytecode only");
+    let bytes = ibex_bytes.ok_or(
+        "background_tasks require bundled app bytecode (`app.ts` exporting each declared handler as a zero-argument Contract app source)",
+    )?;
     let app_sources: BTreeSet<&str> = exact_core_plan::app_source_names(plan).collect();
     for task in &tasks {
-        if !app_sources.contains(task.handler.as_str()) {
-            return Err(format!(
-                "background_tasks[{:?}] handler {:?} is not a declared Contract app source; declare a zero-argument app source returning unit, bool, or string",
-                task.id, task.handler
-            )
-            .into());
-        }
+        reject_if!(!app_sources.contains(task.handler.as_str()) =>
+            "background_tasks[{:?}] handler {:?} is not a declared Contract app source; declare a zero-argument app source returning unit, bool, or string",
+            task.id, task.handler);
         let source = plan
             .sources
             .iter()
             .find(|s| plan.str(s.name) == task.handler)
             .expect("app_source_names yields only plan.sources entries");
-        if source.params.len != 0 {
-            return Err(format!(
-                "background_tasks[{:?}] handler {:?} takes {} parameter(s); background handlers must take 0 parameters",
-                task.id, task.handler, source.params.len
-            )
-            .into());
-        }
+        reject_if!(source.params.len != 0 =>
+            "background_tasks[{:?}] handler {:?} takes {} parameter(s); background handlers must take 0 parameters",
+            task.id, task.handler, source.params.len);
         let kind = plan.type_(source.ty).kind;
-        if !matches!(kind, TypeKind::Unit | TypeKind::Bool | TypeKind::String) {
-            return Err(format!(
-                "background_tasks[{:?}] handler {:?} returns {kind:?}; background handlers must return unit, bool, or string",
-                task.id, task.handler
-            )
-            .into());
-        }
+        reject_if!(!matches!(kind, TypeKind::Unit | TypeKind::Bool | TypeKind::String) =>
+            "background_tasks[{:?}] handler {:?} returns {kind:?}; background handlers must return unit, bool, or string",
+            task.id, task.handler);
     }
     let handler_names: BTreeSet<&str> = tasks.iter().map(|t| t.handler.as_str()).collect();
     let other_sources: Vec<String> = app_sources
@@ -100,111 +81,55 @@ pub(in crate::build) fn prepare(
     Ok(tasks)
 }
 
-/// Compile and link `ExactBackgroundAdapter` (plus `ExactModules` when not already built by
-/// clipboard) into `out` for an app declaring `background_tasks` (`LLP 1266.003`).
-pub(in crate::build) fn attach(
-    out: &Path,
-    sdk: &str,
-    triple: &str,
-    swift_cache_root: &Path,
-    has_exact_modules: bool,
-    args: &mut Vec<String>,
-    link: Option<&mut Vec<String>>,
-) -> Result<()> {
-    let generated = out.join("ExactBackgroundSync.swift");
-    let schema = exact_module_schema::codegen::generate_swift6(
-        &exact_pkg_background::schema(),
-        "sync",
-        "ExactModules",
-    )
-    .map_err(|e| e.to_string())?;
-    fs::write(&generated, schema.content).map_err(|e| format!("{}: {e}", generated.display()))?;
-    clipboard::attach_swift_adapter(
-        out,
-        sdk,
-        triple,
-        swift_cache_root,
-        has_exact_modules,
-        "ExactBackgroundAdapter",
-        None,
-        vec![
-            generated,
-            root().join("modules/packages/background/swift/ExactBackgroundStore.swift"),
-            root().join("modules/packages/background/swift/ExactBackground.swift"),
-        ],
-        args,
-        link,
-    )
+/// Format the Swift tuple entries for `exactDeclaredBackgroundTasks`.
+pub(super) fn format_task_entries(tasks: &[BackgroundTaskSpec]) -> String {
+    tasks
+        .iter()
+        .map(|t| {
+            let suffix =
+                physical_slot_suffix(t.processing, t.requires_network, t.requires_external_power);
+            format!(
+                "(id: {:?}, handler: {:?}, slotSuffix: {:?}, processing: {}, requiresNetwork: {}, requiresExternalPower: {})",
+                t.id, t.handler, suffix, t.processing, t.requires_network, t.requires_external_power
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Emit an opt-in `AppDelegate` `didFinishLaunchingWithOptions` extension attaching the
 /// app-owned `ExactBackgroundCoordinator`, registering every installed physical slot via
 /// `BGTaskScheduler.shared.register`, and wiring bundled JS handler dispatch.
 /// Emits nothing when `tasks` is empty (`P9`).
-pub(super) fn emit_hooks(out: &mut String, tasks: &[BackgroundTaskSpec]) {
-    if tasks.is_empty() {
-        return;
-    }
-    let task_entries = tasks
-        .iter()
-        .map(|t| {
-            format!(
-                "(id: {:?}, handler: {:?}, slotIdentifier: {:?}, processing: {}, requiresNetwork: {}, requiresExternalPower: {})",
-                t.id,
-                t.handler,
-                t.slot_identifier,
-                t.processing,
-                t.requires_network,
-                t.requires_external_power
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
+pub(super) fn emit_hooks(out: &mut String, tasks: &[BackgroundTaskSpec], app_modules: bool) {
+    return_if!(tasks.is_empty());
+    let task_entries = format_task_entries(tasks);
+    let (params, invoke_args, body) = if app_modules {
+        (
+            "  _ handlerName: String,\n  _ context: ExactBackgroundWakeContext\n",
+            "name, context in exactInvokeBundledBackgroundHandler(name, context)",
+            "  return exactInvokeBackgroundHandlerWithModules(handlerName, context, plan: plan, ibc: ibc)\n",
+        )
+    } else {
+        (
+            "  _ handlerName: String\n",
+            "name, _ in exactInvokeBundledBackgroundHandler(name)",
+            "  return exactRunBundledCarrier(handlerName, plan: plan, ibc: ibc, invoke: exact_ibex_carrier_call)\n",
+        )
+    };
     let _ = write!(
         out,
         "import BackgroundTasks\n\
          import ExactBackgroundAdapter\n\
-         let exactDeclaredBackgroundTasks: [(id: String, handler: String, slotIdentifier: String, processing: Bool, requiresNetwork: Bool, requiresExternalPower: Bool)] = [{task_entries}]\n\
+         let exactDeclaredBackgroundTasks: [(id: String, handler: String, slotSuffix: String, processing: Bool, requiresNetwork: Bool, requiresExternalPower: Bool)] = [{task_entries}]\n\
          private func exactInvokeBundledBackgroundHandler(\n\
-         \x20 _ handlerName: String\n\
+         {params}\
          ) -> ExactBackgroundHandlerOutcome {{\n\
          \x20 guard let plan = try? loadBundledPlan(),\n\
          \x20   let ibcURL = Bundle.main.url(forResource: \"app\", withExtension: \"ibc\"),\n\
          \x20   let ibc = try? Data(contentsOf: ibcURL)\n\
          \x20 else {{ return .retry }}\n\
-         \x20 let handle = plan.withUnsafeBytes {{ p in\n\
-         \x20   ibc.withUnsafeBytes {{ b in\n\
-         \x20     exact_ibex_carrier_create(\n\
-         \x20       p.bindMemory(to: UInt8.self).baseAddress, p.count,\n\
-         \x20       b.bindMemory(to: UInt8.self).baseAddress, b.count\n\
-         \x20     )\n\
-         \x20   }}\n\
-         \x20 }}\n\
-         \x20 guard let handle else {{ return .retry }}\n\
-         \x20 defer {{ exact_ibex_carrier_free(handle) }}\n\
-         \x20 let emptyArgs = Data([6, 0, 0, 0, 0])\n\
-         \x20 var outPtr: UnsafePointer<UInt8>?\n\
-         \x20 var outLen = 0\n\
-         \x20 var nameCopy = handlerName\n\
-         \x20 let ok = nameCopy.withUTF8 {{ src in\n\
-         \x20   emptyArgs.withUnsafeBytes {{ argBuf in\n\
-         \x20     exact_ibex_carrier_call(\n\
-         \x20       handle, src.baseAddress, src.count,\n\
-         \x20       argBuf.bindMemory(to: UInt8.self).baseAddress, argBuf.count,\n\
-         \x20       &outPtr, &outLen\n\
-         \x20     )\n\
-         \x20   }}\n\
-         \x20 }}\n\
-         \x20 guard ok else {{\n\
-         \x20   var errLen = 0\n\
-         \x20   if let errPtr = exact_ibex_carrier_error(handle, &errLen), errLen > 0 {{\n\
-         \x20     let msg = String(decoding: UnsafeBufferPointer(start: errPtr, count: errLen), as: UTF8.self)\n\
-         \x20     NSLog(\"Exact background handler %@ failed: %@\", handlerName, msg)\n\
-         \x20   }}\n\
-         \x20   return .retry\n\
-         \x20 }}\n\
-         \x20 let reply = (outPtr != nil && outLen > 0) ? Data(bytes: outPtr!, count: outLen) : Data()\n\
-         \x20 return exactDecodeBackgroundReply(reply)\n\
+         {body}\
          }}\n\
          extension AppDelegate {{\n\
          \x20 func application(\n\
@@ -214,7 +139,7 @@ pub(super) fn emit_hooks(out: &mut String, tasks: &[BackgroundTaskSpec]) {
          \x20   _ = exactStartBackgroundHost(\n\
          \x20     self,\n\
          \x20     tasks: exactDeclaredBackgroundTasks,\n\
-         \x20     invokeHandler: {{ name, _ in exactInvokeBundledBackgroundHandler(name) }}\n\
+         \x20     invokeHandler: {{ {invoke_args} }}\n\
          \x20   )\n\
          \x20   return true\n\
          \x20 }}\n\

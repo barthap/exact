@@ -37,8 +37,8 @@ Reference snapshot `3ff4608c9e`, exact3 base `95002b6e25` plus the owner changes
 
 | Check | Result | Scope |
 |---|---|---|
-| `cargo test --locked -p contract --test behavior duo_lab` | 2 passed | The 23 files emit the same tests arrays as the reference. The comparison includes 74 cases, 774 steps, 82 layout assertions, six focus assertions, 25 folds and 12 turns. It validates the test inputs. |
-| `cargo test --locked -p exact-core-engine --test layout_env_1245` | 26 passed | Core samples, local inset expressions, rollback and keyboard policies. The Fold tab uses two supplied items. The pane test mounts the complete Pane component twice with the app's 40 rows, edits one draft and presses in the other. |
+| `cargo test --locked -p contract --test all behavior::duo_lab` | 2 passed | The 23 files emit the same tests arrays as the reference. The comparison includes 74 cases, 774 steps, 82 layout assertions, six focus assertions, 25 folds and 12 turns. It validates the test inputs. |
+| `cargo test --locked -p exact-core-engine --test all layout_env_1245::` | 26 passed | Core samples, local inset expressions, rollback and keyboard policies. The Fold tab uses two supplied items. The pane test mounts the complete Pane component twice with the app's 40 rows, edits one draft and presses in the other. |
 | `cargo test --locked -p exact-android --lib` | 16 passed | Hostless IME samples for three keyboard policies, cover and safe placement, duplicate updates, dismissal and refusal. Kotlin compiled against API 36. |
 | `cargo test --locked -p exact-static-web --test dimensions local_inset_owners` | 3 passed | Generated CSS for inherited edge overrides and typed fallbacks. Refuse invalid lengths and unknown nested variables. |
 | `cargo test --locked -p exact-apple-session --test window_abi_1212` | 2 passed | Includes a sheet override, stale generation, duplicate report return to group bounds and revision checks on scroll queries through the C ABI. |
@@ -79,7 +79,7 @@ of this probe cannot qualify the 40 screens or their transitions.
 
 ### Route clearance in Core
 
-Run `cargo test --locked -p exact-core-engine --test layout_env_1245 duo_visual`.
+Run `cargo test --locked -p exact-core-engine --test all layout_env_1245::duo_visual`.
 The original `keyboard-visual.contract` boots in a 402 × 874 document.
 Without a route report the list ends at 874. With 62 above and 34 below,
 the route starts at 62, occupies 778 points and ends the list at 840.
@@ -117,7 +117,7 @@ snapshot. Use the 402 × 874 phone with 62 above and 34 below. The strip
 variant adds 84 on the right.
 
 Run the named Core checks with
-`cargo test --locked -p exact-core-engine --test layout_env_1245`.
+`cargo test --locked -p exact-core-engine --test all layout_env_1245::`.
 They use sampled geometry. The [driver tests](../contract/cli/tests/behavior/duo_lab.rs)
 preserve inputs and reject malformed actions. Neither run establishes
 native screen parity.
@@ -170,8 +170,24 @@ points at the first bend and to 374 when closed. The presenter's safe
 width was 867 when wide and 382 when closed. In portrait the two safe
 widths were 653 and 669. Every sampled edge differed by less than 0.01
 point. These comparisons use settled positions between posture changes.
-They cover the adapted route, leaving the full lab's native chain readouts
-and physical device checks open.
+These sheet samples cover the adapted route.
+
+The shipping lab also exercises C3. Open Combinations → Status bar or
+launch `/safe-areas/status-bar` directly. On a phone, use More to reach
+Combinations. Check the first frame before tapping. More owns Back at the
+root and the stack owns it on the detail. Counting both bars on launch
+left 54 extra points until the first status bar change. Go back to Combinations, scroll
+the button above the tab bar, push the detail and repeat the check.
+
+On iOS 27.2 simulators, the SE scroll view’s top moved 74 → 64 → 74
+points as the bar hid and returned. Its bottom inset stayed at 83. The
+Duo reported 82, 84, 34 and 0 points clockwise from the top when closed,
+open and bent to 130°. The scroll width was 382 points on the cover and
+867 on the inner display. All four local comparisons held in each state.
+The 17 Pro simulator on iOS 26.5 also checked the scroll edges against
+UIKit at each sampled commit during both changes. Run
+`cargo test -p exact-apple-tool --test navigation_phase system_bars_follow -- --ignored`.
+Physical device checks remain open.
 
 ## Scroll Policies on 2026-12-18 (C40)
 

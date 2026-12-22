@@ -826,8 +826,7 @@ export function createWebBuildLoop({
   let currentRun = null;
   let pending = false;
   let published = null;
-  let firstCompile = !singleBuild;
-  const capture = () => captureSnapshot(game, snapshotDir, { engineCommit, env, pageFiles: webServer.pageFiles });
+  let starting = !singleBuild;
 
   async function runOnce() {
     let stage = 'snapshot';
@@ -848,7 +847,10 @@ export function createWebBuildLoop({
       }
     }
     try {
-      const { digest, snapshotMs, page, pageDigest } = capture();
+      const { digest, snapshotMs, page, pageDigest, sourceChanged } = captureSnapshot(game, snapshotDir, {
+        engineCommit, env, pageFiles: webServer.pageFiles, verifySource: starting,
+      });
+      starting = false;
       if (page && !published) webServer.setPage(page, pageDigest);
       if (digest === published?.digest) {
         webServer.broadcast('retry');
@@ -873,17 +875,12 @@ export function createWebBuildLoop({
         }
         built = wasm.value;
       } else {
-        const reconcile = firstCompile;
-        firstCompile = false;
-        built = await timed(compileWasm, 'compileMs').catch(error => {
-          // A repair can reach disk before the first watcher notification.
-          if (reconcile && !pending && !signal?.aborted) {
-            stage = 'snapshot';
-            pending = capture().digest !== digest;
-            stage = 'build';
-          }
-          throw error;
-        });
+        try {
+          built = await timed(compileWasm, 'compileMs');
+        } finally {
+          // An edit can precede the first watch notification, even on a failed compile.
+          if (sourceChanged && !pending && !signal?.aborted) pending = sourceChanged();
+        }
       }
       if (pending || signal?.aborted) return;
       // The schema runs game code. Only run it for a current, successful build.

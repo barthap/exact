@@ -818,8 +818,14 @@ fn burst_trim_releases_both_window_buffers() {
     let plan = contract::compile(DOC).unwrap();
     let mut s = crate::boot(&plan, 1, Constraints::new(120 * 64, 96 * 64)).unwrap();
     let id = s.target("list").unwrap();
-    for range in [0..16, -320..16, -320..336, -4..336, -4..20] {
+    for range in [0..16, -320..16, -320..336, -8..336, -8..24, -4..24, -4..20] {
         s.action(ActionsId(0), &[numbers(range)]).unwrap();
+        let list = s.list(id).unwrap();
+        let index = list.index.borrow();
+        assert_eq!(index.len(), list.len());
+        for i in 0..list.len() {
+            assert_eq!(index.position(&list.row(i).identity), Some(i));
+        }
     }
     let list = s.list(id).unwrap();
     assert_eq!(list.len(), 24);
@@ -829,4 +835,43 @@ fn burst_trim_releases_both_window_buffers() {
         assert_eq!(end.len(), 4);
         assert!(end.capacity() <= 8, "capacity {}", end.capacity());
     }
+}
+
+#[test]
+fn a_color_branch_with_equal_output_replaces_its_readers() {
+    let src = r#"component App:
+  state enabled = false
+  state selected = -1
+  action toggle:
+    enabled = !enabled
+  action select(i: number):
+    selected = i
+  view:
+    list listStyle="none" virtualized=true estimated-item-height=24 height=96 width=120 testId="window":
+      for i in range(200) key=i:
+        view height=24 background-color=(enabled && i == selected ? "red" : "blue")
+"#;
+    let p = contract::compile(src).unwrap();
+    let mut s = crate::boot(&p, 1, Constraints::new(120 * 64, 96 * 64)).unwrap();
+    let id = s.target("window").unwrap();
+    settle(&mut s, id, 0.);
+    let check = |s: &Session, count| {
+        let list = s.list(id).unwrap();
+        assert!(list.mounted.iter().any(|m| m.child == Child::Row(1)));
+        for m in list.mounted.iter() {
+            if matches!(m.child, Child::Row(_)) {
+                assert_eq!(m.facts.reads().len(), count);
+            }
+        }
+    };
+    check(&s, 1);
+    s.action(ActionsId(0), &[]).unwrap();
+    check(&s, 2);
+    let before = s.core().table_work().read().rows_rendered;
+    s.action(ActionsId(1), &[Value::Number(1.)]).unwrap();
+    if cfg!(debug_assertions) {
+        assert_eq!(s.core().table_work().read().rows_rendered - before, 1);
+    }
+    s.action(ActionsId(0), &[]).unwrap();
+    check(&s, 1);
 }

@@ -328,6 +328,22 @@ fn typed_states_keep_their_types_in_components_and_members() {
     }
 }
 
+/// A named enum resolves to the type `enum<…>` spells, but it is one name:
+/// a later `>` or `=` keeps its spaces.
+#[test]
+fn a_named_enum_type_spaces_like_any_name() {
+    for (ty, value) in [
+        ("Sort", "\"a\""),
+        ("Sort[]", "[]"),
+        ("option<Sort>", "none"),
+    ] {
+        let src = format!(
+            "enum Sort = \"a\" | \"b\"\ncomponent App:\n  state s: {ty} = {value}\n  state n = 2\n  derive big = n > 1\n  action pick(v: Sort):\n    n = 1\n  view:\n    text (big ? \"y\" : \"n\")\n"
+        );
+        assert_eq!(preserved(&src), src);
+    }
+}
+
 #[test]
 fn nested_list_types_keep_their_brackets_tight() {
     for ty in [
@@ -444,6 +460,77 @@ fn a_provide_section_spaces_like_bindings() {
     let src = "component A\n  state a = 1\n  provide\n    // the value itself\n    a\n    b   =   a+1\n  view\n    text \"x\"\n";
     let expected = src.replace("b   =   a+1", "b = a + 1");
     assert_eq!(preserved(src), expected);
+}
+
+#[test]
+fn only_component_provides_shorten_matching_names() {
+    let src = r#"component App:
+  state coins = 3
+  provide:
+    coins=coins // current balance
+    balance = coins
+    bonus = bonus + 1
+    total = (
+      total
+    )
+    gems = gems; points = points
+    /- hidden = hidden
+  action reset:
+    coins = coins
+  view:
+    Wallet(coins=coins)
+
+preview "Wallet":
+  provide:
+    coins = coins
+  Wallet(coins=coins)
+"#;
+    let expected = src
+        .replace("coins=coins //", "coins //")
+        .replace("gems = gems; points = points", "gems; points");
+    assert_provides(src, &expected);
+}
+
+#[test]
+fn provides_shorten_in_one_pass_when_the_root_is_declared_last() {
+    let src = r#"app Root uses []
+
+component Child:
+  state a = 1
+  provide:
+    a = a
+  view:
+    text "child"
+
+component Root:
+  state b = 2
+  provide:
+    b = b
+  view:
+    Child()
+"#;
+    let expected = src.replace("a = a", "a").replace("b = b", "b");
+    assert_provides(src, &expected);
+}
+
+#[test]
+fn provides_preserve_a_mutation_outcome_read() {
+    let src = r#"component App:
+  mutation saved as shape string
+  provide:
+    saved = saved.ok // keep
+  view:
+    text "hello"
+"#;
+    assert_provides(src, src);
+}
+
+fn assert_provides(src: &str, expected: &str) {
+    for print in [format, contract_syntax::fmt::format_canonical] {
+        let formatted = print(src).unwrap();
+        assert_eq!(formatted, expected);
+        assert_eq!(print(&formatted).unwrap(), formatted);
+    }
 }
 
 #[test]

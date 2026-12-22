@@ -1,5 +1,7 @@
 use super::*;
-use exact_engine_api::{ScrollMeasurement, SegmentRect};
+use exact_engine_api::{ControllerMargins, ScrollMeasurement, SegmentRect};
+
+const NO_BANDS: NativeReport<'static> = NativeReport::chain(&[]);
 
 impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
     CoreEngine<DATA, EDITS, ROUTES, SELECT>
@@ -7,7 +9,8 @@ where
     Self: DataPath,
 {
     /// Requested UIKit view measurements. Bit zero selects layout regions,
-    /// bit one selects the readable content guide.
+    /// bit one selects the readable content guide. Bits two through five
+    /// restrict regions to the requested families when nonzero.
     pub fn next_view_geometry(&self, cursor: &mut usize) -> Option<(ContentOwnerId, u8)> {
         if self.view.status.in_flight() || self.view.status.recovering() {
             return None;
@@ -36,7 +39,7 @@ where
         regions: exact_engine_api::LayoutRegions,
         guide: Option<SafeAreaInsets>,
     ) -> Verdict {
-        let bands = to_core_regions(regions).units();
+        let bands = regions.units();
         if regions.present && bands.is_none() {
             return Verdict::AppRefused;
         }
@@ -59,11 +62,18 @@ where
 
     /// Return only mounted scroll ports requested by a geometry reader.
     pub fn next_scroll_geometry(&self, cursor: &mut usize) -> Option<(ContentOwnerId, u8)> {
-        if !DATA || self.view.status.in_flight() || self.view.status.recovering() {
+        self.next_acknowledged_scroll_geometry(cursor)
+            .map(|(id, fields, _)| (id, fields))
+    }
+
+    pub fn next_acknowledged_scroll_geometry(
+        &self,
+        cursor: &mut usize,
+    ) -> Option<(ContentOwnerId, u8, Option<ScrollMeasurement>)> {
+        if self.view.status.in_flight() || self.view.status.recovering() {
             return None;
         }
         self.next_projected_scroll_geometry(cursor)
-            .map(|(id, fields, _)| (id, fields))
     }
 
     /// The worker pins these identities to its outgoing frame. Reports still
@@ -169,7 +179,7 @@ where
 
     /// Supply a mounted route's allocation, or withdraw it to resume projected sizing.
     pub fn update_owner(&mut self, owner: ContentOwnerId, report: Option<OwnerSample>) -> Verdict {
-        self.report_owner(owner, report, None, None, None, &[])
+        self.report_owner(owner, report, None, None, None, NO_BANDS)
     }
 
     /// Accept a sheet's allocation and its presentation hierarchy together.
@@ -195,7 +205,8 @@ where
         if g.has_screen > 1 || !exact_core_plan::NativeBand::valid_chain(&chain) {
             return Verdict::AppRefused;
         }
-        self.report_owner(owner, Some(report), None, None, None, &chain)
+        let native = NativeReport::chain(&chain);
+        self.report_owner(owner, Some(report), None, None, None, native)
     }
 
     /// An embedded column has a split parent and shares the document window.
@@ -234,7 +245,16 @@ where
         report: Option<OwnerSample>,
         keyboard: f32,
     ) -> Verdict {
-        self.report_owner(owner, report, Some(keyboard), None, None, &[])
+        self.report_owner(owner, report, Some(keyboard), None, None, NO_BANDS)
+    }
+
+    /// Install the local margin of an inset list before opening the session.
+    pub fn set_grouped_card_floor(&mut self, points: f32) -> Result<(), &'static str> {
+        self.host.grouped_card_floor = Some(
+            exact_core::layout_seam::point_units(points)
+                .map_err(|_| "invalid grouped list margin")?,
+        );
+        Ok(())
     }
 
     /// Report one controller's allocation and physical minimum margins atomically.
@@ -245,7 +265,14 @@ where
         keyboard: Option<f32>,
         minimum: [f32; 2],
     ) -> Verdict {
-        self.report_owner(owner, Some(report), keyboard, Some(minimum), None, &[])
+        self.report_owner(
+            owner,
+            Some(report),
+            keyboard,
+            Some(minimum.into()),
+            None,
+            NO_BANDS,
+        )
     }
 
     /// Submit the measured regions with the same allocation and keyboard sample.
@@ -270,14 +297,34 @@ where
         regions: exact_engine_api::LayoutRegions,
         chain: &[exact_core_plan::NativeBand],
     ) -> Verdict {
-        if !exact_core_plan::NativeBand::valid_chain(chain) {
+        let native = NativeReport::chain(chain);
+        self.update_controller_native(owner, report, keyboard, minimum, regions, native)
+    }
+
+    pub fn update_controller_native(
+        &mut self,
+        owner: ContentOwnerId,
+        report: OwnerSample,
+        keyboard: Option<f32>,
+        minimum: impl Into<ControllerMargins>,
+        regions: exact_engine_api::LayoutRegions,
+        chain: NativeReport<'_>,
+    ) -> Verdict {
+        if !chain.valid() {
             return Verdict::AppRefused;
         }
-        let bands = to_core_regions(regions).units();
+        let bands = regions.units();
         if regions.present && bands.is_none() {
             return Verdict::AppRefused;
         }
-        self.report_owner(owner, Some(report), keyboard, Some(minimum), bands, chain)
+        self.report_owner(
+            owner,
+            Some(report),
+            keyboard,
+            Some(minimum.into()),
+            bands,
+            chain,
+        )
     }
 
     fn report_owner(
@@ -285,9 +332,9 @@ where
         owner: ContentOwnerId,
         report: Option<OwnerSample>,
         keyboard: Option<f32>,
-        minimum: Option<[f32; 2]>,
+        minimum: Option<ControllerMargins>,
         regions: Option<[[i32; 4]; 5]>,
-        chain: &[exact_core_plan::NativeBand],
+        chain: NativeReport<'_>,
     ) -> Verdict {
         let next = if let Some(sample) = report {
             if sample.cover > 1 {
@@ -303,7 +350,7 @@ where
                 return Verdict::AppRefused;
             };
             block.regions = regions;
-            if let Some(widths) = chain.first().and_then(|b| b.bar_widths()) {
+            if let Some(widths) = chain.bands.first().and_then(|b| b.bar_widths()) {
                 block.bar = widths;
             }
             if let Some(height) = keyboard {
@@ -312,13 +359,20 @@ where
                 }
                 block.keyboard = Some((f64::from(height) * 64. + 0.5) as i32);
             }
-            if let Some(sides) = minimum {
+            if let Some(margins) = minimum {
+                let sides = [margins.left, margins.right];
+                let Ok(top) = exact_core::layout_seam::point_units(margins.first_section_top)
+                else {
+                    return Verdict::AppRefused;
+                };
+                block.first_section_top = top;
                 if sides
                     .iter()
                     .any(|&v| !v.is_finite() || v < 0. || v > sample.width)
                 {
                     return Verdict::AppRefused;
                 }
+                block.grouped_card_floor = self.host.grouped_card_floor;
                 block.minimum_margins = Some(sides.map(|v| (f64::from(v) * 64. + 0.5) as i32));
             }
             Some(block)
@@ -370,14 +424,16 @@ where
         );
         // A transparent bar releases only the top edge of a bound scroller.
         #[cfg(exact_native)]
-        let scroll_bar = minimum.and_then(|_| {
-            let (bar, _) = snapshot.row::<exact_scene::Chrome>(owner.node)?;
-            crate::native::content_scroll_bar(bar)
-        });
+        let binding = crate::publish::scroll_binding(
+            &reader,
+            minimum
+                .and_then(|_| snapshot.row::<exact_scene::Chrome>(owner.node))
+                .map(|(bar, _)| bar),
+        );
         #[cfg(not(exact_native))]
-        let scroll_bar = None;
+        let binding = (None, None);
         let Ok(changed) =
-            session.update_owner(slot, next, modal_route, resize_content, scroll_bar, dialog)
+            session.update_owner(slot, next, modal_route, resize_content, binding, dialog)
         else {
             return Verdict::CommitRefused;
         };

@@ -568,6 +568,7 @@ pub(crate) struct JobState {
     pub(crate) shaper: Option<Box<dyn Shaper>>,
     pub(crate) inline_cache: InlineCacheSlot,
     pub(crate) caches_peak: usize,
+    pub(crate) deferred: crate::incremental::Deferred,
 }
 
 impl<T: LayoutTree> LayoutJob<T> {
@@ -1390,25 +1391,25 @@ impl JobState {
         work.record_observations = false;
         work.warm_same_space = false;
         work.used_cold = false;
-        work.dirty_prev.clear();
-        work.cold_declined.reclaim(&self.arena);
-        work.cold_obs.clear();
-        if !self.txn.active {
-            let live = self.caches.len();
-            self.caches_peak = self.caches_peak.max(live);
-            if self.caches_peak >= 128 && live.saturating_mul(2) < self.caches_peak {
-                self.caches_peak = live;
-                work.dirty_prev.shrink_to(32);
-                work.stack.shrink_to(16);
-                work.cold_obs.records.shrink_to(64);
-                work.cold_obs.bookmarks.shrink_to(32);
-                self.trim_idle_shaping();
+        fn trim<T>(v: &mut Vec<T>, max: usize) {
+            v.clear();
+            if v.capacity() > max {
+                *v = Vec::new();
             }
         }
+        trim(&mut work.dirty_prev, 64);
+        trim(&mut work.stack, 32);
+        work.cold_declined.reclaim(&self.arena);
+        trim(&mut work.cold_obs.records, 64);
+        trim(&mut work.cold_obs.bookmarks, 32);
+        work.cold_obs.last_serial = 0;
         work.next_run = 0;
         work.requested = 0;
         work.received = 0;
         self.spare_work = Some(work);
+        if !self.txn.active {
+            self.trim_post_burst();
+        }
     }
     pub(crate) fn retire(&self, mut work: Box<Work>) {
         work.release = None;

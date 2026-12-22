@@ -1,10 +1,9 @@
 //! Settlement selects a prepared declaration for closed alternatives. Only open
 //! bindings parse their evaluated values at runtime.
 use crate::code::guarded_values;
-#[cfg(exact_core_no_std)]
-#[allow(unused_imports)]
-use crate::vocab::no_std_prelude::*;
+use crate::sites::{node_bindings, BindingKey};
 use alloc::collections::BTreeMap;
+use alloc::{borrow::ToOwned, boxed::Box, format, string::String, vec::Vec};
 use exact_core::{
     style_ir::{literal, StyleOperand, StylePropId as P, StyleValue},
     CoreFault, SlotId, Turn,
@@ -45,7 +44,7 @@ pub struct StyleUnit {
     pub borders: Option<exact_core::layout_seam::BorderReader>,
     /// Check flow and slot scope only for bindings that can select block layout.
     pub block: Option<BlockGuard>,
-    /// Each node that binds display must be able to read the guard's inputs.
+    /// Check display and filter guard inputs in their mounted frame.
     pub display_scope:
         Option<fn(&mut crate::DisplayScope<'_>, &exact_plan::NodesRow, &BindingsRow) -> bool>,
     pub grid: Option<GridLink>,
@@ -223,7 +222,7 @@ pub fn bind_guarded_style(p: &Plan, b: &BindingsRow, parse: StyleLink) -> Option
     bind_selected_style::<{ crate::GUARD_CALLS }>(p, b, parse)
 }
 
-pub(crate) fn needs_guard_calls(p: &Plan, b: &BindingsRow) -> bool {
+pub fn needs_guard_calls(p: &Plan, b: &BindingsRow) -> bool {
     b.kind == exact_plan::BindingKind::Style
         && crate::code::closed_values(p, b, |_| Some(())).is_none()
         && guarded_values::<{ crate::GUARD_CALLS }>(p, b, |_| Some(())).is_some()
@@ -328,6 +327,7 @@ fn dynamic_style(
 
 /// A branch may skip the last instruction. A short literal suffix may
 /// complete a unit begun in the variable part of a concatenation.
+/// An empty unit matches every text suffix. Only numeric results rule it out.
 pub fn may_return_unit(plan: &Plan, binding: &BindingsRow, unit: &str) -> bool {
     use exact_plan::{Opcode::*, SlotsId, StrId, TypeKind};
     let code = plan.code_at(binding.expr);
@@ -341,6 +341,9 @@ pub fn may_return_unit(plan: &Plan, binding: &BindingsRow, unit: &str) -> bool {
         let arg = args[0] as u32;
         possible = match op {
             Return => return possible,
+            // Require a number both where an arm skips the next arm and at return.
+            JumpIfFalse if unit.is_empty() => true,
+            Jump if unit.is_empty() && !possible => true,
             Jump | JumpIfFalse | JumpIfNone | Map | Filter => return true,
             Number | Add | Sub | Mul | Div | Rem | Neg | LoadIndex => false,
             LoadSlot => plan.type_(plan.slot(SlotsId(arg)).ty).kind != TypeKind::Number,
@@ -459,7 +462,7 @@ pub fn math_px(value: &Value, prefix: &str, suffix: &str, subtract: bool) -> Opt
 mod legacy;
 use crate::vocab::f64_round as round;
 
-fn srgb(s: &str) -> Option<u32> {
+pub(crate) fn srgb(s: &str) -> Option<u32> {
     let s = s.trim();
     let c = if s.contains('(') {
         let lower = s.to_ascii_lowercase();
@@ -615,7 +618,11 @@ fn parse_scalar(
                 #[cfg(any(not(exact_core_product), exact_vectors))]
                 F::VectorMetric(i) => {
                     let n = number(text().map(|s| s.strip_suffix("px").unwrap_or(s)))?;
-                    let n = if i == 2 { n.clamp(0., 1.) } else { n.max(0.) };
+                    let n = match i {
+                        0 | 1 => n.max(0.),
+                        2 => n.clamp(0., 1.),
+                        _ => n,
+                    };
                     return paint(PaintOp::vector_metric(i, n.to_bits()));
                 }
                 F::ZIndex => {
@@ -769,7 +776,7 @@ fn parse_scalar(
     crate::baked::scalar(property, value, None).map(Set)
 }
 
-/// A changed border (or gesture-target height) can leave the frame unchanged. Its
+/// A changed border, gesture-target height or SVG dimension can leave the frame unchanged. Its
 /// selected scalar also belongs to the immutable host row used to decide whether to
 /// publish side rows.
 pub fn bind_painted_style(p: &Plan, b: &BindingsRow, parse: StyleLink) -> Option<Binding> {
@@ -777,10 +784,11 @@ pub fn bind_painted_style(p: &Plan, b: &BindingsRow, parse: StyleLink) -> Option
     let is_border =
         property.border_width_side().is_some() || property.border_style_side().is_some();
     let is_gesture_height = property == P::HEIGHT
-        && p.bindings.iter().any(|x| {
-            x.kind == exact_plan::BindingKind::Prop && x.id == crate::vocab::PropId::Dataset as u16
-        });
-    let tracked = (is_border || is_gesture_height).then_some((b.id, is_gesture_height));
+        && p.bindings
+            .iter()
+            .any(|x| x.is_prop(crate::vocab::PropId::Dataset));
+    let dimension = is_gesture_height || crate::native_tables::rectangle_dimension(p, b);
+    let tracked = (is_border || dimension).then_some((b.id, dimension));
     if let Some(table) = alternatives::<
         { crate::GUARD_CALLS | crate::DISPLAY_TOGGLE | crate::OPTIONAL_DISPLAY },
     >(p, b, parse)
@@ -1046,7 +1054,7 @@ pub fn flex_columns(p: &Plan) -> bool {
     let kind = exact_plan::BindingKind::Style;
     crate::lists::uses_window(p)
         || p.nodes.iter().any(|node| {
-            let mut bindings = node.bindings.iter().map(|id| p.binding(id));
+            let mut bindings = node_bindings(p, &node);
             let mut flex = false;
             bindings.any(|b| {
                 b.kind == kind && b.id == direction && !crate::lists::every_value(p, &b, row)
@@ -1082,7 +1090,7 @@ fn node_display<const SELECT: u32>(
     word: &mut impl FnMut(&str),
 ) -> Option<()> {
     let display = crate::vocab::StyleId::Display as u16;
-    for b in node.bindings.iter().map(|id| p.binding(id)) {
+    for b in node_bindings(p, node) {
         if b.kind != exact_plan::BindingKind::Style || b.id != display {
             continue;
         }
@@ -1117,7 +1125,11 @@ fn node_display<const SELECT: u32>(
 
 /// The typed literal a generated style link answers for, including numeric paint rows.
 pub fn literal_value(p: &Plan, b: &BindingsRow) -> Option<Value> {
-    Some(match crate::code::Scan::scalar(&p.code_at(b.expr))? {
+    scalar_value(p, b.expr)
+}
+
+pub(crate) fn scalar_value(p: &Plan, expr: exact_plan::Code) -> Option<Value> {
+    Some(match crate::code::Scan::scalar(&p.code_at(expr))? {
         crate::code::Value::Number(n) => Value::Number(n),
         crate::code::Value::Bool(v) => Value::Bool(v),
         crate::code::Value::Str(s) => Value::str(p.str(s)),
@@ -1133,10 +1145,7 @@ pub(crate) fn control_ancestors(p: &Plan) -> Vec<bool> {
         let control = node.node_type == NodeType::Control as u8
             || node.node_type == NodeType::TextInput as u8
             || (node.node_type == NodeType::Pressable as u8
-                && !node.bindings.iter().any(|id| {
-                    let b = p.binding(id);
-                    b.kind == exact_plan::BindingKind::Prop && b.id == PropId::Href as u16
-                }));
+                && !node_bindings(p, &node).any(|b| b.is_prop(PropId::Href)));
         if control {
             if ancestors.is_empty() {
                 ancestors.resize(p.nodes.len(), false);

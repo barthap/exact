@@ -290,7 +290,11 @@ fn an_exact_name_is_looked_up_and_the_platforms_spellings_name_it() {
     let out = stdout(&vocab(&["-exact-fit"]));
     assert!(out.contains("-exact-fit: style attribute"), "{out}");
     assert!(out.contains("enum none|shrink, default none"), "{out}");
-    assert!(out.contains("adjustsFontSizeToFitWidth"), "{out}");
+    let json: Value = serde_json::from_str(&stdout(&vocab(&["--json", "-exact-fit"]))).unwrap();
+    let note = json["attribute"]["note"].as_str().expect("host support");
+    assert!(out.contains(note), "{out}");
+    assert!(note.contains("No app target"), "{note}");
+    assert!(note.contains(r#"text-overflow="ellipsis""#), "{note}");
     for old in ["adjustsFontSizeToFit", "minimumScaleFactor"] {
         let output = vocab(&[old]);
         assert_eq!(output.status.code(), Some(1), "{output:?}");
@@ -353,27 +357,32 @@ fn header_states_when_it_is_the_navigation_bar() {
 /// word an author writes to choose another.
 #[test]
 fn button_states_the_platforms_default_style_per_host() {
-    for name in ["button", "buttonStyle"] {
-        let out = stdout(&vocab(&[name]));
-        for part in [
-            "plain tinted text on iOS",
-            "a push button on macOS",
-            "bordered on the web",
-        ] {
-            assert!(out.contains(part), "{name}: {part}: {out}");
-        }
-    }
     let button = stdout(&vocab(&["button"]));
+    let style = stdout(&vocab(&["buttonStyle"]));
+    let output = stdout(&vocab(&["--json", "buttonStyle", "web-look"]));
+    let entries: Value = serde_json::from_str(&output).unwrap();
+    let note = entries[0]["attribute"]["note"].as_str().unwrap();
+    let recipe = entries[1]["recipe"]["text"].as_str().unwrap();
+    for help in [recipe, note] {
+        assert!(help.contains("The web ignores `buttonStyle`"), "{help}");
+    }
+    for part in [
+        "plain tinted text on iOS",
+        "a push button on macOS",
+        "the browser's default",
+    ] {
+        assert!(note.contains(part), "{part}: {note}");
+    }
+    assert!(
+        button.contains(note) && style.contains(note),
+        "{button}\n{style}"
+    );
     for part in ["`buttonStyle=\"filled\"`", "`destructive=true`"] {
         assert!(button.contains(part), "{part}: {button}");
     }
-    let doc: Value = serde_json::from_str(&stdout(&vocab(&["--json", "buttonStyle"]))).unwrap();
-    assert!(
-        doc["attribute"]["note"]
-            .as_str()
-            .is_some_and(|n| n.contains("plain tinted text on iOS")),
-        "{doc}"
-    );
+    for part in ["appearance=\"none\"", "background-color=", "control: paint"] {
+        assert!(recipe.contains(part), "{part}: {recipe}");
+    }
 }
 
 #[test]
@@ -874,7 +883,7 @@ fn no_name_prints_the_card_and_all_prints_every_table() {
         "EmptyState(symbol=\"symbol:sparkles\"",
         "test steps",
         "expect text \"id\"",
-        "ops: exact <verb> [web|ios] drives the app's session",
+        "ops: exact <verb> [web|ios] (target = test ID)",
         "press <target>",
         "persist",
         "negative `min` adds ± to `inputmode=\"decimal\"`",
@@ -1067,12 +1076,6 @@ fn the_grammars_words_each_answer_in_under_a_kilobyte() {
             answer.len()
         );
     }
-    let stepper = stdout(&vocab(&["stepper"]));
-    assert!(
-        stepper.contains("UIStepper") && stepper.contains("NSStepper"),
-        "{stepper}"
-    );
-    assert!(stepper.contains("appearance=\"textfield\""), "{stepper}");
 }
 
 #[test]

@@ -22,6 +22,8 @@ pub mod canvas;
 mod commands;
 #[cfg(all(feature = "commands", any(feature = "local", feature = "reads")))]
 pub mod data;
+#[cfg(feature = "wayland-desktop")]
+mod direct;
 #[cfg(feature = "transfers")]
 mod drag;
 #[cfg(feature = "providers")]
@@ -396,6 +398,12 @@ impl WindowState {
         let ordering = !frame.parts.is_empty();
         let mut parts = frame.parts;
         let mut old = refill(&mut self.widgets, self.spare.take(), frame.controls.len());
+        if old.len() == 1 {
+            if let Some(layer) = old.values().next().and_then(|n| n.scroll.as_ref()) {
+                let from_layer = layer.collect_rows();
+                old.extend(from_layer);
+            }
+        }
         let focused = old
             .iter()
             .find_map(|(t, n)| n.widget.has_focus().then_some(*t));
@@ -477,6 +485,16 @@ impl WindowState {
                 new
             };
             native.apply(&c, frame.edit, &mut self.sources);
+            if let Some(layer) = &native.scroll {
+                let allow = self.widgets.is_empty()
+                    && old.is_empty()
+                    && c.port.as_ref().is_some_and(|p| p.rows.is_some())
+                    && !ordering
+                    && !c.modal
+                    && c.parent.is_none();
+                let program = c.port.as_ref().and_then(|p| p.program.as_ref());
+                layer.project_rows(target, &mut controls, &self.input, allow, program, &mut old);
+            }
             #[cfg(feature = "providers")]
             if let Some(child) = &mut native.child {
                 child.apply(c.child_data()?.1)?;
@@ -848,6 +866,13 @@ fn show<const MOTION: bool, H: Http + 'static>(
     let catalogue = vector::decode(&app)?;
     let mut options = Options::single(&app, &plan, entry, dev);
     options.motion::<MOTION>(&plan);
+    #[cfg(feature = "wayland-desktop")]
+    if direct::try_root::<MOTION>(&options.entry, dev) {
+        options.prepare_direct(&plan, &app.id);
+        if options.direct_id.is_some() {
+            options.first = direct::First::lower(&plan);
+        }
+    }
     let name = app.name.clone();
     let start = worker::work::<MOTION, _, H>(plan, options.reorder, catalogue, move |_| {
         let http = open(&app)?;
@@ -858,6 +883,14 @@ fn show<const MOTION: bool, H: Http + 'static>(
 
 #[derive(Default)]
 struct Options {
+    #[cfg(feature = "wayland-desktop")]
+    first: Option<direct::First>,
+    #[cfg(feature = "wayland-desktop")]
+    direct_id: Option<String>,
+    #[cfg(feature = "wayland-routes")]
+    routed: bool,
+    #[cfg(feature = "wayland-desktop")]
+    text_input: bool,
     #[cfg(feature = "transfers")]
     photos: api::photos::Photos,
     entry: LaunchUrl,
@@ -948,6 +981,15 @@ fn window(
     options: Options,
     launch: impl FnOnce(text::Font, worker::Channels) -> Result<(), String> + Send + 'static,
 ) -> Result<(), String> {
+    #[cfg(feature = "wayland-desktop")]
+    if options.direct_id.is_some() && options.gesture.is_none() && direct::requested(options.dev) {
+        if let Some(display) = wayland_client::Connection::connect_to_env()
+            .ok()
+            .and_then(direct::prepare)
+        {
+            return direct::run(display, &name, options, launch);
+        }
+    }
     gtk4::init().map_err(|e| e.to_string())?;
     glib::MainContext::default().block_on(session(name, options, launch))
 }
@@ -1103,14 +1145,11 @@ async fn session(
         let _ = close.unbounded_send(Ok(()));
         glib::Propagation::Stop
     });
+    let context = window.pango_context();
     let font = text::Font {
         row: text::theme_row(options.skip_theme_row),
-        round: window.pango_context().is_round_glyph_positions(),
-        description: window
-            .pango_context()
-            .font_description()
-            .unwrap_or_default()
-            .to_string(),
+        round: context.is_round_glyph_positions(),
+        theme: Some(context.font_description().unwrap_or_default()),
     };
     #[cfg(feature = "activities")]
     let companion = options
@@ -1122,6 +1161,10 @@ async fn session(
     #[cfg(feature = "commands")]
     let ticket = windows::Ticket::for_port(port.as_ref());
     let channels = worker::Channels {
+        opening: None,
+        open_web: Box::new(|url| {
+            glib::idle_add_once(move || entry::launch(&url, None));
+        }),
         scale: window.scale_factor(),
         drain_on_close: options.drain_on_close,
         system,

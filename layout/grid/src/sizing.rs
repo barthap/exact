@@ -61,7 +61,6 @@ struct FindFr {
     remaining: i64,
     weights: i128,
     fraction: Option<Fraction>,
-    nonzero_flex: Vec<usize>,
     changed: bool,
 }
 
@@ -74,7 +73,6 @@ impl FindFr {
             remaining,
             weights: 0,
             fraction: None,
-            nonzero_flex: Vec::new(),
             changed: false,
         }
     }
@@ -87,9 +85,14 @@ impl FindFr {
         };
     }
 
-    fn step(&mut self, tracks: &mut [Track], definite: bool) -> Option<Fraction> {
+    fn step<const N: usize>(
+        &mut self,
+        tracks: &mut [Track],
+        definite: bool,
+        nonzero_flex: &mut SmallBuf<u32, N>,
+    ) -> Option<Fraction> {
         if let Some(fraction) = self.fraction {
-            if self.index == self.nonzero_flex.len() {
+            if self.index == nonzero_flex.len() {
                 if !self.changed {
                     return Some(fraction);
                 }
@@ -101,7 +104,7 @@ impl FindFr {
                 self.changed = false;
                 return None;
             }
-            let track_index = self.nonzero_flex[self.index];
+            let track_index = nonzero_flex[self.index] as usize;
             self.index += 1;
             let track = &mut tracks[track_index];
             let weight = track.weight();
@@ -121,7 +124,7 @@ impl FindFr {
                 return Some(Fraction::new(0, ONE_FR));
             }
             let fraction = Fraction::new(self.remaining, self.weights.max(ONE_FR));
-            if self.nonzero_flex.is_empty() {
+            if nonzero_flex.is_empty() {
                 return Some(fraction);
             }
             self.fraction = Some(fraction);
@@ -139,7 +142,7 @@ impl FindFr {
             track.fr_frozen = false;
             self.add_weight(weight, definite);
             if base > 0 {
-                self.nonzero_flex.push(index);
+                nonzero_flex.push(index as u32);
             }
         } else {
             self.remaining -= base;
@@ -174,10 +177,10 @@ pub(crate) enum ContributionNeed {
 
 #[derive(Clone, Copy, Default)]
 struct TrackPrefix {
-    intrinsic: usize,
-    full_content: usize,
-    flexible: usize,
-    unfixed_max: usize,
+    intrinsic: u32,
+    full_content: u32,
+    flexible: u32,
+    unfixed_max: u32,
     fixed_max: i64,
 }
 
@@ -229,11 +232,14 @@ pub(crate) struct TrackFit {
     flexible: bool,
     flex_items: Vec<(Range<usize>, LayoutUnit)>,
     find_fr: Option<FindFr>,
+    nonzero_flex: SmallBuf<u32, 8>,
     fraction: Fraction,
     fr_remainder: FrRemainder,
     index: usize,
     base_sum: LayoutSum,
     pub table_max: Option<LayoutSum>,
+    pub table_rows: bool,
+    table_remainder_index: usize,
     growth_count: usize,
     next_growth_count: usize,
     auto_count: usize,
@@ -251,7 +257,7 @@ pub(crate) struct TrackFit {
     pub ratio_minimum: bool,
     pub intrinsic_bounds: [bool; 2],
     active_count: usize,
-    active_index: usize,
+    leading_collapsed: usize,
     pub inner: LayoutUnit,
 }
 
@@ -443,19 +449,18 @@ impl AxisSizing {
 
     pub fn positioned_edge(&self, line: i64, start: bool) -> Option<LayoutUnit> {
         let index = usize::try_from(line - self.first).ok()?;
-        let end = |track: &Track| track.start + i64::from(track.base.raw());
-        let offset = if start {
-            self.tracks
-                .get(index)
-                .map(|track| track.start)
-                .or_else(|| self.tracks.last().map(end))
-        } else {
-            match index.checked_sub(1) {
-                Some(track) => self.tracks.get(track).map(end),
-                None => self.tracks.first().map(|track| track.start),
-            }
-        };
-        offset.map(unit)
+        // An empty axis still has one aligned line (CSS Grid 2 §7.1).
+        if index == 0 {
+            return Some(unit(self.fit.alignment().0));
+        }
+        let previous = self.tracks.get(index - 1)?;
+        let mut edge = previous.start + i64::from(previous.base.raw());
+        // Across collapsed tracks, end lines stay at the previous track.
+        // Interior start lines include one gutter, even after the last item.
+        if start && index < self.tracks.len() && index > self.fit.leading_collapsed {
+            edge += self.fit.alignment().1;
+        }
+        Some(unit(edge))
     }
 
     pub fn step(
@@ -517,9 +522,9 @@ impl AxisSizing {
                 let min_only = self.fit.basis.is_some()
                     && track.min == Breadth::Auto
                     && matches!(track.max, Breadth::Fixed(_) | Breadth::Flex(_));
-                prefix.intrinsic += usize::from(!no_content);
-                prefix.full_content += usize::from(!no_content && !min_only);
-                prefix.flexible += usize::from(matches!(track.max, Breadth::Flex(_)));
+                prefix.intrinsic += u32::from(!no_content);
+                prefix.full_content += u32::from(!no_content && !min_only);
+                prefix.flexible += u32::from(matches!(track.max, Breadth::Flex(_)));
                 if let Breadth::Fixed(_) = track.max {
                     prefix.fixed_max += i64::from(track.limit().raw());
                 } else {
@@ -647,6 +652,7 @@ impl AxisSizing {
                     if target > LayoutUnit::ZERO
                         || (!flexible && !self.intrinsic_stage.grows_base())
                     {
+                        self.planned.clear_entries();
                         self.spread = Some(Spread::new(
                             range.clone(),
                             self.intrinsic_stage,
@@ -777,8 +783,14 @@ impl TrackFit {
                 t.base = t.limit();
             }
             self.active_count += usize::from(!t.collapsed);
+            self.leading_collapsed += usize::from(self.active_count == 0);
             self.base_sum = self.base_sum.add_unit(t.base);
             if let Some(total) = self.table_max {
+                // The last column takes the remainder. Rows with zero height
+                // participate only when every row has zero height.
+                if !self.table_rows || total == LayoutSum::ZERO || t.limit() > LayoutUnit::ZERO {
+                    self.table_remainder_index = self.index;
+                }
                 self.table_max = (t.min == Breadth::Auto && t.max == Breadth::Auto)
                     .then(|| total.add_unit(t.limit()));
             }
@@ -817,6 +829,7 @@ impl TrackFit {
             }
             self.index = 0;
             if let Some(basis) = self.basis {
+                self.nonzero_flex.clear();
                 self.find_fr = Some(FindFr::new(
                     0..tracks.len(),
                     i64::from(basis.raw()),
@@ -857,7 +870,7 @@ impl TrackFit {
 
     fn flex(&mut self, tracks: &mut [Track]) {
         let search = self.find_fr.as_mut().unwrap();
-        if let Some(fraction) = search.step(tracks, true) {
+        if let Some(fraction) = search.step(tracks, true, &mut self.nonzero_flex) {
             self.find_fr = None;
             self.fraction = fraction;
             self.phase = FitPhase::Expand;
@@ -866,12 +879,13 @@ impl TrackFit {
 
     fn intrinsic_flex(&mut self, tracks: &mut [Track]) {
         if let Some(search) = &mut self.find_fr {
-            if let Some(fraction) = search.step(tracks, false) {
+            if let Some(fraction) = search.step(tracks, false, &mut self.nonzero_flex) {
                 self.fraction.include(fraction);
                 self.find_fr = None;
             }
         } else if let Some((span, target)) = self.flex_items.pop() {
             let gaps = i64::from(self.gap.raw()) * span.len().saturating_sub(1) as i64;
+            self.nonzero_flex.clear();
             self.find_fr = Some(FindFr::new(span, i64::from(target.raw()), gaps));
         } else {
             self.phase = FitPhase::Expand;
@@ -921,43 +935,43 @@ impl TrackFit {
         self.phase = FitPhase::Align;
     }
 
-    fn position(&mut self, tracks: &mut [Track]) {
-        let index = self.active_index as i64;
+    // Quantize the alignment share once per gutter (CSS Grid 2 §11.1).
+    fn alignment(&self) -> (i64, i64) {
         let count = self.active_count as i64;
-        let active = !tracks[self.index].collapsed;
-        if active && self.active_index > 0 {
-            self.offset += i64::from(self.gap.raw());
-        }
         let positive = self.free.max(0);
-        // Grid gutters have one used length. Quantize distributed alignment's
-        // shared gap before adding it to each inter-track gutter.
-        let spacing = match self.align {
-            ContentAlign::End => self.free,
-            ContentAlign::Center => self.free / 2,
-            ContentAlign::Between if count > 1 => index * (positive / (count - 1)),
-            ContentAlign::Around if count > 0 => {
-                positive / (2 * count) + index * (positive / count)
-            }
-            ContentAlign::Evenly => (index + 1) * (positive / (count + 1)),
-            _ => 0,
+        let (start, extra) = match self.align {
+            ContentAlign::End => (self.free, 0),
+            ContentAlign::Center => (self.free / 2, 0),
+            ContentAlign::Between if count > 1 => (0, positive / (count - 1)),
+            ContentAlign::Around if count > 0 => (positive / (2 * count), positive / count),
+            ContentAlign::Around => (positive / 2, 0),
+            ContentAlign::Evenly => (positive / (count + 1), positive / (count + 1)),
+            _ => (0, 0),
         };
+        (start, i64::from(self.gap.raw()) + extra)
+    }
+
+    fn position(&mut self, tracks: &mut [Track]) {
+        let (start, gutter) = self.alignment();
         let track = &mut tracks[self.index];
-        track.start = self.offset + spacing;
+        if !track.collapsed && self.index > self.leading_collapsed {
+            self.offset += gutter;
+        }
+        track.start = self.offset + start;
+        let positive = self.free.max(0);
         if self.align == ContentAlign::Stretch && track.max == Breadth::Auto && positive > 0 {
+            let count = self.active_count as i64;
             let remaining = (self.auto_count as i128 - self.prefix) as i64;
             let increase = match self.table_max {
-                Some(max) if remaining > 1 => {
-                    table_growth(track, positive, self.base_sum, max, count)
-                }
-                // The last track receives the rounding remainder.
-                _ => (positive - self.distributed) / remaining,
+                Some(_) if self.index == self.table_remainder_index => positive - self.distributed,
+                Some(max) => table_growth(track, positive, self.base_sum, max, count),
+                None => (positive - self.distributed) / remaining,
             };
             track.base = track.base + unit(increase);
             self.distributed += increase;
             self.prefix += 1;
         }
         self.offset += i64::from(track.base.raw());
-        self.active_index += usize::from(active);
         self.index += 1;
     }
 }

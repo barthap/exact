@@ -9,15 +9,7 @@ use std::time::{Duration, Instant};
 
 mod input;
 use input::Visits;
-pub(super) use input::{watch_parent, Action, Receipt, Target};
-
-pub(super) struct Port {
-    pub extent: (i32, i32),
-    pub hide_bars: bool,
-    pub quiet: Option<(f64, f64)>,
-    pub rows: Option<(i32, i32)>,
-    pub snap: [scroll::Stops; 2],
-}
+pub(super) use input::{watch_parent, Action, Interactions, Jump, Port, Receipt, Target};
 
 #[cfg(feature = "providers")]
 impl Control {
@@ -206,7 +198,7 @@ fn project<const MOTION: bool>(
     fills: &mut Vec<paint::Quad>,
     host: &Surface<'_>,
     ground: Option<crate::Frame>,
-    visits: Visits,
+    visits: &Visits,
     routed: bool,
     parts: &HashMap<u32, exact_core_engine::ReorderPart>,
     Pictures {
@@ -512,11 +504,19 @@ fn project<const MOTION: bool>(
                     .row::<exact_scene::ScrollExtent>(node)
                     .map(|(e, _)| (e.width.round() as i32, e.height.round() as i32))
                     .unwrap_or_default();
+                let list = host.engine.list_rows(node);
                 port = Some(Port {
                     extent,
                     hide_bars: flags & flag::SCROLLBARHIDDEN != 0,
                     quiet: host.engine.scroll_quiet_interval(node),
-                    rows: host.engine.list_rows(node).and_then(|_| {
+                    joins_press: host.joins_press,
+                    program: visits.rows.project(
+                        host.engine.plan(),
+                        |name| host.engine.slot_by_name(name),
+                        list,
+                        extent.1,
+                    ),
+                    rows: list.and_then(|_| {
                         reserve_list(&mut controls, item.children.len());
                         scroll::mounted_rows(scene, &item.children)
                     }),
@@ -705,13 +705,10 @@ fn project<const MOTION: bool>(
     let batch = !rows.is_empty() && rows.len() <= MAX_MOVING && ground.is_none();
     let mut staged = paint::paint_with::<true>(
         &host.view,
+        host.sampling,
         host.nav,
         palette,
-        Some(ground.unwrap_or_else(|| crate::Frame {
-            width: host.view.size.0,
-            height: host.view.size.1,
-            pixels: vec![crate::frame::opaque(palette.canvas())],
-        })),
+        Some(ground.unwrap_or_else(|| host.ground(palette))),
         Vec::new(),
         &mut paint::Scoped(|id, kind, rect, palette| {
             positions.is_none() && native(id, kind, rect, palette)
@@ -757,6 +754,8 @@ fn project<const MOTION: bool>(
 }
 
 pub(super) struct Channels {
+    pub open_web: Box<dyn Fn(String) + Send>,
+    pub opening: Option<exact_core_plan::lists::program::Handoff>,
     pub scale: i32,
     pub drain_on_close: bool,
     pub system: appearance::System,
@@ -768,13 +767,6 @@ pub(super) struct Channels {
     pub input: Sender<Action>,
     pub events: Receiver<Action>,
     pub frames: UnboundedSender<Result<Frame, String>>,
-}
-
-#[derive(Default)]
-pub(super) struct Interactions {
-    pub(super) routed: bool,
-    pub(super) reorder: bool,
-    pub(super) first: Option<Action>,
 }
 
 mod start;
@@ -793,6 +785,8 @@ pub(super) fn drive<const MOTION: bool, B: Backend>(
     symbol_size: f32,
     origin: Instant,
     Channels {
+        open_web,
+        opening,
         scale: _,
         drain_on_close,
         entry: _,
@@ -816,6 +810,7 @@ pub(super) fn drive<const MOTION: bool, B: Backend>(
     let clock = move || origin.elapsed().as_secs_f64() * 1000.;
     let mut serial = 0;
     let mut visits = Visits::default();
+    visits.rows = exact_core_plan::lists::program::Visit::new(opening);
     let mut session = |host: &mut B,
                        serial: &mut u64,
                        #[cfg(feature = "signed-live")] update: &mut Option<
@@ -1064,7 +1059,7 @@ pub(super) fn drive<const MOTION: bool, B: Backend>(
                     &mut fills,
                     &surface,
                     ground,
-                    visits,
+                    &visits,
                     interactions.routed,
                     &parts,
                     Pictures {
@@ -1301,6 +1296,7 @@ pub(super) fn drive<const MOTION: bool, B: Backend>(
                 _ => {}
             }
             let surface = host.surface();
+            let action = visits.validate(surface.engine, action);
             #[cfg(feature = "commands")]
             if let Action::Command(target, key) = &action {
                 if commands
@@ -1367,6 +1363,13 @@ pub(super) fn drive<const MOTION: bool, B: Backend>(
                 #[cfg(all(feature = "canvas-trial", exact_canvas_draw))]
                 Action::CanvasSize(_) => {}
                 Action::Size(w, h) if dimensions(*w, *h)? != surface.view.size => {}
+                Action::Jump(j) if j.key.is_some() && live(j.owner) => {}
+                Action::Window(t, positions) if live(*t) => {
+                    for position in *positions {
+                        host.input(Action::Scroll(*t, position))?;
+                    }
+                    continue;
+                }
                 Action::Scroll(t, _) | Action::Hover(t, _) if live(*t) => {}
                 Action::Height(t, _) if MOTION && live(*t) => {}
                 Action::Gesture(t, frame, kind)
@@ -1405,7 +1408,7 @@ pub(super) fn drive<const MOTION: bool, B: Backend>(
                     continue;
                 }
                 Action::Press(t) if matches!(shown(*t), Some(Kind::Button | Kind::Pressable)) => {
-                    if input::intercept_press(&surface, *t, host) {
+                    if input::intercept_press(&surface, *t, host, &open_web) {
                         continue;
                     }
                 }
@@ -1466,10 +1469,7 @@ pub(super) fn drive<const MOTION: bool, B: Backend>(
             {
                 changed |= host.provider().documents().is_some();
             }
-            activated = matches!(
-                action,
-                Action::Press(_) | Action::Menu(..) | Action::Back(_)
-            );
+            activated = action.activates();
             host.input(action)?;
         }
         host.close()

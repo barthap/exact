@@ -28,7 +28,8 @@ private class ProjectedBarButton: UIBarButtonItem {
 
   #if BUTTON
     private var foreground: UInt64?
-    func applyTint(_ id: UInt32, in scene: Snapshot, host: SessionView) {
+    func applyFace(_ id: UInt32, in scene: Snapshot, host: SessionView) {
+      applyBarProminence(self, scene, id)
       let ink: ExactSceneTextColour? = scene.row(id, .textcolour)
       let next = ink.map { UInt64($0.light) << 32 | UInt64($0.dark) }
       guard next != foreground else { return }
@@ -91,7 +92,6 @@ private struct ChromeBarItemKey: Equatable {
   let group: UInt32?
   let id, generation, flags: UInt32
   let spec: String
-  let testId: String?
   let readout: WeakViewRef?
 }
 
@@ -257,8 +257,16 @@ final class ChromeBarCache {
       {
         return false
       }
+      // UIKit can be tracking an action while another button changes.
+      var buttons: [UInt32: ChromeBarItemKey] = [:]
+      if let next, old.controller === controller, prior.route == next.route {
+        for item in next.leading + next.trailing where item.readout == nil {
+          buttons[item.id] = item
+        }
+      }
       let trackReadouts = chromeReadoutCacheEnabled(self)
       for item in prior.leading + prior.trailing where owns(item) {
+        if buttons[item.id] == item { continue }
         if trackReadouts, (item.flags & chromeReadoutFlag) != 0 { releasedReadouts.append(item.id) }
         itemsByNode[item.id] = nil
       }
@@ -328,6 +336,7 @@ private func decodeChromeItemSpec(_ raw: String) -> (String, String, String) {
   return (readField(), readField(), readField())
 }
 
+private func resizingColumns(_: some UIView) -> Bool { false }
 @MainActor func hidesNavigationBar(_ host: SessionView, _ entries: [ExactSceneEntry]) -> Bool {
   host.barHidden(entries.last, depth: entries.count)
 }
@@ -376,7 +385,13 @@ extension SessionView {
       let c = controllers[e.visit]
     else { return nil }
     let content = chromeRect(e)
-    let whole = c.view.bounds
+    var whole = c.view.bounds
+    if e.column != 0, resizingColumns(self) {
+      // UIKit can clip the old detail to a shrinking window. Only the part
+      // of each inset inside the session can reduce the new viewport.
+      let window = c.view.convert(bounds, from: self)
+      whole = whole.intersection(window.union(content))
+    }
     // The viewport pays only the platform's insets. An authored outlet may occupy
     // part of the session; feeding its height back into layout shrinks it each turn.
     return bounds.inset(
@@ -395,7 +410,7 @@ extension SessionView {
     _ nav: UINavigationController, _ page: UIViewController, stack: (UInt32, [ExactSceneEntry])?,
     animated: Bool = true
   ) {
-    // UIKit starts a native pop before didShow commits Back to the router.
+    // Read the destination bar from the stack that still includes the departing page.
     guard let (outlet, entries) = stack,
       navigation[outlet] === nav, searchDetailRoot(nav) == nil,
       let previous = entries.dropLast().last, controllers[previous.visit] === page
@@ -485,9 +500,12 @@ extension SessionView {
   var projectedBarItems: [UInt32: UIBarButtonItem] {
     ChromeBarCache.attached(to: self)?.itemsByNode ?? [:]
   }
+  private func barIdentifier(_ value: String?) -> String? {
+    value?.isEmpty == false ? value : nil
+  }
   func updateChromeBarItemTestIdentifier(_ id: UInt32, _ identifier: String?) {
     guard let cache = ChromeBarCache.attached(to: self) else { return }
-    let next = identifier.flatMap { $0.isEmpty ? nil : $0 }
+    let next = barIdentifier(identifier)
     if let item = cache.itemsByNode[id], item.accessibilityIdentifier != next {
       item.accessibilityIdentifier = next
     }
@@ -508,7 +526,7 @@ extension SessionView {
       if let backNode = chrome?.back, cache.backByNode[backNode]?.controller === controller,
         let node = s.node(backNode)
       {
-        let identifier = testIdentifier(backNode).flatMap { $0.isEmpty ? nil : $0 }
+        let identifier = barIdentifier(testIdentifier(backNode))
         let disabled = node.flags & SceneFlag.disabled != 0
         if disabled || identifier != nil {
           backKey = ChromeBackKey(id: backNode, testId: identifier, disabled: disabled)
@@ -537,7 +555,6 @@ extension SessionView {
         let key = ChromeBarItemKey(
           group: group, id: id, generation: node.generation, flags: row.flags,
           spec: readout ? decodeChromeItemSpec(raw).2 : raw,
-          testId: testIdentifier(id).flatMap { $0.isEmpty ? nil : $0 },
           readout: readout ? WeakViewRef(view: views[id]) : nil)
         rows.append((row.ordinal, key))
       }
@@ -550,6 +567,9 @@ extension SessionView {
     guard cache.updateSignature(projecting ? sig : nil, for: controller) else { return }
     func makeBarItem(_ item: ChromeBarItemKey) -> UIBarButtonItem? {
       let (id, generation) = (item.id, item.generation)
+      if let current = cache.itemsByNode[id] as? ProjectedBarButton, current.owner === controller {
+        return current
+      }
       if chromeReadoutCacheEnabled(cache) {
         (cache.itemsByNode[id] as? ProjectedBarButton)?.detachReadout()
       }
@@ -585,11 +605,12 @@ extension SessionView {
           barButton.accessibilityLabel = a11yLabel
         }
         #if BUTTON
-          barButton.applyTint(id, in: s, host: self)
+          barButton.applyFace(id, in: s, host: self)
         #endif
         projectChromeBadge(self, id, barButton)
       }
-      barButton.accessibilityIdentifier = item.testId
+      // Identifiers can arrive after projection. Only Back changes its button when one arrives.
+      barButton.accessibilityIdentifier = barIdentifier(testIdentifier(id))
       barButton.owner = controller
       cache.itemsByNode[id] = barButton
       return barButton
@@ -654,6 +675,8 @@ extension SessionView {
   ) -> ExactSceneChrome? {
     let row = chrome(node)
     if !arrangementOwnsBar(self, c) {
+      // UIKit reads both settings when it installs a stack or begins a push.
+      if row?.large == 1, !bar.prefersLargeTitles { bar.prefersLargeTitles = true }
       c.navigationItem.largeTitleDisplayMode = row?.large == 1 ? .always : .never
     }
     syncBlankLargeTitle(self, c, node)
@@ -704,7 +727,9 @@ extension SessionView {
     guard let s = snapshot else { return }
     for modalGroup in modalEntryGroups() {
       guard let nav = modals.navigation[modalGroup.group] else { continue }
-      applyBar(nav, modalGroup.entries, s) {
+      // Let UIKit choose the initial title height at the presented sheet size.
+      let layout = nav.viewIfLoaded?.window != nil || nav.sheetPresentationController == nil
+      applyBar(nav, modalGroup.entries, s, layout: layout) {
         deferPendingModalBarHidden(self, group: modalGroup.group, hidden: $0)
       }
     }
@@ -719,7 +744,7 @@ extension SessionView {
   }
   func applyBar(
     _ nav: UINavigationController, _ entries: [ExactSceneEntry], _ s: Snapshot,
-    column: Bool = false, deferHidden: (Bool) -> Bool = { _ in false }
+    column: Bool = false, layout: Bool = true, deferHidden: (Bool) -> Bool = { _ in false }
   ) {
     // A pushed page can hide its bar without changing the result root's title style.
     let results = column ? searchDetailRoot(nav) : nil
@@ -767,7 +792,7 @@ extension SessionView {
     if !hidden && nav.isNavigationBarHidden {
       nav.setNavigationBarHidden(false, animated: false)
     }
-    nav.view.layoutIfNeeded()
+    if layout { nav.view.layoutIfNeeded() }
     if !hidden { restoreBarEdge(nav) }
   }
   func applyNavigationChrome(
@@ -779,7 +804,7 @@ extension SessionView {
     if !touched.isEmpty || !ancestors.isEmpty {
       #if BUTTON
         for (id, item) in projectedBarItems where touched.contains(id) {
-          (item as? ProjectedBarButton)?.applyTint(id, in: s, host: self)
+          (item as? ProjectedBarButton)?.applyFace(id, in: s, host: self)
         }
       #endif
       refreshChromeBadges(self, touched, ancestors)

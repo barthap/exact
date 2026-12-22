@@ -1,27 +1,33 @@
 //! W1 seeded verification tests for dynamic-colour P9 DEX/symbol isolation and fail-closed
 //! DEX table validation (`LLP 1095`, `LLP 1115.001`, `P9`, `P13`).
 
-use super::{build_zip, minimal_dex, MockTools};
+use super::{build_zip, minimal_dex, minimal_plan_bytes, resolve_expectations, MockTools};
 use crate::hybrid_verify::{verify_hybrid_with, HybridExpectation, HybridVerifyOptions};
 use crate::tests::elf;
 use crate::PAGE;
 
 #[test]
 fn seeded_hybrid_verify_enforces_dynamic_colour_p9_isolation_and_strict_exports() {
-    let so = elf(PAGE);
-    let plain_dex = minimal_dex("Lexact/android/ExactActivity;");
-    let dyn_dex = minimal_dex("Lexact/android/DynamicPaletteNative;");
+    let so = host_library(29);
+    let mut plain_dex = minimal_dex("Lexact/android/ExactActivity;");
+    set_marker(&mut plain_dex, "D8", 29);
+    let mut dyn_dex = minimal_dex("Lexact/android/DynamicPaletteNative;");
+    set_marker(&mut dyn_dex, "D8", 29);
     let exp = HybridExpectation {
         package: "com.exact.dyn".into(),
         world: None,
         min_sdk: 29,
         allow_cleartext: false,
     };
+    let role_bytes = super::compile_android_plan_bytes(
+        "component App:\n  view:\n    column border-top-width=1 border-top-style=\"solid\":\n      text \"Rule\"\n",
+    );
+    let role_plan = exact_plan::Plan::decode(&role_bytes).unwrap();
     let make_apk = |dexes: &[(&str, &[u8])]| {
         let mut entries: Vec<(&str, &[u8], u16)> = vec![
             ("AndroidManifest.xml", b"manifest", 0),
             ("resources.arsc", b"res", 0),
-            ("assets/app.plan", super::minimal_plan_bytes(), 0),
+            ("assets/app.plan", &role_bytes, 0),
             ("lib/arm64-v8a/libexact_android.so", &so, 0),
         ];
         for (name, bytes) in dexes {
@@ -30,10 +36,7 @@ fn seeded_hybrid_verify_enforces_dynamic_colour_p9_isolation_and_strict_exports(
         build_zip(&entries, true)
     };
     let opts_plain = HybridVerifyOptions::default();
-    let opts_dyn = HybridVerifyOptions {
-        expect_dynamic_colours: true,
-        ..Default::default()
-    };
+    let opts_dyn = HybridVerifyOptions::for_host_pack(Some(&role_plan));
     let tools_plain = MockTools::plain("com.exact.dyn", false);
     let mut tools_dyn = MockTools::plain("com.exact.dyn", false);
     tools_dyn.android_symbols =
@@ -47,6 +50,18 @@ fn seeded_hybrid_verify_enforces_dynamic_colour_p9_isolation_and_strict_exports(
         &tools_dyn,
     )
     .expect("dynamic-colour APK with class and exported dynamic symbol must pass");
+
+    let plain = exact_plan::Plan::decode(super::minimal_plan_bytes()).unwrap();
+    let stale = HybridVerifyOptions::for_host_pack(Some(&plain));
+    assert!(!stale.expect_dynamic_colours);
+    let err = verify_hybrid_with(
+        &make_apk(&[("classes.dex", &plain_dex)]),
+        &stale,
+        &exp,
+        &tools_plain,
+    )
+    .unwrap_err();
+    assert!(err.contains("Stale Android host pack"), "{err}");
 
     // Seed 1: non-dynamic APK leaking DynamicPaletteNative in DEX refused (P9).
     let err = verify_hybrid_with(
@@ -391,4 +406,136 @@ fn seeded_hybrid_verify_refuses_malformed_dex_tables_and_secondary_dex() {
     )
     .unwrap_err();
     assert!(err.contains("zero parseable symbols"), "{err}");
+}
+
+#[test]
+fn seeded_host_jars_require_host_and_runtime_definitions_across_dex_files() {
+    let options = HybridVerifyOptions {
+        from_host_jars: true,
+        ..HybridVerifyOptions::for_host_pack(None)
+    };
+    let classes = [
+        "exact.android.ExactApplication",
+        "exact.android.ExactActivity",
+        "exact.android.Native",
+        "kotlin.jvm.internal.Intrinsics",
+    ];
+    let names = [
+        "classes.dex",
+        "classes2.dex",
+        "classes3.dex",
+        "classes4.dex",
+    ];
+    let verify = |omit, api, expected: &HybridExpectation, tools: &MockTools| {
+        let so = host_library(expected.min_sdk);
+        let mut dex = classes.map(|class| minimal_dex(&format!("L{};", class.replace('.', "/"))));
+        set_marker(&mut dex[usize::from(omit == Some(0))], "D8", api);
+        let mut entries: Vec<(&str, &[u8], u16)> = vec![
+            ("AndroidManifest.xml", b"manifest", 0),
+            ("resources.arsc", b"res", 0),
+            ("assets/app.plan", minimal_plan_bytes(), 0),
+            ("lib/arm64-v8a/libexact_android.so", &so, 0),
+        ];
+        let included = dex.iter().enumerate().filter(|(i, _)| Some(*i) != omit);
+        for (name, (_, bytes)) in names.into_iter().zip(included) {
+            entries.push((name, bytes, 0));
+        }
+        verify_hybrid_with(&build_zip(&entries, true), &options, expected, tools)
+    };
+    let expected = resolve_expectations(&options).unwrap();
+    let tools = MockTools::plain(&expected.package, false);
+    verify(None, 29, &expected, &tools).unwrap();
+    let error = verify(None, 30, &expected, &tools).unwrap_err();
+    assert!(error.contains("D8") && error.contains("29"), "{error}");
+    for (i, class) in classes.iter().enumerate() {
+        let error = verify(Some(i), 29, &expected, &tools).unwrap_err();
+        assert!(error.contains(class), "{error}");
+    }
+
+    let app = tempfile::tempdir().unwrap();
+    std::fs::write(
+        app.path().join("app.json"),
+        r#"{"host":{"android":{"minSdkVersion":30}}}"#,
+    )
+    .unwrap();
+    let raised = resolve_expectations(&HybridVerifyOptions {
+        app_dir: Some(app.path().into()),
+        ..Default::default()
+    })
+    .unwrap();
+    let current = MockTools::new(&raised.package, 30, false, false);
+    verify(None, 30, &raised, &current).unwrap();
+    assert!(verify(None, 29, &raised, &current)
+        .unwrap_err()
+        .contains("D8"));
+    assert!(verify(None, 30, &raised, &tools)
+        .unwrap_err()
+        .contains("minSdk"));
+}
+
+fn set_marker(primary: &mut [u8], compiler: &str, api: u32) {
+    let marker = format!(r#"~~{compiler}{{"min-api":{api}}}"#);
+    primary[0x38..0x3c].copy_from_slice(&2u32.to_le_bytes());
+    primary[0x40..0x44].copy_from_slice(&1u32.to_le_bytes());
+    primary[0x44..0x48].copy_from_slice(&0x78u32.to_le_bytes());
+    primary[0x74..0x78].copy_from_slice(&0xd0u32.to_le_bytes());
+    primary[0xd0] = marker.len() as u8;
+    primary[0xd1..0xd1 + marker.len()].copy_from_slice(marker.as_bytes());
+}
+
+fn host_library(api: u32) -> Vec<u8> {
+    let mut so = elf(PAGE);
+    so[56..58].copy_from_slice(&3u16.to_le_bytes());
+    so.resize(232, 0);
+    so[176..180].copy_from_slice(&4u32.to_le_bytes()); // PT_NOTE
+    so[184..192].copy_from_slice(&232u64.to_le_bytes());
+    so[208..216].copy_from_slice(&24u64.to_le_bytes());
+    so.extend_from_slice(b"\x08\0\0\0\x04\0\0\0\x01\0\0\0Android\0");
+    so.extend_from_slice(&api.to_le_bytes());
+    so
+}
+
+#[test]
+fn seeded_relink_requires_both_executables_at_the_declared_minimum() {
+    let options = HybridVerifyOptions::for_host_pack(None);
+    for (selected, stale) in [(29, 30), (30, 29)] {
+        let mut expected = resolve_expectations(&options).unwrap();
+        expected.min_sdk = selected;
+        let tools = MockTools::new(&expected.package, selected, false, false);
+        let verify = |compiler, dex_api, native_api| {
+            let mut dex = minimal_dex("Lexact/android/ExactActivity;");
+            set_marker(&mut dex, compiler, dex_api);
+            let apk = build_zip(
+                &[
+                    ("AndroidManifest.xml", b"manifest", 0),
+                    ("resources.arsc", b"res", 0),
+                    ("assets/app.plan", minimal_plan_bytes(), 0),
+                    (
+                        "lib/arm64-v8a/libexact_android.so",
+                        &host_library(native_api),
+                        0,
+                    ),
+                    ("classes.dex", &dex, 0),
+                ],
+                true,
+            );
+            verify_hybrid_with(&apk, &options, &expected, &tools)
+        };
+        for compiler in ["D8", "R8"] {
+            verify(compiler, selected, selected).unwrap();
+            for (dex, native, entry) in [
+                (stale, selected, "DEX"),
+                (selected, stale, "ELF"),
+                (stale, stale, "Restage"),
+            ] {
+                let error = verify(compiler, dex, native).unwrap_err();
+                assert!(
+                    error.contains("Restage")
+                        && error.contains(entry)
+                        && error.contains(&selected.to_string()),
+                    "{error}"
+                );
+            }
+        }
+    }
 }

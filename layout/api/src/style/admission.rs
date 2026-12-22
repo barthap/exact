@@ -4,6 +4,11 @@ use super::*;
 use crate::no_std_prelude::*;
 
 impl BoxStyle {
+    pub(super) fn has_flex_item_keywords(&self) -> bool {
+        self.flex_item_keywords != FlexItemKeywords::default()
+            || matches!(self.flex_basis, LengthValue::Keyword(_))
+    }
+
     /// A refusal contributed by this box to a visible subtree.
     pub fn layout_refusal(&self, text: &str, text_style: &TextStyle) -> Option<LayoutRefusal> {
         let visible = self.display == Display::Contents
@@ -55,7 +60,11 @@ impl BoxStyle {
             }
         }
         if let LengthValue::Keyword(k) = self.flex_basis {
-            return Some(LayoutRefusal::UnlinkedSolver(k.name()));
+            if !matches!(k, SizeKeyword::Stretch | SizeKeyword::Content)
+                || self.flex_item_keywords.basis().is_some()
+            {
+                return Some(LayoutRefusal::UnlinkedSolver(k.name()));
+            }
         }
         None
     }
@@ -68,7 +77,7 @@ pub(super) enum TextClass {
     Visible,
 }
 
-pub(super) struct StoredText {
+pub(crate) struct StoredText {
     pub(super) bytes: String,
     pub(super) version: TextVersion,
     class: TextClass,
@@ -137,12 +146,17 @@ impl TreeNode {
         (u32::from(old.is_some()), u32::from(refusal.is_some()))
     }
 
+    pub(super) fn apply_refusal(&mut self, refusal: Option<LayoutRefusal>) {
+        let (before, after) = self.replace_refusal(refusal);
+        self.unsupported_boxes = self.unsupported_boxes - before + after;
+    }
+
     // One body for the edits that read it: the count is kept by every edit of the
     // tree and each undo, and a tree with no keyword pays for it in code alone.
     #[inline(never)]
     pub(super) fn keyword_uses(&self) -> KeywordUses {
         let mut uses = self.keyword_children;
-        let authored = u32::from(self.style.flex_item_keywords != FlexItemKeywords::default());
+        let authored = u32::from(self.style.has_flex_item_keywords());
         match self.style.display {
             Display::Contents => {
                 uses.unread += authored;

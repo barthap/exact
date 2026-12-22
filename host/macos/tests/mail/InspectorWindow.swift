@@ -126,7 +126,17 @@ extension ExactMacAppDelegate {
     }
     resize(390, 430)
     checkSheet(panel)
-    chooseWithArrow(host.routeSheets.front!, left: true)
+    let compactSheet = host.routeSheets.front!
+    for height: CGFloat in [635, 430] {
+      resize(390, height)
+      until("large inspector did not follow its presenter") {
+        guard let content = compactSheet.contentView else { return false }
+        return panel.window === compactSheet && picker.window === compactSheet
+          && content.bounds.height == window.contentLayoutRect.height
+          && panel.frame.maxY == content.bounds.maxY && !host.routeSheets.probePending
+      }
+    }
+    chooseWithArrow(compactSheet, left: true)
     resize(1024)
     until("picker did not return", attached)
     chooseWithArrow(window, left: false)
@@ -159,11 +169,12 @@ extension ExactMacAppDelegate {
     guard let title = view("title") as? NSTextField, window.makeFirstResponder(title),
       let editor = title.currentEditor() as? NSTextView
     else { fatalError("cannot focus inspector title") }
-    func checkTitle(_ owner: NSWindow, _ range: NSRange) {
-      until("lost inspector title or its selection") {
+    func checkTitle(_ owner: NSWindow, _ range: NSRange, _ text: String = "North") {
+      until("expected inspector title \(text) with selection \(range)") {
         guard let current = title.currentEditor() as? NSTextView else { return false }
         return owner.firstResponder === current && current.selectedRange() == range
-          && current.string == "North"
+          && current.string == text && !current.hasMarkedText()
+          && host.snapshot?.text(find("title")!) == text
       }
     }
     let span = NSRange(location: 1, length: 3)
@@ -176,6 +187,23 @@ extension ExactMacAppDelegate {
     resize(1024)
     until("title did not return", attached)
     checkTitle(window, caret)
+    // A single-line editor belongs to its window. Finish its composition
+    // before the next editor takes the field and its selected range.
+    let first = title.currentEditor() as! NSTextView
+    first.setMarkedText(
+      "かな", selectedRange: NSRange(location: 1, length: 1), replacementRange: span)
+    precondition(first.hasMarkedText())
+    resize(390, 430)
+    checkSheet(panel)
+    let middle = NSRange(location: 2, length: 1)
+    checkTitle(host.routeSheets.front!, middle, "Nかなh")
+    let second = title.currentEditor() as! NSTextView
+    second.setMarkedText(
+      "語", selectedRange: NSRange(location: 1, length: 0), replacementRange: second.selectedRange())
+    precondition(second.hasMarkedText())
+    resize(1024)
+    until("title did not return after composition", attached)
+    checkTitle(window, NSRange(location: 3, length: 0), "Nか語h")
     precondition(window.makeFirstResponder(host))
     func reader() -> SceneScrollView { view("reader") as! SceneScrollView }
     func move(_ offset: CGFloat) {

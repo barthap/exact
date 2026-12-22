@@ -24,6 +24,8 @@ pub struct Fragment {
     pub border: LayoutSides,
     pub bfc_block_offset: Option<LayoutUnit>,
     pub self_collapsing: bool,
+    /// A leading-margin measurement ends at the first break in collapse.
+    /// Its strut carries both signs up to that break.
     pub end_margin_strut: MarginStrut,
     pub exclusions_out: Option<ExclusionSpaceId>,
     pub break_token: Option<BreakTokenId>,
@@ -76,8 +78,15 @@ pub struct IntrinsicInput {
     /// Ask for inline content with the box's preferred inline size ignored.
     /// A positioned caller transfers the preferred ratio after this measurement.
     pub ignore_preferred_inline_size: bool,
+    /// A flex content basis can depend on this width before the item's
+    /// block size is definite for descendants.
+    pub ignore_preferred_block_size: bool,
     /// Measure the inline content before applying the box's inline min/max.
     pub ignore_inline_bounds: bool,
+    /// The caller reads only `max_content`. A solver may answer with a lower bound
+    /// for `min_content` instead of measuring it, and a text leaf asks its host for
+    /// no minimum.
+    pub max_content_only: bool,
 }
 impl IntrinsicInput {
     /// Strip fields that `node` and its subtree cannot read when computing intrinsic sizes.
@@ -144,6 +153,7 @@ pub struct LeafMemo {
     pub env: EnvRevision,
     pub min_w: i32,
     pub max_w: i32,
+    pub invariant_from: i32,
     pub nat_h: i32,
     pub nat_baseline: i32,
     pub nat_block_cap: i32,
@@ -161,6 +171,7 @@ impl LeafMemo {
             env,
             min_w: NO_LEAF_UNIT,
             max_w: NO_LEAF_UNIT,
+            invariant_from: NO_LEAF_UNIT,
             nat_h: 0,
             nat_baseline: NO_LEAF_UNIT,
             nat_block_cap: NO_LEAF_UNIT,
@@ -617,23 +628,21 @@ impl FragmentArena {
         id
     }
     pub fn get(&self, id: FragmentId) -> Rc<Fragment> {
-        Rc::new(
-            self.store
-                .borrow()
-                .fragments
-                .get(&id)
-                .expect("unknown fragment")
-                .0
-                .clone(),
-        )
+        Rc::new(self.borrow(id).clone())
+    }
+    /// Borrows a fragment by reference without cloning.
+    /// Drop the returned guard before mutating the arena.
+    #[inline]
+    pub fn borrow(&self, id: FragmentId) -> core::cell::Ref<'_, Fragment> {
+        core::cell::Ref::map(self.store.borrow(), |s| {
+            &s.fragments.get(&id).expect("unknown fragment").0
+        })
     }
     /// Reads a fragment by reference without cloning.
     /// The closure must not mutate the arena.
     #[inline]
     pub fn with<R>(&self, id: FragmentId, f: impl FnOnce(&Fragment) -> R) -> R {
-        let store = self.store.borrow();
-        let frag = &store.fragments.get(&id).expect("unknown fragment").0;
-        f(frag)
+        f(&self.borrow(id))
     }
     /// If `parent` has a non-provisional child fragment at `index` for `node`,
     /// returns `(child_id, epoch)`.

@@ -36,6 +36,8 @@ pub struct Control {
     pub rect: Rect,
     /// What its clipping ancestors let through.
     pub clip: Rect,
+    /// Pointer input skips this control even when the keyboard can reach it.
+    pub pointer_ignored: bool,
 }
 
 /// A scrolling box: its port on the display, and its content's height and painted offset.
@@ -45,6 +47,12 @@ pub struct Scroller {
     pub port: Rect,
     pub content: f32,
     pub offset: f32,
+}
+
+pub(crate) fn scroll_limit(scene: &Snapshot, owner: &exact_scene::Node) -> f32 {
+    scene
+        .row::<exact_scene::ScrollExtent>(owner.node)
+        .map_or(0., |(extent, _)| (extent.height - owner.height).max(0.))
 }
 
 /// One painted frame, with what input is aimed at while it is shown.
@@ -124,7 +132,9 @@ impl RowRun {
                 // its layout box, or precede the top of its containing row.
                 let lines = i32::try_from(text.len()).ok()?.checked_add(1)?;
                 let line = font::LINE.checked_mul(text_scale(view.snapshot, label))?;
-                let reach = lines.checked_mul(i32::try_from(line).ok()?)?;
+                let top = view.companion.insets.get(&label).map_or(0, |e| pixel(e[0]));
+                let height = lines.checked_mul(i32::try_from(line).ok()?)?;
+                let reach = top.checked_add(height)?;
                 run.above = run.above.max(-(c.y as i32));
                 run.below = run
                     .below
@@ -150,7 +160,9 @@ impl Painted {
 
 pub(crate) fn paint_static<const HARDWARE: bool>(
     view: &View<'_>,
+    sampling: crate::frame::Sampling,
     navigation: &Navigation,
+    palette: Palette,
     pixels: Vec<u32>,
     quads: &mut Vec<Quad>,
     previous: Option<&Painted>,
@@ -170,8 +182,9 @@ pub(crate) fn paint_static<const HARDWARE: bool>(
     });
     let mut painted = paint_with::<HARDWARE>(
         view,
+        sampling,
         navigation,
-        Palette::default(),
+        palette,
         None,
         pixels,
         &mut |_, _, _| false,
@@ -199,6 +212,9 @@ pub struct View<'a> {
     pub caret: Option<u32>,
     /// A field's text as last typed, until the engine publishes it.
     pub typed: &'a HashMap<u32, String>,
+    /// The captured slider and pointer fraction before release.
+    #[cfg(feature = "slider")]
+    pub slider: Option<(u32, f32)>,
     /// The picture the app last gave for each image source.
     pub pictures: &'a HashMap<String, Picture>,
     pub size: (u32, u32),
@@ -207,6 +223,7 @@ pub struct View<'a> {
 /// What a subtree inherits from above it.
 #[derive(Clone, Copy)]
 struct Inherited {
+    sampling: crate::frame::Sampling,
     palette: Palette,
     surface: Option<Surface>,
     moving: bool,
@@ -244,7 +261,17 @@ fn paint_surface(view: &View<'_>, surface: Option<Surface>, native: &mut impl Na
     let effect = |_| Effect::default();
     let pixels = Vec::new();
     paint_with::<false>(
-        view, &nav, palette, None, pixels, native, None, &effect, None, surface,
+        view,
+        Default::default(),
+        &nav,
+        palette,
+        None,
+        pixels,
+        native,
+        None,
+        &effect,
+        None,
+        surface,
     )
 }
 
@@ -271,6 +298,11 @@ impl Label<'_> {
 }
 
 pub trait Native {
+    /// Mark focus on an authored face after its contents have reached the frame.
+    fn focus(&self, frame: &mut Frame, rect: Rect, radii: Radii, clip: Clip, _palette: Palette) {
+        frame.invert(rect, radii, clip);
+    }
+
     /// A scaled surface supplies all its own text. Controls and scroll
     /// ports keep their layout coordinates for input.
     fn grid(&self) -> Grid {
@@ -401,6 +433,7 @@ pub struct Effect {
 
 pub(crate) fn paint_with<const HARDWARE: bool>(
     view: &View<'_>,
+    sampling: crate::frame::Sampling,
     navigation: &Navigation,
     palette: Palette,
     base: Option<Frame>,
@@ -443,6 +476,7 @@ pub(crate) fn paint_with<const HARDWARE: bool>(
         rows: None,
     };
     let whole = Inherited {
+        sampling,
         palette,
         surface: presentation,
         moving: false,
@@ -453,27 +487,25 @@ pub(crate) fn paint_with<const HARDWARE: bool>(
     };
     // Paint order often matches the side table. Leave a mismatched row
     // for a later node and use the ordinary lookup for the current node.
-    let mut fills = view.snapshot.rows::<Paint>().iter().peekable();
+    let scene = view.snapshot;
+    let mut fills = scene.rows::<Paint>().iter().peekable();
     let sample = &mut |id| {
         let paint = fills
             .next_if(|(&key, _)| key == u64::from(id))
             .map(|(_, row)| row)
-            .or_else(|| view.snapshot.row::<Paint>(id));
+            .or_else(|| scene.row::<Paint>(id));
         (effect(id), paint.map(|r| &r.0))
     };
-    for &root in view.snapshot.roots() {
+    for &root in scene.roots() {
         node::<HARDWARE>(
             view, &mut out, root, whole, false, navigation, native, &mut batch, sample, previous,
         );
     }
-    let dialogs = open_dialogs(view).into_iter().map(|id| (id, None));
-    let menus = view
-        .menus
-        .into_iter()
-        .flat_map(|m| &m.stack)
-        .map(|m| (m.root.node, Some(m)));
+    let dialogs = open_dialogs(view.companion).map(|id| (id, None));
+    let stack = view.menus.map_or(&[][..], |m| &m.stack);
+    let menus = stack.iter().map(|m| (m.root.node, Some(m)));
     for (id, menu) in dialogs.chain(menus) {
-        let Some(item) = view.snapshot.item(id) else {
+        let Some(item) = scene.item(id) else {
             if menu.is_some() {
                 break;
             }
@@ -481,10 +513,18 @@ pub(crate) fn paint_with<const HARDWARE: bool>(
         };
         let record = item.node;
         let (x, y) = if let Some(menu) = menu {
-            let Some(anchor) = out.controls.iter().find(|c| c.node == menu.opener.node) else {
-                break;
+            let opener = menu.opener.node;
+            let r = match out.controls.iter().find(|c| c.node == opener) {
+                Some(anchor) => anchor.rect,
+                // A menu lifted above a folded pane keeps its projected anchor.
+                None if scene.parent(id).is_none() && scene.navigation_covered(opener) => {
+                    let Some((x, y, w, h)) = scene.window_frame(opener) else {
+                        break;
+                    };
+                    Rect::snap(x, y, w, h)
+                }
+                None => break,
             };
-            let r = anchor.rect;
             let size = [record.width.round() as i32, record.height.round() as i32];
             let (x, y) = menu.place([r.x, r.y, r.w, r.h], size, view.size);
             (x as f32, y as f32)
@@ -501,7 +541,7 @@ pub(crate) fn paint_with<const HARDWARE: bool>(
             )
         };
         let from = Inherited {
-            palette: palette.at(view.snapshot, view.companion, view.snapshot.parent(id)),
+            palette: palette.at(scene, view.companion, scene.parent(id)),
             origin: (x - record.x, y - record.y),
             ..whole
         };
@@ -521,18 +561,13 @@ pub(crate) fn paint_with<const HARDWARE: bool>(
 }
 
 /// The open dialogs' nodes, in the order they were opened.
-fn open_dialogs(view: &View<'_>) -> Vec<u32> {
-    let named = |id: &String| {
-        let mut nodes = view.companion.nodes.iter();
-        nodes
-            .find(|(_, m)| m.id.as_ref() == Some(id))
-            .map(|(&node, _)| node)
-    };
-    view.companion
-        .open_modals
-        .iter()
-        .filter_map(named)
-        .collect()
+pub(crate) fn open_dialogs(companion: &TerminalCompanion) -> impl Iterator<Item = u32> + '_ {
+    companion.open_modals.iter().filter_map(|id| {
+        companion
+            .nodes
+            .iter()
+            .find_map(|(&node, m)| (m.id.as_ref() == Some(id)).then_some(node))
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -561,11 +596,12 @@ fn node<'scene, const HARDWARE: bool>(
     out.visited += 1;
     let record = item.node;
     let (change, fill) = sample(id);
-    let origin = (
+    let (x, y) = (
         from.origin.0 + record.x + f32::from(change.dx),
         from.origin.1 + record.y + f32::from(change.dy),
     );
-    let rect = Rect::snap(origin.0, origin.1, record.width, record.height);
+    let (w, h) = (record.width, record.height);
+    let rect = Rect::snap(x, y, w, h);
     let alpha =
         (from.alpha as f32 * meta.map_or(1.0, |m| m.opacity.clamp(0.0, 1.0))).round() as u32;
     let kind = Kind::of(record.kind).unwrap_or(Kind::Box);
@@ -611,16 +647,79 @@ fn node<'scene, const HARDWARE: bool>(
     let source = meta.and_then(|m| m.image_source.as_deref());
     if let Some(picture) = source.and_then(|key| view.pictures.get(key).filter(|_| alpha != 0)) {
         finish::<HARDWARE>(&mut out.frame, batch, native);
+        // Fit in layout units. Clip to the same physical edges that the border uses.
+        let outer = (grid.rect(rect), grid.radii(radii));
+        let mask: &[_] = if widths == [0; 4] {
+            &[outer]
+        } else {
+            &[outer, inner(outer.0, outer.1, grid.widths(rect, widths))]
+        };
+        let rect = rect.inset(widths);
         let fit = meta.map_or(0, |m| m.object_fit);
         let (iw, ih) = (picture.width.into(), picture.height.into());
         let [x, y, w, h] = crate::frame::image_box(fit, rect.w, rect.h, iw, ih).map(|n| n as f32);
         let dest = grid.rect(Rect::snap(rect.x as f32 + x, rect.y as f32 + y, w, h));
-        let clip = grid.clip(from.clip.within(rect));
-        out.frame.paint_picture(picture, dest, clip, alpha);
+        let clip = grid.clip(from.clip);
+        out.frame
+            .blit(picture, dest, mask, clip, alpha, from.sampling);
     }
     if !HARDWARE && (kind.drawn_by_role() || kind == Kind::Text) {
         finish::<HARDWARE>(&mut out.frame, batch, native);
     }
+    let content_clip = |radii| {
+        let (clip, _) = snapshot.row::<ClipRect>(id)?;
+        let port = Rect::snap(x + clip.x, y + clip.y, clip.width, clip.height);
+        let mut clip = from.clip.within(port);
+        let padding = inner(rect, radii, widths);
+        if padding.1 != SQUARE {
+            clip.round = Some(padding);
+        }
+        Some(clip)
+    };
+    #[cfg(feature = "slider")]
+    let delegated = if kind == Kind::Range && !delegated {
+        let position = view.slider.filter(|&(node, _)| node == id).map_or_else(
+            || {
+                view.snapshot
+                    .row::<Authored>(id)
+                    .map_or(0., |(row, _)| row.value.min(1_000_000) as f32 / 1_000_000.)
+            },
+            |(_, position)| position,
+        );
+        let disabled = flags & flag::DISABLED != 0;
+        let rail = palette.pick([0x909999ff, 0x899594ff]);
+        let accent = if disabled {
+            rail
+        } else {
+            palette.pick([0x0067c0ff, 0x60cdffff])
+        };
+        let track = slider_track(rect);
+        let done = pixel(position * track.w as f32);
+        let x = track.x + done;
+        let y = track.y + 2;
+        let clip = grid.clip(from.clip.within(rect));
+        for (part, color) in [
+            (track, rail),
+            (Rect { w: done, ..track }, accent),
+            (Rect::new(x - 9, y - 9, 18, 18), rail),
+            (Rect::new(x - 8, y - 8, 16, 16), palette.canvas()),
+            (Rect::new(x - 5, y - 5, 10, 10), accent),
+        ] {
+            let part = grid.rect(part);
+            let round = [(part.h / 2, part.h / 2); 4];
+            let ink = faded(color, alpha);
+            if !batch
+                .as_mut()
+                .is_some_and(|q| solid(q, part, round, clip, ink))
+            {
+                finish::<HARDWARE>(&mut out.frame, batch, native);
+                out.frame.fill(part, round, clip, ink);
+            }
+        }
+        true
+    } else {
+        delegated
+    };
     if kind.drawn_by_role() && !delegated {
         let idle = kind == Kind::Field && view.focus != Some(id) && view.caret != Some(id);
         let field = (idle && from.surface.is_some()).then(|| (palette, label_ink()));
@@ -629,14 +728,15 @@ fn node<'scene, const HARDWARE: bool>(
         );
     } else if kind == Kind::Text && !delegated {
         if let Some((_, text)) = snapshot.row::<Text>(id) {
+            let content = |&[t, r, b, l]: &[f32; 4]| Rect::snap(x + l, y + t, w - l - r, h - t - b);
             let label = Label {
                 id,
                 text,
-                rect,
-                clip: from.clip,
+                rect: view.companion.insets.get(&id).map_or(rect, content),
+                clip: content_clip(radii).unwrap_or(from.clip),
                 ink: faded(label_ink(), alpha),
                 button: false,
-                white_space: white_space(view.companion.nodes.get(&id)),
+                white_space: white_space(meta),
             };
             if !native.label(view, &mut out.frame, label, batch) {
                 lines::<HARDWARE>(view.snapshot, &mut out.frame, label, batch);
@@ -649,34 +749,21 @@ fn node<'scene, const HARDWARE: bool>(
             node: id,
             rect,
             clip: from.clip.rect,
+            pointer_ignored: meta.is_some_and(|m| m.pointer_ignored),
         });
     }
     if !kind.drawn_by_role() && (!item.children.is_empty() || record.flags & flag::SCROLLS != 0) {
         let mut below = Inherited {
             palette,
             moving,
-            origin,
+            origin: (x, y),
             ink: ink(),
             alpha,
             ..from
         };
-        if let Some((clip, _)) = snapshot.row::<ClipRect>(id) {
-            let port = Rect::snap(
-                origin.0 + clip.x,
-                origin.1 + clip.y,
-                clip.width,
-                clip.height,
-            );
-            below.clip = from.clip.within(port);
-            // Rounded corners clip at the padding edge they round.
-            let padding = inner(rect, radii, widths);
-            if padding.1 != SQUARE {
-                below.clip.round = Some(padding);
-            }
-        }
+        below.clip = content_clip(radii).unwrap_or(from.clip);
         if flags & flag::SCROLLS != 0 {
-            let content = meta.and_then(|m| m.content_bottom).unwrap_or(record.height);
-            let most = (content - record.height).max(0.0);
+            let most = scroll_limit(snapshot, &record);
             let offset = view
                 .scroll
                 .get(&id)
@@ -686,7 +773,7 @@ fn node<'scene, const HARDWARE: bool>(
             out.scrollers.push(Scroller {
                 node: id,
                 port: rect.intersect(from.clip.rect),
-                content,
+                content: record.height + most,
                 offset,
             });
             if delegated {
@@ -734,8 +821,12 @@ fn node<'scene, const HARDWARE: bool>(
     }
     if view.focus == Some(id) {
         finish::<HARDWARE>(&mut out.frame, batch, native);
-        out.frame
-            .invert(grid.rect(rect), grid.radii(radii), grid.clip(from.clip));
+        let (rect, radii, clip) = (grid.rect(rect), grid.radii(radii), grid.clip(from.clip));
+        if kind.drawn_by_role() && kind != Kind::Range {
+            out.frame.invert(rect, radii, clip);
+        } else {
+            native.focus(&mut out.frame, rect, radii, clip, palette);
+        }
     }
 }
 
@@ -847,6 +938,17 @@ fn corners(paint: &Paint) -> Radii {
     .map(|(rx, ry)| (pixel(rx), pixel(ry)))
 }
 
+#[cfg(feature = "slider")]
+pub(crate) fn slider_track(bounds: Rect) -> Rect {
+    let inset = (bounds.w / 2).min(12);
+    Rect::new(
+        bounds.x + inset,
+        bounds.y + bounds.h / 2 - 2,
+        bounds.w - inset * 2,
+        4,
+    )
+}
+
 fn solid(quads: &mut Vec<Quad>, rect: Rect, radii: Radii, clip: Clip, rgba: u32) -> bool {
     let seen = rect.intersect(clip.rect);
     if seen.is_empty() {
@@ -954,7 +1056,7 @@ fn control_inset(quads: &mut Vec<Quad>, rect: Rect, radii: Radii, clip: Clip, rg
     true
 }
 
-/// Return border widths so only clipping parents have to fit their padding edge.
+/// Return border widths for clipping descendants and fitting pictures.
 fn boxed<const HARDWARE: bool>(
     frame: &mut Frame,
     paint: &Paint,
@@ -1060,14 +1162,26 @@ fn face<const HARDWARE: bool>(
             if !bare {
                 draw_face(frame, SQUARE);
             }
-            let value = field_value(view.snapshot, view.companion, view.typed, id);
-            let placeholder = meta.and_then(|m| m.placeholder.as_deref()).unwrap_or("");
-            let (shown, colour) = match (value.is_empty(), meta.is_some_and(|m| m.secure)) {
-                (true, _) => (placeholder.to_string(), faded(DISABLED_INK, alpha)),
-                (false, true) => ("*".repeat(value.chars().count()), ink),
-                (false, false) => (value.to_string(), ink),
-            };
             let padding = [1, 1 + FIELD_PAD, 1, 1 + FIELD_PAD];
+            let within = rect.inset(padding);
+            let value = field_value(view.snapshot, view.companion, view.typed, id);
+            let secure = meta.is_some_and(|m| m.secure);
+            let caret = view.caret == Some(id);
+            let (value, end) = if caret {
+                field_tail(value, within.w, secure)
+            } else {
+                (value, 0)
+            };
+            let placeholder = meta.and_then(|m| m.placeholder.as_deref()).unwrap_or("");
+            let mask;
+            let (shown, colour) = match (value.is_empty(), secure) {
+                (true, _) => (placeholder, faded(DISABLED_INK, alpha)),
+                (false, true) => {
+                    mask = "*".repeat(value.chars().count());
+                    (mask.as_str(), ink)
+                }
+                (false, false) => (value, ink),
+            };
             if let Some((palette, text)) = native_field {
                 let hint = meta.and_then(|m| m.preferences.as_ref()?.placeholder_colour);
                 let tone = match (value.is_empty(), hint) {
@@ -1075,7 +1189,7 @@ fn face<const HARDWARE: bool>(
                     (false, _) if !disabled => faded(text, alpha),
                     _ => colour,
                 };
-                let label = title(&shown, bounds.inset(padding), tone, Pre);
+                let label = title(shown, bounds.inset(padding), tone, Pre);
                 if native.label(view, frame, label, batch) {
                     return SQUARE;
                 }
@@ -1083,17 +1197,9 @@ fn face<const HARDWARE: bool>(
             if bare {
                 draw_face(frame, SQUARE);
             }
-            let within = rect.inset(padding);
             let inside = clip.within(within);
-            // The caret is at the text's end, which a text too long for the field is
-            // moved left to show.
-            let end = match value.is_empty() {
-                true => 0,
-                false => font::width(&shown) as i32 + 1,
-            };
-            let caret = view.caret == Some(id);
-            let left = within.x - (end + 1 - within.w).max(0) * i32::from(caret);
-            frame.text(&shown, left, middle, 1, inside, colour);
+            let left = within.x - (end + 1 - within.w).max(0);
+            frame.text(shown, left, middle, 1, inside, colour);
             if caret {
                 let bar = Rect::new(left + end, middle + 1, 1, font::LINE as i32 - 2);
                 frame.fill(bar, SQUARE, inside, ink);
@@ -1123,6 +1229,18 @@ fn face<const HARDWARE: bool>(
             CONTROL_RADII
         }
     }
+}
+
+// Keep one bitmap cell beyond the left edge because ink can extend past a glyph's advance.
+fn field_tail(value: &str, width: i32, secure: bool) -> (&str, i32) {
+    let mut end = 0;
+    for (i, ch) in value.char_indices().rev() {
+        end += font::glyph(if secure { '*' } else { ch }).0 as i32;
+        if end - width >= u16::BITS as i32 {
+            return (&value[i..], end);
+        }
+    }
+    (value, end)
 }
 
 /// A field's text: what was last typed into it, until the engine publishes its value.
@@ -1183,11 +1301,11 @@ fn text_scale(snapshot: &Snapshot, id: u32) -> u32 {
 }
 
 pub fn white_space(meta: Option<&TerminalNodeMeta>) -> WhiteSpace {
-    match meta.map_or(0, |m| m.white_space) {
-        1 => WhiteSpace::Nowrap,
-        2 => WhiteSpace::Pre,
-        3 => WhiteSpace::PreWrap,
-        4 => WhiteSpace::PreLine,
+    match meta.map(|m| (m.white_space, m.markup_markdown)) {
+        Some((1, _)) => WhiteSpace::Nowrap,
+        Some((2, _)) => WhiteSpace::Pre,
+        Some((3, _) | (0, true)) => WhiteSpace::PreWrap,
+        Some((4, _)) => WhiteSpace::PreLine,
         _ => WhiteSpace::Normal,
     }
 }
@@ -1208,87 +1326,31 @@ fn lines<const HARDWARE: bool>(
     let alignment = snapshot
         .row::<TextStyle>(label.id)
         .map_or(0, |(style, _)| style.alignment);
-    let limit = rect.w.max(0) as u32 / scale;
-    let mut index = 0;
-    wrapped_for_paint(
-        label.text,
-        limit,
-        label.white_space,
-        scale,
-        rect.y,
-        clip.rect.y,
-        |line, width| {
-            let spare = rect.w - (width * scale) as i32;
-            let left = rect.x + (spare.max(0) as f32 * font::xalign(alignment, false)) as i32;
-            let top = rect.y + (index * font::LINE * scale) as i32;
-            caption::<HARDWARE>(frame, batch, line, (left, top), scale, clip, label.ink);
-            index += 1;
-        },
-    );
+    wrapped_for_paint(label, scale, |line, width, top| {
+        let spare = rect.w - (width * scale) as i32;
+        let left = rect.x + (spare.max(0) as f32 * font::xalign(alignment, false)) as i32;
+        caption::<HARDWARE>(frame, batch, line, (left, top), scale, clip, label.ink);
+    });
 }
 
-fn wrapped_for_paint(
-    text: &str,
-    limit: u32,
-    space: WhiteSpace,
-    scale: u32,
-    top: i32,
-    clip_top: i32,
-    emit: impl FnMut(&str, u32),
-) {
-    if top < clip_top {
-        // Each additional line consumes at least one byte, even a blank
-        // paragraph. The layout box alone cannot rule out visible overflow.
-        let line = u64::from(font::LINE) * u64::from(scale);
-        let bound = line.saturating_mul(text.len() as u64 + 1);
-        if bound <= u64::from(clip_top.abs_diff(top)) {
-            return;
-        }
+fn wrapped_for_paint(label: Label<'_>, scale: u32, mut emit: impl FnMut(&str, u32, i32)) {
+    let mut top = i64::from(label.rect.y);
+    let clip = label.clip.rect;
+    let bottom = i64::from(clip.y) + i64::from(clip.h);
+    let height = i64::from(font::LINE) * i64::from(scale);
+    // Wrapped text can overflow its box. Each extra line costs at least one byte.
+    let bound = height.saturating_mul(label.text.len() as i64 + 1);
+    if bound <= i64::from(clip.y) - top {
+        return;
     }
-    font::each_line(text, Some(limit), space, emit);
+    let limit = label.rect.w.max(0) as u32 / scale;
+    font::each_line(label.text, Some(limit), label.white_space, |line, width| {
+        emit(line, width, top as i32);
+        top += height;
+        top < bottom
+    });
 }
 
-#[test]
-fn seeded_bitmap_batch_falls_back_in_the_middle_of_a_line() {
-    let mut frame = Frame::new(40, 18, GROUND);
-    let clip = Clip::to(frame.bounds());
-    let mut quads = Vec::new();
-    let first = Rect {
-        x: 0,
-        y: 0,
-        w: 1,
-        h: 1,
-    };
-    assert!(solid(&mut quads, first, SQUARE, clip, INK));
-    quads.resize(MAX_QUADS - 1, quads[0]);
-    let mut expected = frame.clone();
-    expected.fill(first, SQUARE, clip, INK);
-    expected.text("AB", 2, 0, 1, clip, INK);
-    let mut slot = Some(&mut quads);
-    caption::<true>(&mut frame, &mut slot, "AB", (2, 0), 1, clip, INK);
-    assert!(slot.is_none() && quads.is_empty());
-    assert_eq!(frame, expected);
-}
-
-#[test]
-fn seeded_distant_text_skips_wrap_but_keeps_visible_overflow() {
-    let collect = |text: &str, limit, space, scale, top, clip_top| {
-        let mut lines = Vec::new();
-        wrapped_for_paint(text, limit, space, scale, top, clip_top, |line, _| {
-            lines.push(line.to_owned())
-        });
-        lines
-    };
-    use WhiteSpace::*;
-    let height = font::LINE as i32 * 2;
-    for space in [Normal, Nowrap, Pre, PreLine, PreWrap] {
-        for text in ["a b c", "\n\nA", " \n\n x  ", "ä 文 x", ""] {
-            let lines = font::wrap(text, Some(1), space);
-            let last = lines.len() as i32 * height;
-            assert_eq!(collect(text, 1, space, 2, -last, -1), lines);
-            assert!(collect(text, 1, space, 2, -400_000, 0).is_empty());
-        }
-    }
-    assert_eq!(collect("\n\nA", 1, Pre, 2, -3 * height + 1, 0).len(), 3);
-    assert!(!collect("x", 1, Pre, u32::MAX, i32::MIN, i32::MAX).is_empty());
-}
+#[cfg(test)]
+#[path = "paint_tests.rs"]
+mod tests;

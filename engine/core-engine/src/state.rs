@@ -1,8 +1,6 @@
 //! Cohesive owned state groups for [`CoreEngine`].
-//!
-//! Each group owns one concern and exposes focused methods borrowing only its own fields,
-//! preserving zero-indirection layout and compile-time `DATA`/`EDITS`/`ROUTES`/`SELECT`
-//! elimination in `#![no_std]` products.
+//! Methods borrow only their group's fields. Product selection removes unused
+//! state at compile time without adding indirection.
 
 use super::*;
 
@@ -10,7 +8,7 @@ use super::*;
 /// Allocated lazily on non-default regions/fold/keyboard so `apps/hello` pays `+0 B`.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct BoxedEnv {
-    pub(super) chain: Option<alloc::rc::Rc<[exact_core_plan::NativeBand]>>,
+    pub(super) chain: Option<exact_core_plan::NativeSnapshot>,
     pub(super) keyboard_reported: bool,
     pub(super) announced_keyboard: f32,
     pub(super) preferences: u32,
@@ -70,6 +68,8 @@ pub enum HostCommand<Id = u32, Target = u32> {
     TextRange(Id, Box<TextRange>),
     RemoveAllRanges,
     Blur,
+    #[cfg(exact_field_commands)]
+    BlurField(Id),
     FocusWindow,
     HideWindow,
     SetWindowOpacity(u32),
@@ -84,6 +84,8 @@ pub enum HostCommand<Id = u32, Target = u32> {
     ScrollBy(Id, [u32; 2]),
     /// The authored URL. The host checks it, since only the host knows its schemes.
     OpenUrl(String),
+    #[cfg(exact_mac_text_export)]
+    TextExport(u32, Box<(String, String)>),
 }
 
 #[cfg(not(exact_core_no_std))]
@@ -118,6 +120,8 @@ pub(super) type PendingHostCommand = HostCommand<String, RevealTarget>;
 #[derive(Default)]
 pub(super) struct WindowState {
     pub(super) viewport: Constraints,
+    #[cfg(feature = "display-list-seek")]
+    pub(super) display_list_seek: bool,
     pub(super) env: Option<Box<BoxedEnv>>,
     pub(super) rooted: bool,
     pub(super) back_to_first_tab: bool,
@@ -128,12 +132,17 @@ pub(super) struct WindowState {
     pub(super) app: Option<alloc::sync::Arc<app::ExactApp>>,
     #[cfg(not(exact_core_no_std))]
     pub(super) seen_auth_epoch: u64,
+    #[cfg(all(not(exact_core_no_std), any(exact_data_actor, not(exact_core_product))))]
+    pub(super) navigation_epoch: u64,
     #[cfg(not(exact_core_no_std))]
     pub(super) is_primary: bool,
     /// Single-window app-level color-scheme preference (`0=system, 1=light, 2=dark`) when not
     /// attached to a shared `ExactApp` (`LLP 1258.001` D3).
     #[cfg(not(exact_core_no_std))]
     pub(super) local_app_scheme: u8,
+    /// The foreground interval of the press being dispatched, consumed by its first save.
+    #[cfg(exact_mac_text_export)]
+    pub(super) export_activation: u32,
     /// Host commands in action order, before field names resolve.
     #[cfg(not(exact_core_no_std))]
     pub(super) pending_host_commands: Vec<PendingHostCommand>,
@@ -202,12 +211,7 @@ impl WindowState {
                 self.viewport.height as f32 / 64.0,
             ]);
             exact_core::layout_seam::LayoutEnv {
-                safe_area: [
-                    self.insets[0] as f32 / 64.0,
-                    self.insets[1] as f32 / 64.0,
-                    self.insets[2] as f32 / 64.0,
-                    self.insets[3] as f32 / 64.0,
-                ],
+                safe_area: self.insets.map(|v| v as f32 / 64.0),
                 viewport: vp,
                 ..exact_core::layout_seam::LayoutEnv::default()
             }
@@ -224,12 +228,9 @@ impl WindowState {
             .map_or_else(|| self.body.points(), |b| b.font)
     }
 
-    pub(super) fn fold(&self) -> exact_core::layout_seam::ViewportFold {
-        self.env
-            .as_deref()
-            .map_or_else(exact_core::layout_seam::ViewportFold::continuous, |b| {
-                b.env.fold
-            })
+    pub(super) fn fold(&self) -> &exact_engine_api::ViewportFold {
+        const FLAT: exact_engine_api::ViewportFold = exact_engine_api::ViewportFold::continuous();
+        self.env.as_deref().map_or(&FLAT, |b| &b.env.fold)
     }
 
     pub(super) fn split_geometry(&self) -> exact_route::ViewportGeometry {
@@ -237,7 +238,7 @@ impl WindowState {
     }
 
     pub(super) fn split_geometry_at(&self, viewport: Constraints) -> exact_route::ViewportGeometry {
-        routing::viewport_geometry_from_fold(viewport, &self.fold(), self.preferences())
+        routing::viewport_geometry_from_fold(viewport, self.fold(), self.preferences())
     }
 }
 
@@ -273,6 +274,7 @@ pub(super) struct HostConfig {
     #[cfg(exact_switch_control)]
     pub(super) switch_size: Option<[i32; 2]>,
     pub(super) native_button_sizing: bool,
+    pub(super) grouped_card_floor: Option<i32>,
     pub(super) border_grid: Option<exact_core::style_ir::BorderGrid>,
 }
 
@@ -297,6 +299,7 @@ impl HostConfig {
             #[cfg(exact_switch_control)]
             switch_size: None,
             native_button_sizing: false,
+            grouped_card_floor: None,
             border_grid: None,
         }
     }
@@ -314,6 +317,7 @@ impl HostConfig {
             #[cfg(exact_switch_control)]
             switch_size: self.switch_size,
             native_button_sizing: self.native_button_sizing,
+            grouped_card_floor: self.grouped_card_floor,
             border_grid: self.border_grid,
             ..host
         }
@@ -326,16 +330,16 @@ impl HostConfig {
     ) -> SessionInputs {
         let mut inputs =
             SessionInputs::with_column(scene_session, self.column).expect("kernel font column");
+        #[cfg(exact_markdown_labels)]
+        {
+            inputs.markdown_runs = Some(crate::carried::markdown::runs);
+        }
         #[cfg(not(exact_host_appkit))]
         {
             inputs.measure = Some(self.measure.clone());
         }
         #[cfg(exact_host_appkit)]
         {
-            #[cfg(exact_mac_markdown)]
-            {
-                inputs.markdown_runs = Some(crate::carried::markdown::runs);
-            }
             // Keep cached CoreText advances display independent. Only the
             // layout receipt belongs to this particular window's pixel grid.
             let measure = self.measure.clone();
@@ -368,6 +372,10 @@ impl HostConfig {
         inputs.border_grid = self.border_grid;
         #[cfg(exact_tier2_text)]
         if let Some(hook) = self.tier2_driver.as_mut() {
+            #[cfg(exact_markdown_runs)]
+            {
+                inputs.markdown_runs = Some(crate::carried::markdown::runs);
+            }
             hook.apply(&mut inputs);
         }
         inputs
@@ -442,11 +450,7 @@ pub(super) type WallClock =
 /// Live clock source, boot timestamp, and armed timer deadline state.
 #[derive(Default)]
 pub(super) struct ClockState {
-    #[cfg(all(
-        feature = "development",
-        not(exact_core_no_std),
-        not(exact_core_product)
-    ))]
+    #[cfg(exact_engine_development)]
     pub(super) seek: Option<(f64, usize)>,
     pub(super) clock: Option<Box<dyn FnMut() -> f64>>,
     pub(super) boot_clock: f64,
@@ -469,13 +473,9 @@ impl ClockState {
     }
 
     pub(super) fn authored_seek(&self) -> Option<(f64, usize)> {
-        #[cfg(all(
-            feature = "development",
-            not(exact_core_no_std),
-            not(exact_core_product)
-        ))]
+        #[cfg(exact_engine_development)]
         return self.seek;
-        #[cfg(any(not(feature = "development"), exact_core_no_std, exact_core_product))]
+        #[cfg(not(exact_engine_development))]
         None
     }
 }
@@ -518,6 +518,25 @@ pub(super) struct PublicationState<const SELECT: u32> {
 }
 
 impl<const SELECT: u32> PublicationState<SELECT> {
+    /// A full walk assigns fresh node numbers on a copy. Only a successful publication
+    /// installs the numbers, and readers must resolve against the copy they walked.
+    pub(super) fn project<const EDITS: bool>(
+        &self,
+        core: &exact_core_plan::paint::Reader<'_>,
+    ) -> Result<
+        (
+            publication::Projection,
+            exact_core::scene_names::NodeNumbers,
+        ),
+        String,
+    > {
+        let mut numbers = self.numbers.clone();
+        let projection = self
+            .sites
+            .project::<EDITS>(core, &self.entries, &mut numbers)?;
+        Ok((projection, numbers))
+    }
+
     pub(super) fn new(scene: Scene, generation: u32, sites: publication::Sites<SELECT>) -> Self {
         Self {
             scene,
@@ -560,11 +579,8 @@ impl<const SELECT: u32> PublicationState<SELECT> {
     pub(super) fn delta_allowed(&self, allowed: bool, #[cfg(test)] seed: Seed) -> bool {
         #[cfg(test)]
         let allowed = allowed && seed != Seed::FullProjection;
-        #[cfg(exact_native)]
-        if self.sites.snap || self.sites.reorder {
-            return false;
-        }
-        allowed && !self.status.recovering()
+        // A one-node projection already visits only the affected leaf.
+        !cfg!(exact_text_root) && allowed && !self.status.recovering()
     }
 
     // Every routed product keeps the published node-to-visit index. The
@@ -714,10 +730,12 @@ impl<const SELECT: u32> PublicationState<SELECT> {
     }
 }
 
-/// Non-`no_std` call refusal log and settlement counters.
+/// Session call provenance, refusal log and settlement counters.
 #[cfg(not(exact_core_no_std))]
 #[derive(Default)]
 pub(super) struct CallMetrics {
+    #[cfg(feature = "app-modules")]
+    pub(super) activated: alloc::collections::BTreeSet<Ticket>,
     pub(super) refusals: alloc::collections::BTreeMap<Ticket, String>,
     pub(super) keep_finished: core::cell::Cell<bool>,
     pub(super) settled: core::cell::Cell<usize>,
@@ -727,6 +745,8 @@ pub(super) struct CallMetrics {
 #[cfg(not(exact_core_no_std))]
 impl CallMetrics {
     pub(super) fn reset(&mut self) {
+        #[cfg(feature = "app-modules")]
+        self.activated.clear();
         self.refusals.clear();
         self.settled.set(0);
     }
@@ -737,7 +757,7 @@ impl CallMetrics {
 #[derive(Default)]
 pub(super) struct InspectionState {
     pub(super) sites: Option<sites::DevelopmentSites>,
-    #[cfg(all(feature = "development", not(exact_core_product)))]
+    #[cfg(exact_engine_development)]
     pub(super) dev: Option<Box<development::DevState>>,
 }
 
@@ -764,32 +784,7 @@ where
     Self: DataPath,
 {
     fn open_kept(&mut self, url: &str, kept: &[u8]) -> Result<String, Refusal> {
-        if self.session.is_some() {
-            return Err(Refusal {
-                reason: Reason::Table,
-                detail: "session is already open".into(),
-                fix: "call open",
-            });
-        }
-        if !DATA || kept.is_empty() || !exact_core_plan::kept::has_kept_declared(&self.plan) {
-            return self.open_with_seed(url, None);
-        }
-        let Some(decoded) = exact_core_plan::kept::KeptImage::decode(&self.plan, kept) else {
-            return self.open_with_seed(url, None);
-        };
-        match self.open_with_seed(url, Some(&decoded)) {
-            Ok(canonical) => {
-                // Keep previously stored entries in memory so subsequent take_kept() preserves
-                // other kept resources when a single resource updates, without marking dirty now.
-                self.kept = Some(Box::new(KeptStore {
-                    image: decoded,
-                    dirty: false,
-                    conditional: alloc::collections::BTreeMap::new(),
-                }));
-                Ok(canonical)
-            }
-            Err(_) => self.open_with_seed(url, None),
-        }
+        self.open_kept_scoped(url, kept, None)
     }
 
     fn take_kept(&mut self) -> Option<Vec<u8>> {

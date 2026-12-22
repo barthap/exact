@@ -168,12 +168,8 @@ fn byte_debt(
     interim: bool,
     measured: u64,
 ) -> std::result::Result<Value, String> {
-    if interim && owed.is_none() {
-        return Err(
-            "device.hello.owed is required while engine names an interim; restore the M0 ceiling"
-                .into(),
-        );
-    }
+    reject_if!(interim && owed.is_none() =>
+        "device.hello.owed is required while engine names an interim; restore the M0 ceiling".into());
     Ok(if let Some(owed) = owed {
         let debt = i128::from(measured) - i128::from(owed);
         eprintln!("hello interim byte debt: {measured} - {owed} = {debt} bytes");
@@ -272,9 +268,7 @@ pub fn check(evidence: &mut Value, products: &[&str]) -> Result<()> {
 }
 
 fn finish(failures: Vec<String>) -> Result<()> {
-    if failures.is_empty() {
-        return Ok(());
-    }
+    return_if!(failures.is_empty() => Ok(()));
     let rerun = [
         "cargo",
         "test",

@@ -55,8 +55,25 @@ function ensureSymlink(linkPath, target) {
   fs.symlinkSync(target, linkPath);
 }
 
+function digestOf(files, modes) {
+  const hash = createHash('sha256');
+  for (const [path, bytes] of files) {
+    hash.update(JSON.stringify([path, modes?.get(path), bytes.length])).update(bytes);
+  }
+  return hash.digest('hex');
+}
+
+function sourcesChanged(dir, output, digest) {
+  try {
+    return digestOf(collectTree(dir, 'preview', output)) !== digest;
+  } catch {
+    // A file can disappear during the read. The next snapshot reports persistent errors.
+    return true;
+  }
+}
+
 // Preserve mtimes for Cargo. Turn workspace members into standalone games for the same locked build.
-export function captureSnapshot(game, snapshotDir, { engineCommit, env = process.env, delivery = false, expected, previous, pageFiles } = {}) {
+export function captureSnapshot(game, snapshotDir, { engineCommit, env = process.env, delivery = false, expected, previous, pageFiles, verifySource } = {}) {
   const t0 = performance.now();
   const srcDir = resolve(game.dir);
   const dstDir = resolve(snapshotDir);
@@ -66,6 +83,8 @@ export function captureSnapshot(game, snapshotDir, { engineCommit, env = process
   const output = fs.existsSync(target) ? relative(fs.realpathSync(srcDir), fs.realpathSync(target)).split(sep).join('/') : null;
   if (output === '') throw new Error('target points at game source; use a separate Cargo output directory');
   const files = collectTree(srcDir, delivery ? 'delivery' : 'preview', output);
+  // A member rewrites the manifest and lock before the build.
+  const original = verifySource && !game.own ? digestOf(files) : null;
   const engineRoot = fs.realpathSync(game.engine);
 
   if (!game.own) {
@@ -85,8 +104,7 @@ export function captureSnapshot(game, snapshotDir, { engineCommit, env = process
 
   ensureSymlink(join(dstDir, 'engine'), engineRoot);
 
-  const hash = createHash('sha256');
-  const record = (path, data, mode, target = hash) => target.update(JSON.stringify([path, mode, data.length])).update(data);
+  const modes = delivery ? new Map() : undefined;
   const changes = { filesChanged: 0, filesDeleted: 0 };
 
   // Remove the old spelling before writing on a case-insensitive volume.
@@ -102,7 +120,7 @@ export function captureSnapshot(game, snapshotDir, { engineCommit, env = process
 
   for (const [rel, bytes] of files) {
     const execute = delivery && !rel.endsWith('/') ? fs.lstatSync(join(srcDir, rel)).mode & 0o111 : undefined;
-    record(rel, bytes, execute);
+    modes?.set(rel, execute);
     if (rel.endsWith('/')) fs.mkdirSync(join(dstDir, rel), { recursive: true });
     else if (writeIfChanged(join(dstDir, rel), bytes, execute)) changes.filesChanged += 1;
   }
@@ -120,23 +138,20 @@ export function captureSnapshot(game, snapshotDir, { engineCommit, env = process
     assertLock(Bun.TOML.parse(lock.toString()).package, Bun.TOML.parse(engineLock).package);
     // The member itself is the one engine package deliberately copied outside the checkout.
     sourced(frozen, packages.filter(p => p.manifest !== frozen.file));
-    record('Cargo.lock', lock);
+    files.set('Cargo.lock', lock);
     if (!before?.equals(lock)) changes.filesChanged++;
   }
 
-  let page, pageDigest;
+  let page;
   if (pageFiles?.size) {
     page = new Map();
-    const assets = createHash('sha256');
     for (const name of pageFiles) {
       const bytes = files.get(name);
       if (!bytes) throw new Error(`Missing page file ${name}. Check files in page.mjs`);
       page.set(name, bytes);
-      record(name, bytes, undefined, assets);
     }
-    pageDigest = assets.digest('hex');
   }
-  const digest = hash.digest('hex');
+  const digest = digestOf(files, modes);
   if (expected && digest !== expected) throw new Error('game inputs changed during the build; write generated files under OUT_DIR or target');
   // An older Cargo profile may have skipped the last edit. Never date its inputs before that edit.
   if (previous?.digest === digest) for (const rel of files.keys()) fs.lutimesSync(join(dstDir, rel), 1, Number(previous.since) / 1000);
@@ -146,8 +161,9 @@ export function captureSnapshot(game, snapshotDir, { engineCommit, env = process
     manifestPath: join(dstDir, 'Cargo.toml'),
     digest,
     page,
-    pageDigest,
-    fileCount: game.own ? files.size : files.size + 1,
+    pageDigest: page && digestOf(page),
+    sourceChanged: verifySource ? () => sourcesChanged(srcDir, output, original ?? digest) : undefined,
+    fileCount: files.size,
     ...changes,
     snapshotMs: Math.round((performance.now() - t0) * 100) / 100,
   };

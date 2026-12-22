@@ -46,6 +46,8 @@ fn element_command(name: &str, args: &[Value]) -> Option<PendingHostCommand> {
     let id = id.as_str().filter(|s| !s.is_empty())?.to_owned();
     match (name, args) {
         ("focus", _) => Some(Focus(id)),
+        #[cfg(exact_field_commands)]
+        ("blur", []) => Some(BlurField(id)),
         ("selectText", []) => Some(SelectText(id)),
         ("setSelectionRange", [Value::Number(a), Value::Number(b), tail @ ..])
             if a.is_finite() && b.is_finite() =>
@@ -134,6 +136,31 @@ fn page_zoom(value: f64) -> u64 {
         .to_bits()
 }
 
+#[cfg(any(test, exact_mac_text_export))]
+fn text_export(args: &[Value]) -> Option<Box<(String, String)>> {
+    let [id, Value::Option(None), name, text] = args else {
+        return None;
+    };
+    id.as_str()?;
+    let (name, text) = (name.as_str()?, text.as_str()?);
+    let (stem, ext) = name.rsplit_once('.')?;
+    if name.len() > 255
+        || stem.trim().is_empty()
+        || name.starts_with('.')
+        || name
+            .chars()
+            .any(|c| c.is_control() || r#"<>:"/\|?*"#.contains(c))
+        || !["txt", "md", "tsv", "json"]
+            .iter()
+            .any(|suffix| ext.eq_ignore_ascii_case(suffix))
+        || text.len() > 64 * 1024
+        || text.contains('\0')
+    {
+        return None;
+    }
+    Some(Box::new((name.to_owned(), text.to_owned())))
+}
+
 fn share(args: &[Value], origin: Option<u32>) -> Option<Box<ShareRequest<String>>> {
     let [title, text, url, files] = args else {
         return None;
@@ -186,7 +213,7 @@ fn reveal<const DATA: bool, const SELECT: u32>(
         }
     };
     let (target, position) = match args {
-        [name, block, inline, behavior] if !cfg!(exact_list_reveals) => (
+        [name, block, inline, behavior] => (
             RevealTarget::Element(name.as_str()?.to_owned()),
             options(block, inline, behavior),
         ),
@@ -223,7 +250,8 @@ where
             if *ack == shown {
                 out.extend(commands.extract_if(.., |c| match c {
                     Reveal(..) | RevealInsets(..) => cfg!(exact_list_reveals),
-                    Focus(_) | Blur => cfg!(exact_field_commands),
+                    #[cfg(exact_field_commands)]
+                    Focus(_) | Blur | BlurField(_) => true,
                     _ => false,
                 }));
             }
@@ -235,31 +263,44 @@ where
         if const { SELECT & exact_core_plan::HOST_COMMANDS == 0 } {
             return;
         }
-        // The authored viewport settles element and keyed list reveals itself.
         let authored = self.authored_test();
+        // The authored viewport settles element and keyed list reveals itself.
+        let reveal_targets = Self::HOST_REVEALS && !authored;
         let Some(session) = self.session.as_mut() else {
             return;
         };
-        let apple = cfg!(any(exact_host_appkit, target_os = "ios"));
-        let hostless_lists = Self::HOST_REVEALS && session.hostless_lists();
-        let drained = session.drain_command_overloads(|name, n| {
-            if name == "scrollIntoView" && (authored || (hostless_lists && n == 7)) {
-                return false;
-            }
-            matches!(name, "setScheme" | "focus" | "blur")
-                || (NATIVE_SHARE && name == "share")
-                || (apple
-                    && (matches!(name, "selectText" | "setRangeText")
-                        || (Self::HOST_REVEALS && name == "scrollBy" && n == 3)))
-                || ((apple || exact_core_plan::ANDROID_URL_BRIDGE) && name == "openURL" && n == 1)
-                || (Self::HOST_REVEALS && name == "scrollIntoView")
-                || (cfg!(exact_host_appkit)
-                    && (exact_core_plan::appkit_command(name)
-                        || matches!(name, "setSelectionRange" | "removeAllRanges")))
+        let appkit = cfg!(exact_host_appkit);
+        let apple = appkit || cfg!(target_os = "ios");
+        let hostless_lists = reveal_targets && session.hostless_lists();
+        let drained = session.drain_command_overloads(|name, n| match name {
+            "setScheme" | "blur" => true,
+            // The test viewport handles field focus but cannot present a window or a selection.
+            "focus" => n != 0 || !authored,
+            "share" => NATIVE_SHARE,
+            #[cfg(exact_mac_text_export)]
+            "saveFile" => n == 4,
+            "selectText" | "setRangeText" => apple && !authored,
+            "setSelectionRange" => !authored && (appkit || (apple && n == 3)),
+            "scrollBy" => apple && Self::HOST_REVEALS && n == 3,
+            "scrollIntoView" => reveal_targets && !(hostless_lists && n == 7),
+            "openURL" => n == 1 && (apple || exact_core_plan::ANDROID_URL_BRIDGE),
+            "removeAllRanges" => appkit,
+            _ => appkit && exact_core_plan::appkit_command(name),
         });
         let session_id = self.view.scene.session();
         for (name, args) in drained {
             let command = match (name.as_str(), args.as_slice()) {
+                #[cfg(exact_mac_text_export)]
+                ("saveFile", args) => {
+                    let activation = core::mem::take(&mut self.window.export_activation);
+                    if activation == 0 || origin.is_none() {
+                        continue;
+                    }
+                    let Some(request) = text_export(args) else {
+                        continue;
+                    };
+                    TextExport(activation, request)
+                }
                 ("share", args) if NATIVE_SHARE => {
                     let numbers = &self.view.numbers;
                     let node = origin
@@ -285,9 +326,9 @@ where
                     }
                     SetScheme(scheme)
                 }
-                ("focus", []) if cfg!(exact_host_appkit) => FocusWindow,
+                ("focus", []) if appkit => FocusWindow,
                 ("removeAllRanges", []) => RemoveAllRanges,
-                ("blur", _) => Blur,
+                ("blur", args) if args.is_empty() || !cfg!(exact_field_commands) => Blur,
                 ("hideWindow", []) => HideWindow,
                 ("exitFullscreen", []) => ExitFullscreen,
                 (exact_core_plan::PAGE_ZOOM_COMMAND, [Value::Number(value)]) => {
@@ -408,6 +449,8 @@ where
             let node = |id: &str| target(id).map(|t| t.node);
             let command = match cmd {
                 Focus(id) => node(&id).map(Focus),
+                #[cfg(exact_field_commands)]
+                BlurField(id) => node(&id).map(BlurField),
                 SelectText(id) => node(&id).map(SelectText),
                 RemoveAllRanges => Some(RemoveAllRanges),
                 TextRange(id, mut range) => node(&id).and_then(|n| {
@@ -453,6 +496,8 @@ where
                     }))
                 }))),
                 OpenUrl(url) => Some(OpenUrl(url)),
+                #[cfg(exact_mac_text_export)]
+                TextExport(token, request) => Some(TextExport(token, request)),
                 SetScheme(s) => Some(SetScheme(s)),
                 Blur => Some(Blur),
                 FocusWindow => Some(FocusWindow),

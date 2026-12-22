@@ -557,7 +557,7 @@ final class HostListener {
           }
           host.press(matches[0])
         }
-        secureType = field.isSecureTextEntry
+        secureType = host.capturesPrivately(field)
         if compositionProbe {
           let edit = #selector(SessionView.edit(_:))
           field.removeTarget(host, action: edit, for: .editingChanged)
@@ -637,7 +637,7 @@ final class HostListener {
         #endif
         if seed == "scene-texts" {
           shown = host.snapshot!.subtree([node.uint32Value]).map { id in
-            if let field = host.views[id] as? UITextField, host.hidesCapturedText(field) {
+            if let field = host.views[id] as? ObservedEditor, host.hidesCapturedText(field) {
               return "•••"
             }
             return host.snapshot!.text(id)
@@ -649,8 +649,8 @@ final class HostListener {
         var drafts: [String: String] = [:]
         var uncommitted: UInt32?
         for (id, view) in host.views {
-          guard let field = view as? UITextField else { continue }
-          let value = field.text ?? ""
+          guard let field = view as? ObservedEditor else { continue }
+          let value = MainActor.assumeIsolated { field.textInputText }
           if host.hidesCapturedText(field) {
             let witness = HMAC<SHA256>.authenticationCode(for: Data(value.utf8), using: draftKey)
             drafts[String(id)] = "\0" + Data(witness).base64EncodedString()
@@ -749,7 +749,9 @@ final class HostListener {
         let tint = colourHex(view.tintColor.resolvedColor(with: view.traitCollection))
         let ink =
           dot
-          ? (host.layers[child]?.backgroundColor).flatMap { colourHex(UIColor(cgColor: $0)) }
+          ? (host.layers[child]?.backgroundColor ?? view.layer.backgroundColor).flatMap {
+            colourHex(UIColor(cgColor: $0))
+          }
           : platformColour(view)
         if let tint, let ink { return ["tint": tint, "paint": ink] }
       }
@@ -785,7 +787,8 @@ final class HostListener {
     }
 
     private func homeBoard(_ id: UInt32) -> [String: Any] {
-      guard let snapshot = host.snapshot, let board = host.views[id], let layer = host.layers[id]
+      guard let snapshot = host.snapshot, let board = host.views[id],
+        let layer = host.layers[id] ?? (board.layer.backgroundColor != nil ? board.layer : nil)
       else { return [:] }
       let breaksMask = seed == "measure-caltrain-home-broken-board-mask"
       let originalMask = layer.mask
@@ -866,13 +869,7 @@ final class HostListener {
               return nil
             }
             var row = view.readback()
-            #if CANVAS
-              row["sceneSource"] = host.imageSource(snapshot, id)
-            #else
-              row["sceneSource"] = stringBytes {
-                exact_images_snapshot_source(snapshot.raw, id, $0)
-              }
-            #endif
+            row["sceneSource"] = host.currentImageSource(snapshot, id)
             row["node"] = id
             row["sceneSize"] = [node.width, node.height]
             return row

@@ -16,9 +16,19 @@ pub(super) const SEEDS: &[(&str, &str, &str)] = &[
             "navigation raised the document above native scroll chrome",
         ),
         (
-            "barButton.applyTint(id, in: s, host: self)",
+            "barButton.applyFace(id, in: s, host: self)",
             "_ = id",
             "symbol item lost its authored foreground",
+        ),
+        (
+            "applyBarProminence(self, scene, id)",
+            "",
+            "missing bar prominence",
+        ),
+        (
+            ", item.customView == nil else { return }",
+            " else { return }",
+            "status update read a button face",
         ),
         (
             "guard next != foreground else { return }",
@@ -79,6 +89,11 @@ pub(super) const SEEDS: &[(&str, &str, &str)] = &[
             "chromeItemRoute(id) == routeNode,",
             "",
             "old route dispatched a moved button",
+        ),
+        (
+            "if buttons[item.id] == item { continue }",
+            "",
+            "sibling edit interrupted the Settings action",
         ),
         (
             "prior.leading.allSatisfy(owns)",

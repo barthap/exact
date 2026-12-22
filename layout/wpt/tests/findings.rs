@@ -12,8 +12,16 @@ mod alignment;
 pub(crate) mod auto_placement;
 mod baselines;
 mod buttons;
+pub(crate) mod containment;
 pub(crate) mod first_line;
+pub(crate) mod flex_basis;
+pub(crate) mod flex_lines;
+pub(crate) mod flex_percentages;
+pub(crate) mod flex_relayout;
+pub(crate) mod flex_text_fields;
+pub(crate) mod grid_position;
 mod margins;
+pub(crate) mod overflow;
 mod replaced;
 mod sizing;
 mod stretch;
@@ -24,6 +32,18 @@ pub(crate) mod track_resizing;
 
 const AHEM: &str = r#"<link rel="stylesheet" href="/fonts/ahem.css">"#;
 const READY: &str = "<script>document.fonts.ready.then(()=>checkLayout('#t'))</script>";
+
+pub(crate) const STRETCHED_CAPTION: &str = r#"<style>table {border-spacing:0} td {padding:0}
+            caption {block-size:stretch}</style>
+        <div style="height:80px"><table id="t" data-expected-height="26">
+            <caption data-expected-width="65" data-expected-height="12">
+                <div style="width:55px;height:12px"></div>
+            </caption>
+            <tr data-expected-height="14">
+                <td><div style="width:25px;height:14px"></div></td>
+                <td><div style="width:40px;height:10px"></div></td>
+            </tr>
+        </table></div>"#;
 
 pub(crate) const TABLE_CAPTION: &str = r#"<style>
         #t {display:flex;position:relative;align-items:baseline}
@@ -693,7 +713,7 @@ fn seeded_calc_cancels_before_it_narrows() {
     );
     // Every additive calculation over these terms is exact in f64.
     let units = Units {
-        em: 16.,
+        em: Some(16.),
         rem: 16.,
         ahem: false,
     };

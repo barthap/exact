@@ -9,7 +9,8 @@ use exact_sdui_server::{
     MAX_DIAGRAM_NODES,
 };
 use exact_sdui_wire::math_layout::{
-    decode_math_ast, layout_math, GlyphMetrics, MathTextMeasurer, PositionedTextRun,
+    decode_math_ast, layout_math, GlyphMetrics, MathBox, MathTextMeasurer, PositionedTextRun,
+    ProportionalMathMeasurer,
 };
 use exact_vector::record::validate_runtime_wire;
 
@@ -82,6 +83,12 @@ fn seeded_math_depth_and_command_bombs_fail_closed() {
     }
     assert!(parse_tex_to_math_ast(&deep).is_err());
 
+    // Six nested groups put the innermost atom at parser depth 13.
+    for atom in ["x", r"\,"] {
+        let nested = format!("{}{}{}", "{".repeat(6), atom, "}".repeat(6));
+        assert!(parse_tex_to_math_ast(&nested).is_err(), "{nested}");
+    }
+
     // Seeded > 4 KiB TeX input must be refused.
     let huge = "x+".repeat(2500);
     assert!(parse_tex_to_math_ast(&huge).is_err());
@@ -94,6 +101,62 @@ fn seeded_math_depth_and_command_bombs_fail_closed() {
     assert!(parse_tex_to_math_ast("x} + 999").is_err());
     assert!(parse_tex_to_math_ast("a & b").is_err());
     assert!(parse_tex_to_math_ast(r"a \\ b").is_err());
+}
+
+#[test]
+fn tex_text_keeps_its_word_spaces() {
+    for (tex, expected) in [
+        (r"\text{monthly payment}", "monthly\u{a0}payment"),
+        (r"\text{ if  so }", "\u{a0}if\u{a0}so\u{a0}"),
+        (
+            r"\text{{50\% off} at \pi m}",
+            "50%\u{a0}off\u{a0}at\u{a0}πm",
+        ),
+        (r"\mathrm{a b}", "ab"),
+    ] {
+        assert_eq!(
+            parse_tex_to_math_ast(tex).unwrap(),
+            MathBox::Text(expected.into()),
+            "{tex}"
+        );
+    }
+
+    // The letters alone nearly fill the node budget.
+    let long = parse_tex_to_math_ast(&format!(r"\text{{{}}}", "a ".repeat(240))).unwrap();
+    assert_eq!(long, MathBox::Text("a\u{a0}".repeat(240)));
+
+    let width = |text| ProportionalMathMeasurer.measure(text, 17.0, false).width;
+    assert_eq!(width("if\u{a0}so"), width("if so"));
+}
+
+#[test]
+fn tex_spacing_commands_become_spaces() {
+    for (command, space) in [
+        (r"\,", "\u{2009}"),
+        (r"\:", "\u{2005}"),
+        (r"\>", "\u{2005}"),
+        (r"\;", "\u{2005}"),
+        (r"\ ", "\u{a0}"),
+    ] {
+        assert_eq!(
+            parse_tex_to_math_ast(&format!("a{command}b")).unwrap(),
+            MathBox::Row(vec![
+                MathBox::Ident("a".into()),
+                MathBox::Text(space.into()),
+                MathBox::Ident("b".into()),
+            ]),
+            "{command}"
+        );
+    }
+    assert_eq!(
+        parse_tex_to_math_ast(r"a\!b").unwrap(),
+        parse_tex_to_math_ast("ab").unwrap()
+    );
+    assert_eq!(
+        parse_tex_to_math_ast(r"\%").unwrap(),
+        MathBox::Op("%".into())
+    );
+    assert!(parse_tex_to_math_ast(&r"\,".repeat(256)).is_err());
 }
 
 #[test]
@@ -376,4 +439,38 @@ fn jsonl_streams_math_and_diagram_leaves_into_sealed_x3wd_skeleton() {
 
         exact_sdui_host_destroy(host);
     }
+}
+
+#[test]
+fn a_matrix_is_encoded_only_as_large_as_the_decoder_reads() {
+    for env in ["matrix", "pmatrix", "bmatrix"] {
+        for (rows, cols, fits) in [(1, 32, true), (1, 33, false), (32, 1, true), (33, 1, false)] {
+            let body = vec![vec!["1"; cols].join("&"); rows].join(r"\\");
+            let tex = format!(r"\begin{{{env}}}{body}\end{{{env}}}");
+            let wire = compile_tex_to_wire(&tex);
+            assert_eq!(wire.is_ok(), fits, "{env} {rows}x{cols}: {wire:?}");
+            if let Ok(bytes) = wire {
+                assert!(decode_math_ast(&bytes).is_ok(), "{env} {rows}x{cols}");
+            }
+        }
+    }
+}
+
+#[test]
+fn jsonl_reports_the_matrix_limit_when_a_later_row_is_too_wide() {
+    let node = |cols| {
+        let row = vec!["1"; cols].join("&");
+        let tex = format!(r"\begin{{matrix}}1\\{row}\end{{matrix}}");
+        serde_json::json!({"op": "node", "id": "m", "kind": "math", "tex": tex}).to_string()
+    };
+    let mut compiler = JsonlCompiler::new();
+    compiler
+        .feed_line(r#"{"op":"init","id":"matrix"}"#)
+        .unwrap();
+    let err = compiler.feed_line_checked(&node(33)).unwrap_err();
+    assert_eq!(err.line, 2);
+    assert_eq!(err.field, "tex");
+    assert_eq!(err.code, "BUDGET_EXCEEDED");
+    assert!(err.fix.unwrap().contains("32 rows and 32 cells per row"));
+    compiler.feed_line_checked(&node(32)).unwrap();
 }

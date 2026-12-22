@@ -90,14 +90,13 @@ fn checked_dir(root: &Path, host: &HostPackManifest) -> Result<PathBuf> {
         "this iOS development host has no module SDK; install a toolchain with local Swift module support"
     })?;
     let expected: Index = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    if Index::read(&dir, host)? != expected {
-        return Err("module SDK target, revision, ABI or file digest differs from the selected host; reinstall the matching iOS part".into());
-    }
+    reject_if!(Index::read(&dir, host)? != expected =>
+        "module SDK target, revision, ABI or file digest differs from the selected host; reinstall the matching iOS part");
     for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
         let name = entry.map_err(|e| e.to_string())?.file_name();
-        if name != "index.json" && !expected.files.contains_key(name.to_string_lossy().as_ref()) {
-            return Err(format!("unexpected module SDK input {name:?}").into());
-        }
+        reject_if!(name != "index.json"
+            && !expected.files.contains_key(name.to_string_lossy().as_ref()) =>
+            "unexpected module SDK input {name:?}");
     }
     Ok(dir)
 }
@@ -116,6 +115,7 @@ fn link_app(input: LinkInput<'_>) -> Result<()> {
         manifest,
         bundle,
         plist,
+        entitlements,
     } = input;
     let simulator = request.sdk == SdkTarget::Simulator;
     let app = request.app_dir;
@@ -126,17 +126,17 @@ fn link_app(input: LinkInput<'_>) -> Result<()> {
             .collect::<Vec<_>>()
             .join("\n")
     })?;
-    if crate::selection::needs_tier2_text(plan) {
-        return Err("the installed module host cannot present Tier-2 text".into());
+    reject_if!(crate::selection::needs_tier2_text(plan) =>
+        "the installed module host cannot present Tier-2 text");
+    let mut packages = native_views::local::ios(plan, app)?;
+    if packages.receipt.is_none() {
+        use exact_module_schema::{local, Target};
+        let record = local::inspect(app, plan, Target::Ios)?;
+        packages.receipt = Some(serde_json::to_vec_pretty(&record).map_err(|e| e.to_string())?);
     }
-    let packages = native_views::local::ios(plan, app)?;
     let (triple, minimum) = swift_link::deployment_target(simulator, Some(manifest))?;
     plist.minimum_os = minimum;
-    plist.usage_descriptions.extend(packages.purposes.clone());
-    plist.authentication_schemes = packages.callbacks.iter().cloned().collect();
-    for scheme in packages.url_schemes() {
-        plist.add_url_scheme(&scheme);
-    }
+    packages.apply_plist(plist);
     let work = bundle
         .parent()
         .ok_or("missing staging directory")?
@@ -167,33 +167,26 @@ fn link_app(input: LinkInput<'_>) -> Result<()> {
     {
         args.push(dir.join(name).display().to_string());
     }
-    args.extend(strings(SWIFT_FRAMEWORKS));
-    args.extend(strings(&[
-        "-liconv",
+    args.extend(frameworks(false, false));
+    args.push("-liconv".into());
+    args.extend(swift_args(
         "-Xlinker",
-        "-dead_strip",
-        "-Xlinker",
-        "-unexported_symbol",
-        "-Xlinker",
-        "_exact_links_create_deferred",
-    ]));
+        [
+            "-dead_strip",
+            "-unexported_symbol",
+            "_exact_links_create_deferred",
+        ],
+    ));
     if simulator {
         args.extend(strings(&["-Xlinker", "-objc_stubs_small"]));
     }
-    let entitlements = swift_link::entitle_simulator_app_modules(
-        &mut args,
-        bundle,
-        &plist.bundle_id,
-        simulator,
-        &packages,
-        false,
-    )?;
+    let sections = swift_link::entitle_simulator(&mut args, bundle, simulator, entitlements)?;
     args.extend([
         "-o".into(),
         bundle.join(&plist.executable_name).display().to_string(),
     ]);
     run_in(app, "xcrun", &args)?;
-    entitlements.remove()?;
+    sections.remove()?;
     if !simulator {
         compile_icon(manifest, app, &ctx, plist)?;
     }
@@ -242,15 +235,12 @@ pub(super) fn compile_icon(
         &staging.path().join("icons.plist").display().to_string(),
     ]));
     run_in(app, "xcrun", &args)?;
-    if !compiled.join("Assets.car").is_file() {
-        return Err("asset compiler did not produce an app icon catalogue".into());
-    }
+    reject_if!(!compiled.join("Assets.car").is_file() =>
+        "asset compiler did not produce an app icon catalogue");
     for file in fs::read_dir(compiled).map_err(|e| e.to_string())? {
         let file = file.map_err(|e| e.to_string())?;
         let dest = build.resources.join(file.file_name());
-        if dest.exists() {
-            return Err(format!("app icon would replace {}", dest.display()).into());
-        }
+        reject_if!(dest.exists() => "app icon would replace {}", dest.display());
         fs::rename(file.path(), dest).map_err(|e| e.to_string())?;
     }
     plist.asset_icon = Some("AppIcon".into());

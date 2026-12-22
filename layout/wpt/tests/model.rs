@@ -1,29 +1,34 @@
 pub use crate::model_names::display_name;
 use crate::{
-    ahem::{Ahem, Font, GlyphMetric, DEFAULT_SERIF},
-    document::{default_display, metadata, Child, Document},
+    ahem::{Ahem, FaceSizes, Font, GlyphMetric, DEFAULT_SERIF},
+    document::{default_display, metadata, AhemLoad, Child, Document},
     input::Files,
     model_names::{
         align_name, atomic, bidi_name, blockify, browser_css, clear_name, display_from, flex,
-        float_name, grid, heading, inline, intrinsic_keyword, keyword_css, overflow_name,
-        size_keyword,
+        float_name, font_face, grid, heading, inline, intrinsic_keyword, overflow_name,
+        size_keyword, Family,
     },
     parity,
     replaced::{self, ReplacedInfo},
     values::{self, LineHeight, Units},
     VIEWPORT,
 };
+pub(crate) use controls::{field_metrics, select_size};
 use exact_layout::*;
+pub(crate) use grid_tracks::grid_area_parent;
+use inline_spacing::css_whitespace;
 use std::{
     collections::{BTreeMap, BTreeSet},
     rc::Rc,
 };
 
 mod baseline;
+mod containment;
 mod controls;
 mod definite;
 mod fieldset;
 mod first_line;
+mod flex_percentages;
 mod flow;
 mod grid_labels;
 mod grid_tracks;
@@ -31,14 +36,6 @@ mod inline_spacing;
 mod replaced_flow;
 mod subgrid;
 mod tables;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Family {
-    Ahem,
-    Monospace,
-    Serif,
-    Other,
-}
 
 #[derive(Clone, Copy)]
 struct FontStyle {
@@ -51,7 +48,7 @@ struct FontStyle {
 
 impl FontStyle {
     fn ready(self, doc: &Document<'_>) -> bool {
-        self.family == Family::Ahem && self.weight == 400 && doc.loads_ahem
+        self.family == Family::Ahem && self.weight == 400 && doc.ahem != AhemLoad::Unavailable
     }
 
     fn monospace(self) -> bool {
@@ -77,6 +74,7 @@ struct Resolved {
     unstyled: bool,
     only_margins: bool,
     normal_flow_path: bool,
+    nested_grid_box: Option<first_line::NestedGridBox>,
     font: FontStyle,
     display: Display,
     table: tables::TableStyle,
@@ -90,12 +88,14 @@ struct Resolved {
     positioned: bool,
     hypothetical_inline: bool,
     margin_trim: Option<exact_layout_block::BlockMarginTrim>,
+    size_containment: Option<SizeContainment>,
     flex_item_keywords: FlexItemKeywords,
+    basis_keyword: Option<SizeKeyword>,
     size_keywords: [Option<SizeKeyword>; 2],
     min_size_keywords: [Option<SizeKeyword>; 2],
     max_size_keywords: [Option<SizeKeyword>; 2],
     grid_areas: Option<Vec<String>>,
-    grid_line_names: [Option<exact_layout_grid::GridLineNames>; 2],
+    grid_lines: [grid_tracks::AxisLines; 2],
     grid_placement_raw: [[String; 2]; 2],
     track_lists: [Option<String>; 4],
     subgrid: Option<subgrid::SharedTracks>,
@@ -110,11 +110,13 @@ mod trim;
 
 pub struct Case {
     tree: SimpleTree,
+    quirks_percentage_heights: bool,
     buttons: BTreeMap<NodeKey, bool>,
-    pub unverified_rows: Vec<usize>,
+    pub lines: flow::LineChecks,
     pub nodes: Vec<NodeKey>,
     pub hidden: Vec<bool>,
     pub verified_font: Vec<bool>,
+    pub flex_progress: Option<usize>,
     pub reading: crate::reading::Styles,
     /// The root or the body is right-to-left, so the viewport can scroll leftward.
     pub rtl: bool,
@@ -150,6 +152,7 @@ fn compute(
                 unstyled: false,
                 only_margins: false,
                 normal_flow_path: false,
+                nested_grid_box: None,
                 font: parent.map_or(FontStyle::default(), |p| p.font),
                 display: Display::None,
                 table: tables::TableStyle::default(),
@@ -163,12 +166,14 @@ fn compute(
                 positioned: false,
                 hypothetical_inline: false,
                 margin_trim: None,
+                size_containment: None,
                 flex_item_keywords: FlexItemKeywords::default(),
+                basis_keyword: None,
                 size_keywords: [None; 2],
                 min_size_keywords: [None; 2],
                 max_size_keywords: [None; 2],
                 grid_areas: None,
-                grid_line_names: [None, None],
+                grid_lines: Default::default(),
                 grid_placement_raw: [
                     ["auto".to_owned(), "auto".to_owned()],
                     ["auto".to_owned(), "auto".to_owned()],
@@ -183,10 +188,7 @@ fn compute(
             });
             continue;
         }
-        let mut cascade = cascade?;
-        if let Some(extra) = overrides.get(&index) {
-            cascade.apply_inline_overrides(extra)?;
-        }
+        let cascade = cascade?;
         let direction = match cascade
             .get("direction")
             .or_else(|| element.attrs.get("dir").map(String::as_str))
@@ -202,14 +204,15 @@ fn compute(
                 parent.map_or(WritingMode::HorizontalTb, |style| style.writing.mode)
             });
         let writing = Writing { mode, direction };
-        let mut rules = cascade.physical(writing);
+        let mut rules = cascade.physical_with_overrides(writing, overrides.get(&index))?;
+        let nested_grid_box = first_line::NestedGridBox::from_rules(name, &rules);
         let button_item = element
             .parent
             .is_some_and(|i| doc.elements[i].name == "button");
         let native_font = crate::document::form_control(name) || button_item;
         if native_font {
             // Inline-block controls require authored edges before defaults fill any gaps.
-            controls::declarations(name, button_item, &rules)?;
+            controls::declarations(name, button_item, parent, &rules, nested_grid_box)?;
         }
         crate::model_names::element_defaults(name, writing, &mut rules)?;
         let br_clear_attr = if name == "br" {
@@ -233,22 +236,14 @@ fn compute(
         }
         let get = |key: &str| rules.get(key).map(String::as_str);
         let inherited = parent.map_or(FontStyle::default(), |style| style.font);
-        let family = get("font-family").or(matches!(name, "pre" | "code").then_some("monospace"));
-        let family = match family {
-            None => inherited.family,
-            Some("monospace") => Family::Monospace,
-            Some("serif") => Family::Serif,
-            Some(value) if values::ahem_family(value) => Family::Ahem,
-            _ => Family::Other,
-        };
+        let (family, weight) = font_face(
+            name,
+            get("font-family"),
+            get("font-weight"),
+            (inherited.family, inherited.weight),
+        );
         let monospace = family == Family::Monospace;
         let heading = heading(name);
-        let weight = match get("font-weight") {
-            Some("bold" | "700") => 700,
-            Some("normal" | "400") => 400,
-            _ if heading.is_some() => 700,
-            _ => inherited.weight,
-        };
         let initial_rem = styles.first().map_or(16., |root| root.font.size);
         let authored_size = get("font-size");
         let absolute_size = inherited.absolute_size
@@ -257,7 +252,7 @@ fn compute(
             Some(value) => values::font_size(
                 value,
                 Units {
-                    em: inherited.size,
+                    em: Some(inherited.size),
                     rem: initial_rem,
                     ahem: inherited.ready(doc),
                 },
@@ -271,9 +266,9 @@ fn compute(
             _ => size,
         };
         let units = Units {
-            em: size,
+            em: (!native_font).then_some(size),
             rem: if index == 0 { size } else { initial_rem },
-            ahem: family == Family::Ahem && weight == 400 && doc.loads_ahem,
+            ahem: family == Family::Ahem && weight == 400 && doc.ahem != AhemLoad::Unavailable,
         };
         let line_height = get("line-height")
             .map(|v| LineHeight::compute(v, units))
@@ -325,6 +320,9 @@ fn compute(
         if index == 0 || positioned || atomic_parent || float != FloatSide::None {
             display = blockify(display);
         }
+        if name == "label" && (display != Display::Inline || !doc.single_static_check()) {
+            return Err("inline label".into());
+        }
         if display == Display::Contents {
             return Err("display contents".into());
         }
@@ -375,17 +373,10 @@ fn compute(
             _ => display_name(name, display),
         };
         emit("display", adapter_display);
-        if matches!(name, "table" | "button") && get("box-sizing").is_none() {
+        if matches!(name, "table" | "button" | "select") && get("box-sizing").is_none() {
             emit("box-sizing", "border-box");
         }
-        if name == "td" {
-            for side in ["top", "right", "bottom", "left"] {
-                let key = format!("padding-{side}");
-                if !rules.contains_key(&key) {
-                    emit(&key, "1px");
-                }
-            }
-        }
+        tables::emit_defaults(name, &rules, &mut emit);
         if !native_font {
             emit("font-size", &size.to_string());
             emit("line-height", &font.line_height.css(font.size)?);
@@ -407,22 +398,7 @@ fn compute(
                 _ => unreachable!(),
             },
         );
-        if matches!(name, "body" | "p" | "figure" | "pre") || heading.is_some() {
-            for (index, side) in ["top", "right", "bottom", "left"].into_iter().enumerate() {
-                let key = format!("margin-{side}");
-                if !rules.contains_key(&key) {
-                    let value = match name {
-                        "body" => "8px".into(),
-                        "figure" if index % 2 == 1 => "40px".into(),
-                        _ if index % 2 == 0 => {
-                            format!("{}px", size * heading.map_or(1., |(_, margin)| margin))
-                        }
-                        _ => "0px".into(),
-                    };
-                    emit(&key, &value);
-                }
-            }
-        }
+        flow::default_margins(name, doc.quirks, size, &rules, &mut emit);
         if name == "pre" && get("white-space").is_none() {
             emit("white-space", "pre");
         }
@@ -459,6 +435,7 @@ fn compute(
         }
         let mut margin_trim = None;
         let mut flex_item_keywords = FlexItemKeywords::default();
+        let mut basis_keyword = None;
         let mut size_keywords: [Option<SizeKeyword>; 2] = [None; 2];
         let mut min_size_keywords: [Option<SizeKeyword>; 2] = [None; 2];
         let mut max_size_keywords: [Option<SizeKeyword>; 2] = [None; 2];
@@ -488,6 +465,7 @@ fn compute(
             Display::Block | Display::FlowRoot | Display::InlineBlock
         );
         let in_flow_flex_item = flex_parent && !positioned && display != Display::None;
+        let size_containment = containment::resolve(&rules, display, in_flow_flex_item)?;
         let flex_column = matches!(get("flex-direction"), Some("column" | "column-reverse"));
         for (name, value) in &rules {
             match name.as_str() {
@@ -495,6 +473,13 @@ fn compute(
                 | "font-size" | "font-weight" | "line-height" | "float" | "clear"
                 | "text-align" | "background" | "background-color" | "color" | "outline"
                 | "outline-offset" | "unicode-bidi" | "z-index" => continue,
+                "visibility"
+                | "contain"
+                | "contain-intrinsic-width"
+                | "contain-intrinsic-height" => {
+                    reading_extras.push_str(&format!("{name}:{value};"));
+                    continue;
+                }
                 "margin-trim" => {
                     margin_trim = values::margin_trim(value)?;
                     reading_extras.push_str(&format!("margin-trim:{value};"));
@@ -520,6 +505,10 @@ fn compute(
                         && value != "auto"
                         && index != 0
                         && get("scrollbar-width") != Some("none")
+                        && !(value == "stable"
+                            && size_containment.is_some()
+                            && get("overflow-x") == Some("auto")
+                            && get("overflow-y") == Some("auto"))
                     {
                         return Err("scrollbar geometry".into());
                     }
@@ -534,7 +523,7 @@ fn compute(
                     }
                     continue;
                 }
-                "grid-template-rows" | "grid-template-columns" if subgrid.is_some() => {
+                "grid-template-rows" | "grid-template-columns" if value == "subgrid" => {
                     reading_extras.push_str(&format!("{name}:{value};"));
                     continue;
                 }
@@ -563,46 +552,25 @@ fn compute(
                 }
                 "width" | "height" | "min-width" | "min-height" | "max-width" | "max-height"
                 | "flex-basis" => {
-                    if value == "stretch" && name != "flex-basis" {
+                    if let Some(keyword) = size_keyword(value) {
                         let axis =
                             usize::from(name.ends_with("height")) ^ usize::from(mode.is_vertical());
-                        if name.starts_with("min-") {
-                            min_size_keywords[axis] = Some(SizeKeyword::Stretch);
-                        } else if name.starts_with("max-") {
-                            max_size_keywords[axis] = Some(SizeKeyword::Stretch);
-                        } else {
-                            size_keywords[axis] = Some(SizeKeyword::Stretch);
-                        }
-                        reading_extras.push_str(&format!("{name}:stretch;"));
-                        continue;
-                    }
-                    if let Some(kw) = intrinsic_keyword(value) {
                         if name == "flex-basis" {
                             if !in_flow_flex_item {
                                 return Err(format!("value {name}"));
                             }
-                            flex_item_keywords.set_basis(Some(kw));
-                            reading_extras.push_str(&format!("{name}:{};", keyword_css(kw)));
-                            continue;
-                        }
-                        if in_flow_flex_item && matches!(name.as_str(), "width" | "height") {
-                            let axis =
-                                usize::from(name == "height") ^ usize::from(mode.is_vertical());
-                            flex_item_keywords.set_preferred(axis, Some(kw));
-                            reading_extras.push_str(&format!("{name}:{};", keyword_css(kw)));
-                            continue;
-                        }
-                        let skw = size_keyword(value).unwrap();
-                        let axis =
-                            usize::from(name.ends_with("height")) ^ usize::from(mode.is_vertical());
-                        if name.starts_with("min-") {
-                            min_size_keywords[axis] = Some(skw);
+                            basis_keyword = (!keyword.is_intrinsic()).then_some(keyword);
+                            flex_item_keywords.set_basis(intrinsic_keyword(keyword));
+                        } else if name.starts_with("min-") {
+                            min_size_keywords[axis] = Some(keyword);
                         } else if name.starts_with("max-") {
-                            max_size_keywords[axis] = Some(skw);
+                            max_size_keywords[axis] = Some(keyword);
+                        } else if in_flow_flex_item && keyword.is_intrinsic() {
+                            flex_item_keywords.set_preferred(axis, intrinsic_keyword(keyword));
                         } else {
-                            size_keywords[axis] = Some(skw);
+                            size_keywords[axis] = Some(keyword);
                         }
-                        reading_extras.push_str(&format!("{name}:{};", keyword_css(kw)));
+                        reading_extras.push_str(&format!("{name}:{value};"));
                         continue;
                     }
                 }
@@ -661,6 +629,10 @@ fn compute(
                 | "grid-template-columns"
                 | "grid-auto-rows"
                 | "grid-auto-columns" => units.tracks(value)?,
+                "column-gap" if value == "normal" && get("column-count").is_some() => {
+                    reading_extras.push_str("column-gap:normal;");
+                    continue;
+                }
                 "row-gap" | "column-gap" if value == "normal" => "0px".into(),
                 "max-width" | "max-height" if value == "none" => "auto".into(),
                 "justify-content" | "align-content" | "align-items" | "align-self"
@@ -799,8 +771,12 @@ fn compute(
         }
         reading.push_str(&reading_extras);
         if !native_font {
-            // An unverified Ahem face can change the line strut around vertical inline grids.
-            let reading_font = if font.ready(doc) {
+            // An unverified face can change the strut around vertical inline
+            // grids. Strict containment isolates a label's metrics, but the
+            // browser still observes its scroll width, including bold text.
+            let contained_label =
+                in_flow_flex_item && size_containment.is_some() && family == Family::Ahem;
+            let reading_font = if font.ready(doc) || contained_label {
                 "Ahem"
             } else if monospace {
                 "monospace"
@@ -822,6 +798,7 @@ fn compute(
             unstyled: rules.is_empty(),
             only_margins: rules.keys().all(|key| flow::margin(key)),
             normal_flow_path: flow::normal_path(name, viewport, &rules),
+            nested_grid_box,
             font,
             display,
             table,
@@ -835,12 +812,14 @@ fn compute(
             positioned,
             hypothetical_inline: hypothetical_inline.is_some(),
             margin_trim,
+            size_containment,
             flex_item_keywords,
+            basis_keyword,
             size_keywords,
             min_size_keywords,
             max_size_keywords,
             grid_areas,
-            grid_line_names: [None, None],
+            grid_lines: Default::default(),
             grid_placement_raw,
             track_lists,
             subgrid,
@@ -860,7 +839,14 @@ pub fn convert(
     files: &Files,
     font: &Font<'_>,
 ) -> Result<Case, String> {
-    convert_with_overrides(doc, doc_path, files, font, &BTreeMap::new())
+    convert_with_overrides(
+        doc,
+        doc_path,
+        files,
+        font,
+        &BTreeMap::new(),
+        &mut FaceSizes::default(),
+    )
 }
 
 pub fn convert_with_overrides(
@@ -869,10 +855,10 @@ pub fn convert_with_overrides(
     files: &Files,
     font: &Font<'_>,
     overrides: &BTreeMap<usize, BTreeMap<String, String>>,
+    faces: &mut FaceSizes,
 ) -> Result<Case, String> {
     let mut styles = compute(doc, doc_path, files, overrides)?;
     grid_tracks::validate_placement_edits(doc, &styles)?;
-    tables::validate_positioned(doc, &styles)?;
     let mut tree = SimpleTree::default();
     let mut computed: Vec<parity::Computed> = Vec::new();
     let mut leaves: Vec<Option<Rc<dyn MeasureLeaf>>> = vec![None; styles.len()];
@@ -883,8 +869,7 @@ pub fn convert_with_overrides(
         }
         let parent_id = doc.elements[index].parent;
         let parent = parent_id.map(|id| &computed[id]);
-        let mut style = parity::compute(&styles[index].css, parent, &mut tree.calc)
-            .map_err(|reason| format!("style adapter {reason}"))?;
+        let mut style = styles[index].compute_with_columns(parent, &mut tree.calc)?;
         if style.style.position == Position::Sticky
             && (matches!(doc.elements[index].name.as_str(), "html" | "body")
                 || matches!(styles[index].display, Display::Inline | Display::Contents)
@@ -915,6 +900,9 @@ pub fn convert_with_overrides(
         style.style.float = styles[index].float;
         style.style.clear = styles[index].clear;
         style.style.flex_item_keywords = styles[index].flex_item_keywords;
+        if let Some(kw) = styles[index].basis_keyword {
+            style.style.flex_basis = LengthValue::Keyword(kw);
+        }
         for a in 0..2 {
             if let Some(kw) = styles[index].size_keywords[a] {
                 style.style.size[a] = LengthValue::Keyword(kw);
@@ -941,6 +929,7 @@ pub fn convert_with_overrides(
         style.text.font.weight = font.weight;
         style.text.font.font = match (font.family, font.weight, styles[index].writing.mode) {
             (Family::Serif, 400, WritingMode::HorizontalTb) => DEFAULT_SERIF,
+            _ if font.ready(doc) => faces.record(font.size)?,
             _ => FontId(index.try_into().unwrap()),
         };
         style.text.text_align = styles[index].text_align;
@@ -949,19 +938,22 @@ pub fn convert_with_overrides(
 
         let parent_display = parent_id.map(|id| styles[id].display);
         styles[index].apply_grid_tracks(&mut style.style, parent_display, &mut tree.calc)?;
-        if let Some(pid) = parent_id.filter(|&pid| grid(styles[pid].display)) {
+        if let Some(pid) =
+            grid_area_parent(doc, index, style.style.position, |p| &computed[p].style)
+        {
             style.style.grid_item.placement =
                 styles[index].grid_placement(&styles[pid], &computed[pid].style.grid)?;
         }
         if let Some(ref rep) = styles[index].replaced {
             leaves[index] = Some(rep.measurement(
                 &mut style.style,
-                parent.map(|p| &p.style),
+                doc.ancestors(index).map(|i| &computed[i].style),
                 styles[index].authored_aspect_ratio.as_deref(),
             )?);
         }
         computed.push(style);
     }
+    tables::validate_positioned(doc, &styles, &computed)?;
     let mut before_boxes: Vec<Option<(parity::Computed, String)>> =
         (0..styles.len()).map(|_| None).collect();
     let rem = styles.first().map_or(16., |r| r.font.size);
@@ -973,7 +965,8 @@ pub fn convert_with_overrides(
             continue;
         }
         let b_units = Units {
-            em: styles[index].font.size,
+            em: (!crate::document::form_control(&doc.elements[index].name))
+                .then_some(styles[index].font.size),
             rem,
             ahem: styles[index].font.ready(doc),
         };
@@ -987,10 +980,31 @@ pub fn convert_with_overrides(
     }
     fieldset::prepare(doc, &styles, &mut computed)?;
     let generated = before_boxes.iter().any(Option::is_some);
-    let formatted = first_line::prepare(doc, &styles, &computed, generated)?;
-    let mut independent_text = controls::prepare(doc, &styles, &mut computed, generated)?;
-    if formatted.lines.is_empty() {
+    let formatted = first_line::prepare(doc, &styles, &computed, generated, &tree.calc)?;
+    let mut independent_text = if doc.elements.iter().any(|node| node.name == "select") {
+        controls::selects(doc, &styles, &mut computed, &mut leaves, generated)?
+    } else {
+        let mut labels = controls::prepare(
+            doc,
+            &styles,
+            &mut computed,
+            &mut leaves,
+            generated,
+            &formatted.grid_fields,
+        )?;
+        flex_percentages::prepare(doc, &styles, &computed, &mut labels)?;
+        labels.extend(containment::labels(doc, &styles, &computed, &before_boxes)?);
+        labels
+    };
+    if let Some(labels) = flow::scroll_labels(doc, &styles, &computed, generated) {
+        independent_text.extend(labels);
+    } else if doc.elements.iter().any(|node| node.name == "em") {
+        // The browser supplies the italic face. Its advances must be unobserved.
+        return Err("element em".into());
+    } else if formatted.lines.is_empty() {
         independent_text.extend(flow::labels(doc, &styles, &computed, generated)?);
+    } else {
+        independent_text.extend(formatted.labels);
     }
     let mut nodes = vec![NodeKey::default(); styles.len()];
     let mut glyphs = BTreeMap::new();
@@ -1005,6 +1019,7 @@ pub fn convert_with_overrides(
             !styles[i].hidden && computed[i].style.position == Position::Sticky
         }),
         independent_text,
+        flex_progress: None,
         unverified_rows: Vec::new(),
         styles: &styles,
         computed: &computed,
@@ -1023,25 +1038,11 @@ pub fn convert_with_overrides(
     };
     add.fixed_lines = add.baseline_lines().unwrap_or_default();
     add.atomic_tables = add.atomic_table_offsets().unwrap_or_default();
+    add.validate_stretched_parts()?;
+    add.flex_progress = add.flex_progress_log();
     add.node(0, None, false)?;
-    let unverified_rows = add.unverified_rows;
-    // The harness appends an in-flow log during the first check. It can
-    // grow the body and any box that uses the body as its containing block.
-    if doc.actions.iter().any(|action| {
-        matches!(action, crate::mutations::ScriptAction::SetStyle { prop, .. } if prop == "box-sizing")
-    }) {
-        let body = doc
-            .elements
-            .iter()
-            .position(|e| e.name == "body")
-            .ok_or("script")?;
-        if !styles[0].unstyled
-            || !styles[body].unstyled
-            || !crate::compare::only_subtree_geometry(doc, |i, _| i > body, |_| false)
-        {
-            return Err("script".into());
-        }
-    }
+    let (unverified_rows, flex_progress) = (add.unverified_rows, add.flex_progress);
+    controls::validate_box_sizing_edits(doc, &styles)?;
     trim::apply(doc, &styles, &nodes, &mut tree)?;
     subgrid::apply(doc, &styles, &nodes, &mut tree)?;
     let before_reading = before_boxes
@@ -1069,11 +1070,13 @@ pub fn convert_with_overrides(
     });
     Ok(Case {
         tree,
+        quirks_percentage_heights: doc.quirks,
         buttons,
-        unverified_rows,
+        lines: flow::line_checks(doc, &styles, generated, unverified_rows),
         nodes,
         hidden,
         verified_font,
+        flex_progress,
         reading: crate::reading::Styles {
             elements,
             before: before_reading,
@@ -1091,6 +1094,7 @@ struct Build<'a, 'doc, 'font> {
     first_float: Option<usize>,
     checks_sticky_offset: bool,
     independent_text: BTreeSet<usize>,
+    flex_progress: Option<usize>,
     unverified_rows: Vec<usize>,
     styles: &'a [Resolved],
     computed: &'a [parity::Computed],
@@ -1106,11 +1110,6 @@ struct Build<'a, 'doc, 'font> {
     fixed_lines: BTreeMap<usize, LeafMetrics>,
     single_lines: &'a BTreeMap<usize, LeafMetrics>,
     atomic_tables: BTreeSet<usize>,
-}
-
-fn css_whitespace(text: &str) -> bool {
-    text.bytes()
-        .all(|c| matches!(c, b' ' | b'\n' | b'\t' | b'\r'))
 }
 
 mod breaks;
@@ -1145,11 +1144,12 @@ impl Build<'_, '_, '_> {
         if !style.hidden && style.display == Display::Table {
             return self.table(index, key);
         }
+        // CSS Pseudo 4 §4.1 suppresses generated children of replaced elements.
         if let Some(leaf) = &self.leaves[index] {
             let epoch = self.tree.epoch(key);
             self.tree
                 .set_measured_leaf(key, epoch, Some(Rc::clone(leaf)))
-                .expect("fresh replaced leaf");
+                .expect("fresh measured leaf");
             // SVG shapes retain DOM indices for checker visits but the
             // measured leaf must have no layout children.
             for child in &node.children {
@@ -1162,7 +1162,11 @@ impl Build<'_, '_, '_> {
             }
             return Ok(());
         }
-        // CSS Pseudo 4 §4.1 suppresses generated children of replaced elements.
+        // An in-flow block splits its inline parent into separate
+        // boxes (CSS 2 §9.2.1.1). The reader builds a single run.
+        if style.display == Display::Inline && self.has_in_flow_block(index) {
+            return Err("block in inline".into());
+        }
         self.insert_before_box(index, key);
         let maintained_space = matches!(
             computed.text.white_space,
@@ -1171,11 +1175,13 @@ impl Build<'_, '_, '_> {
         let verified_font = style.font.ready(self.doc);
         let local_scroll =
             node.name == "body" && !maintained_space && self.local_scroll_checks(index);
-        let mut independent_labels = self.independent_text.contains(&index);
-        // An in-flow inline box takes part in its line with its own font's
-        // metrics, even when it is empty. Replaced inline elements are atomic inlines.
+        let mut independent_labels = self.independent_text.contains(&index)
+            || (node.name == "body" && self.anonymous_body_lines(index));
+        // Even an empty inline contributes its font's metrics. An unmeasured
+        // paragraph must cover both the parent line and every inline in it.
         if !style.hidden
             && !verified_font
+            && !independent_labels
             && style.display == Display::Inline
             && style.replaced.is_none()
             && node.name != "br"
@@ -1188,7 +1194,7 @@ impl Build<'_, '_, '_> {
                 LineHeight::Factor(n) | LineHeight::Px(n) if n == 0.
             );
             let mut has_inline_atom = false;
-            let mut has_inline_box = false;
+            let mut needs_inline_font = false;
             let mut atom_dominates = true;
             for child in &node.children {
                 if let Child::Element(id) = child {
@@ -1201,7 +1207,8 @@ impl Build<'_, '_, '_> {
                         && !is_br
                     {
                         if cs.display == Display::Inline && cs.replaced.is_none() {
-                            has_inline_box = true;
+                            needs_inline_font |=
+                                !independent_labels || !self.independent_text.contains(id);
                         } else {
                             has_inline_atom = true;
                             if !(cs.font.ready(self.doc) && cs.font.size >= style.font.size) {
@@ -1213,7 +1220,7 @@ impl Build<'_, '_, '_> {
             }
             // Even an empty atom shares a line with its parent's strut.
             // Floats and wrapping can turn its height into a horizontal shift.
-            if has_inline_box || (has_inline_atom && self.checks_sticky_offset) {
+            if needs_inline_font || (has_inline_atom && self.checks_sticky_offset) {
                 return Err("font".into());
             }
             if has_inline_atom && !self.independent_text.is_empty() {
@@ -1265,12 +1272,11 @@ impl Build<'_, '_, '_> {
                 Child::Text(_) => (),
             }
         }
+        self.check_image_line(index, &children)?;
         if node.name == "fieldset" {
             self.fieldset(index, &mut children, key)?;
         }
-        if let Some(text) = self.break_text(index, &mut children, key)? {
-            children = vec![Child::Text(text)];
-        }
+        self.break_text(index, &mut children, key)?;
         let rendered_children = children
             .iter()
             .any(|child| matches!(child, Child::Element(_)));
@@ -1284,7 +1290,9 @@ impl Build<'_, '_, '_> {
                 .any(|child| matches!(child, Child::Text(t) if !css_whitespace(t)))
             && self.independent_replaced_sizes(index);
         let atomic_gaps = local_scroll || (!maintained_space && self.atomic_gaps(index, &children));
-        let zero_spaces = self.zero_grid_spaces(index, &children);
+        let measured_spaces = !verified_font
+            && !atomic_gaps
+            && (self.zero_grid_spaces(index, &children) || self.serif_spaces(index, &children));
         let body = node.name == "body" && !maintained_space;
         let local_geometry =
             body && self.styles[0].unstyled && style.unstyled && self.local_geometry_only(index);
@@ -1344,7 +1352,7 @@ impl Build<'_, '_, '_> {
                     if !verified_font && self.precedes_floats(index) {
                         continue;
                     }
-                    if !verified_font && !zero_spaces {
+                    if !verified_font && !measured_spaces {
                         if self.add_fixed_lines(index, key, text)? {
                             continue;
                         }
@@ -1407,7 +1415,7 @@ impl Build<'_, '_, '_> {
 pub struct LaidOut {
     pub job: LayoutSession,
     pub root: FragmentId,
-    pub unverified_rows: Vec<usize>,
+    pub lines: flow::LineChecks,
 }
 
 impl Case {
@@ -1418,7 +1426,11 @@ impl Case {
     pub fn run(self) -> Result<LaidOut, LayoutRefusal> {
         let mut registry = SolverRegistry::new(exact_layout_block::block_factory);
         registry.register_measured_leaves();
+        exact_layout_columns::register_columns(&mut registry);
         exact_layout_flex::register_flex(&mut registry);
+        if self.quirks_percentage_heights {
+            registry.flex = exact_layout_flex::quirks_flex_factory;
+        }
         exact_layout_grid::register_grid(&mut registry);
         registry.table = registry.grid;
         let (flex, grid) = (registry.flex, registry.grid);
@@ -1427,6 +1439,7 @@ impl Case {
             Solver::Block => Some(Ok(Box::new(
                 exact_layout_block::BlockFrame::new(&question.kind)
                     .with_block_alignment()
+                    .with_quirks_percentage_heights(self.quirks_percentage_heights)
                     .with_font_services(Box::new(metrics.clone())),
             ))),
             Solver::Flex => controls::frame(&self.buttons, question, flex),
@@ -1442,7 +1455,7 @@ impl Case {
         Ok(LaidOut {
             job,
             root: root_frag,
-            unverified_rows: self.unverified_rows,
+            lines: self.lines,
         })
     }
 }

@@ -7,8 +7,10 @@ use crate::*;
 use alloc::collections::BinaryHeap;
 
 mod children;
+mod deferred;
 pub(crate) use children::Bookmarks;
 pub use children::{ChildAnswers, ChildResume, CompletedChildren, SavedChildren};
+pub(crate) use deferred::Deferred;
 mod observe;
 pub(crate) use observe::{parent_summary_eq, IntrinsicAnswer, ObservedEntry, ObservedNode};
 mod revalidate;
@@ -50,17 +52,42 @@ impl RevalidationResult {
 
 type Displaced = (NodeKey, Option<NodeCache>, Option<LeafMemo>);
 
+const NO_NODE: NodeKey = NodeKey {
+    index: u32::MAX,
+    generation: u32::MAX,
+};
+
+pub(crate) struct ReparentUndo {
+    pub(crate) key: NodeKey,
+    pub(crate) old_parent: Option<NodeKey>,
+    pub(crate) old_index: Option<usize>,
+    pub(crate) old_parent_epoch: Option<Epoch>,
+    pub(crate) new_parent: NodeKey,
+    pub(crate) new_parent_epoch: Epoch,
+}
+
+pub(crate) struct RemoveUndo {
+    pub(crate) removed: crate::style::RemovedNode,
+    pub(crate) observed: Option<Box<ObservedNode>>,
+    pub(crate) accepted_root: Option<(SpaceId, Solver, FragmentId)>,
+}
+
 pub(crate) enum TxnUndo {
     Insert {
         key: NodeKey,
         grew_slots: bool,
         displaced: Option<Box<Displaced>>,
-        parent_epoch: Option<(NodeKey, Epoch)>,
+        parent: NodeKey,
+        parent_epoch: Epoch,
     },
     Fields {
         key: NodeKey,
         snapshot: Box<crate::style::NodeFieldsSnapshot>,
-        parent_epoch: Option<(NodeKey, Epoch)>,
+    },
+    TextField {
+        key: NodeKey,
+        field: crate::style::TextFieldUndo,
+        old_epoch: Epoch,
     },
     Leaf {
         key: NodeKey,
@@ -70,19 +97,8 @@ pub(crate) enum TxnUndo {
         key: NodeKey,
         old_epoch: Epoch,
     },
-    Reparent {
-        key: NodeKey,
-        old_parent: Option<NodeKey>,
-        old_index: Option<usize>,
-        old_parent_epoch: Option<Epoch>,
-        new_parent: NodeKey,
-        new_parent_epoch: Epoch,
-    },
-    Remove {
-        removed: Box<crate::style::RemovedNode>,
-        observed: Option<Box<ObservedNode>>,
-        accepted_root: Option<(SpaceId, Solver, FragmentId)>,
-    },
+    Reparent(Box<ReparentUndo>),
+    Remove(Box<RemoveUndo>),
     Observed {
         key: NodeKey,
         old: Option<Box<ObservedNode>>,
@@ -98,17 +114,16 @@ pub(crate) enum TxnUndo {
     },
     PatchedLive {
         key: NodeKey,
-        old: Option<(FragmentId, Vec<NodeKey>)>,
+        old: Option<Box<(FragmentId, Vec<NodeKey>)>>,
     },
     /// A `PatchedLive` record part of the way through its rollback: the boundary has
     /// its fragment back, and is counted again on as many of these boxes, from the
     /// first, as its entry's chain holds.
-    PatchedChain {
-        key: NodeKey,
-        chain: Vec<NodeKey>,
-    },
+    PatchedChain(Box<(NodeKey, Vec<NodeKey>)>),
     AcceptedLegacy(Option<FragmentId>),
 }
+
+const _: () = assert!(core::mem::size_of::<TxnUndo>() <= 40);
 
 impl TxnUndo {
     pub(crate) fn release(self, arena: &FragmentArena) {
@@ -116,15 +131,11 @@ impl TxnUndo {
             TxnUndo::Observed {
                 old: Some(mut obs), ..
             } => obs.release_all(arena),
-            TxnUndo::Remove {
-                observed,
-                accepted_root,
-                ..
-            } => {
-                if let Some(mut obs) = observed {
+            TxnUndo::Remove(rm) => {
+                if let Some(mut obs) = rm.observed {
                     obs.release_all(arena);
                 }
-                if let Some((s, _, f)) = accepted_root {
+                if let Some((s, _, f)) = rm.accepted_root {
                     arena.release_space(s);
                     arena.release(f);
                 }
@@ -136,9 +147,7 @@ impl TxnUndo {
                 arena.release_space(s);
                 arena.release(f);
             }
-            TxnUndo::PatchedLive {
-                old: Some((f, _)), ..
-            } => arena.release(f),
+            TxnUndo::PatchedLive { old: Some(old), .. } => arena.release(old.0),
             TxnUndo::AcceptedLegacy(Some(f)) => arena.release(f),
             _ => {}
         }
@@ -204,6 +213,7 @@ impl<T> Chunked<T> {
         debug_assert!(self.is_empty());
         if self.full.capacity() > CHUNK {
             self.full = Vec::new();
+            self.top = Vec::new();
         }
     }
 }
@@ -265,10 +275,8 @@ impl Retiring {
 }
 
 struct Removing {
-    removed: Box<crate::style::RemovedNode>,
+    undo: Box<RemoveUndo>,
     crossed: Vec<NodeKey>,
-    observed: Option<Box<ObservedNode>>,
-    accepted_root: Option<(SpaceId, Solver, FragmentId)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -277,21 +285,20 @@ enum TxnEnd {
     Rollback(usize),
 }
 
+// Reuse small turn buffers. A retirement can still be waiting for its next receipt.
+const KEPT: usize = 64;
+
+fn release_empty<T>(buffer: &mut Vec<T>) {
+    if buffer.is_empty() && buffer.capacity() > KEPT {
+        *buffer = Vec::new();
+    }
+}
+
 impl TxnState {
     /// Leaves an unfinished removal as a record of the turn, for its job's retirement.
     pub(crate) fn abandon_removal(&mut self) {
         if let Some(removing) = self.removing.take() {
-            let Removing {
-                removed,
-                observed,
-                accepted_root,
-                ..
-            } = removing;
-            self.undo.push(TxnUndo::Remove {
-                removed,
-                observed,
-                accepted_root,
-            });
+            self.undo.push(TxnUndo::Remove(removing.undo));
         }
     }
     fn inserted(&self, key: NodeKey) -> bool {
@@ -325,14 +332,13 @@ impl TxnState {
         debug_assert!(self.undo.is_empty());
         self.ending = None;
         self.validating = false;
-        // A bulk turn's lists give back what it grew them to; a small turn's are kept.
-        const KEPT: usize = 64;
         self.undo.settle();
         self.dirty.settle();
         self.other_dirty = false;
-        if self.removed_on_commit.capacity() > KEPT {
-            self.removed_on_commit = Vec::new();
-        }
+        self.removed_on_commit.clear();
+        release_empty(&mut self.removed_on_commit);
+        release_empty(&mut self.retired);
+        release_empty(&mut self.retiring);
         if self.scratch_heap.capacity() > KEPT {
             self.scratch_heap = BinaryHeap::new();
         }
@@ -341,7 +347,6 @@ impl TxnState {
             self.pending_obs = Default::default();
         }
         self.legacy_saved = false;
-        self.removed_on_commit.clear();
         self.active = false;
         self.turn_begun = false;
         // A revalidation's end and a rollback's beginning gave the table to the arena.
@@ -364,10 +369,17 @@ impl crate::job::JobState {
 
 impl LayoutJob {
     fn clear_txn(&mut self) {
+        if let Some(removed) = &mut self.tree.removed {
+            removed.clear();
+            release_empty(removed);
+        }
+        if self.writes.is_empty() && self.writes.capacity() > KEPT {
+            self.writes = alloc::collections::VecDeque::new();
+        }
         self.state.txn.clear();
         self.tree.clear_shared_dependencies();
         if let Some(table) = &mut self.tree.leaves {
-            table.clear_saved(64);
+            table.clear_saved(KEPT);
         }
     }
     /// Hands the answers a revalidation kept for the boxes above them to the arena,
@@ -434,7 +446,7 @@ impl LayoutJob {
         }
         let old = self.state.patched_live.get(&key).map(|(f, chain)| {
             self.state.arena.retain(*f);
-            (*f, chain.clone())
+            Box::new((*f, chain.clone()))
         });
         self.state.txn.undo.push(TxnUndo::PatchedLive { key, old });
     }
@@ -457,13 +469,24 @@ impl LayoutJob {
             self.state.arena.release(prev);
             return;
         }
-        self.state.patched_live.insert(node, (frag, Vec::new()));
+        self.state.patched_live.insert(
+            node,
+            (frag, Vec::with_capacity(usize::from(parent.is_some()) * 8)),
+        );
         let mut walked = 0;
         while let Some(p) = parent {
             *self.state.patched_above.get_or_insert_with(p, || 0) += 1;
-            let entry = self.state.patched_live.get_mut(&node);
-            entry.expect("the entry made above").1.push(p);
-            parent = self.state.caches.observation(&p).and_then(|o| o.parent());
+            self.state
+                .patched_live
+                .get_mut(&node)
+                .expect("the entry made above")
+                .1
+                .push(p);
+            parent = self
+                .state
+                .caches
+                .observation(&p)
+                .and_then(|obs| obs.parent());
             walked += 1;
             if walked % LEVELS == 0 {
                 slices.charge().await;
@@ -545,6 +568,7 @@ impl LayoutJob {
     pub fn begin_txn(&mut self) {
         finished!(self, "begin_txn", "layout");
         self.cancel();
+        self.settle();
         self.state.txn.active = true;
         self.state.txn.turn_begun = false;
         self.state.txn.flushed_since_turn = false;
@@ -629,43 +653,50 @@ impl LayoutJob {
         in_turn!(self, "txn_insert");
         self.ensure_txn_turn();
         let grew_slots = self.tree.will_grow_slots();
-        let parent_epoch = parent.map(|p| (p, self.tree.epoch(p)));
-        let mut crossed = Vec::new();
-        if let Some((p, _)) = parent_epoch {
-            if let Some(mark) = self.state.bookmarks.get_mut(&p) {
-                mark.changed(self.tree.children(p).len(), usize::MAX);
+        let (undo_parent, undo_parent_epoch) = match parent {
+            Some(p) => {
+                if let Some(mark) = self.state.bookmarks.get_mut(&p) {
+                    mark.changed(self.tree.children(p).len(), usize::MAX);
+                }
+                (p, self.tree.epoch(p))
             }
-        }
-        let key = self.tree.insert_shared(parent, style, &mut crossed);
+            None => (NO_NODE, Epoch(0)),
+        };
+        let txn = &mut self.state.txn;
+        let key = self
+            .tree
+            .insert_box(parent, style, Some(&mut |anc| txn.mark_dirty(anc)));
         if self.state.txn.active {
-            if !grew_slots && (key.index as usize) < self.state.txn.initial_slots {
-                self.state.txn.recycled.insert(key);
-            }
-            let displaced = if grew_slots || self.state.txn.removed_on_commit.is_empty() {
+            let displaced = if grew_slots {
                 None
             } else {
-                // Removal advanced the generation once. Keep both generations out of overflow.
-                let old = NodeKey {
-                    generation: key.generation - 1,
-                    ..key
-                };
-                let cache = self.state.caches.remove(&old);
-                let memo = self.state.leaf_memos.remove(&old);
-                (cache.is_some() || memo.is_some()).then(|| Box::new((old, cache, memo)))
+                if (key.index as usize) < self.state.txn.initial_slots {
+                    self.state.txn.recycled.insert(key);
+                }
+                if self.state.txn.removed_on_commit.is_empty() {
+                    None
+                } else {
+                    // Removal advanced the generation once. Keep both generations out of overflow.
+                    let old = NodeKey {
+                        generation: key.generation - 1,
+                        ..key
+                    };
+                    let cache = self.state.caches.remove(&old);
+                    let memo = self.state.leaf_memos.remove(&old);
+                    (cache.is_some() || memo.is_some()).then(|| Box::new((old, cache, memo)))
+                }
             };
             self.state.txn.undo.push(TxnUndo::Insert {
                 key,
-                displaced,
                 grew_slots,
-                parent_epoch,
+                displaced,
+                parent: undo_parent,
+                parent_epoch: undo_parent_epoch,
             });
         }
         self.state.txn.mark_dirty(key);
         if let Some(p) = parent {
             self.state.txn.mark_dirty(p);
-        }
-        for anc in crossed {
-            self.state.txn.mark_dirty(anc);
         }
         key
     }
@@ -674,17 +705,13 @@ impl LayoutJob {
         if !self.state.txn.active || self.state.txn.inserted(key) {
             return;
         }
-        let snapshot = Box::new(self.tree.snapshot_fields(key));
         let parent_epoch = if touches_parent {
             self.tree.parent(key).map(|p| (p, self.tree.epoch(p)))
         } else {
             None
         };
-        self.state.txn.undo.push(TxnUndo::Fields {
-            key,
-            snapshot,
-            parent_epoch,
-        });
+        let snapshot = Box::new(self.tree.snapshot_fields(key, parent_epoch));
+        self.state.txn.undo.push(TxnUndo::Fields { key, snapshot });
     }
 
     pub fn txn_set_style(&mut self, key: NodeKey, style: BoxStyle) {
@@ -707,10 +734,13 @@ impl LayoutJob {
             .bookmarks
             .restyle(&self.state.arena, &self.tree, key, &style);
         self.save_fields(key, true);
-        let mut crossed = Vec::new();
-        let change = self
-            .tree
-            .set_shared_style(key, style, prev_size, &mut crossed);
+        let txn = &mut self.state.txn;
+        let change = self.tree.set_shared_style_inner(
+            key,
+            style,
+            prev_size,
+            Some(&mut |anc| txn.mark_dirty(anc)),
+        );
         if change != crate::style::StyleChangeKind::SelfOnly {
             self.child_changed(key);
         }
@@ -732,9 +762,6 @@ impl LayoutJob {
                     }
                 }
             }
-        }
-        for anc in crossed {
-            self.state.txn.mark_dirty(anc);
         }
     }
 
@@ -786,13 +813,21 @@ impl LayoutJob {
         self.state.bookmarks.remove(&self.state.arena, &key);
         self.state.leaf_memos.remove(&key);
         self.ensure_txn_turn();
-        self.save_fields(key, false);
-        let mut crossed = Vec::new();
-        self.tree.set_text_style_local(key, style, &mut crossed);
-        self.state.txn.mark_dirty(key);
-        for anc in crossed {
-            self.state.txn.mark_dirty(anc);
+        if self.state.txn.active && !self.state.txn.inserted(key) {
+            if !self.tree.has_measured_leaf(key) {
+                self.state.txn.undo.push(TxnUndo::TextField {
+                    key,
+                    field: crate::style::TextFieldUndo::TextStyle(self.tree.stored_text_style(key)),
+                    old_epoch: self.tree.epoch(key),
+                });
+            } else {
+                self.save_fields(key, false);
+            }
         }
+        let txn = &mut self.state.txn;
+        self.tree
+            .set_text_style_inner(key, style, Some(&mut |anc| txn.mark_dirty(anc)));
+        self.state.txn.mark_dirty(key);
     }
 
     /// Update a node's paragraph line-clamp limit inside a turn, recording undo state.
@@ -804,7 +839,13 @@ impl LayoutJob {
         self.state.bookmarks.remove(&self.state.arena, &key);
         self.state.leaf_memos.remove(&key);
         self.ensure_txn_turn();
-        self.save_fields(key, false);
+        if self.state.txn.active && !self.state.txn.inserted(key) {
+            self.state.txn.undo.push(TxnUndo::TextField {
+                key,
+                field: crate::style::TextFieldUndo::ParagraphLimit(self.tree.paragraph_limit(key)),
+                old_epoch: self.tree.epoch(key),
+            });
+        }
         self.tree.set_paragraph_limit_local(key, limit);
         self.state.txn.mark_dirty(key);
     }
@@ -818,13 +859,17 @@ impl LayoutJob {
         self.state.bookmarks.remove(&self.state.arena, &key);
         self.state.leaf_memos.remove(&key);
         self.ensure_txn_turn();
-        self.save_fields(key, false);
-        let mut crossed = Vec::new();
-        self.tree.set_text_local(key, text, &mut crossed);
-        self.state.txn.mark_dirty(key);
-        for anc in crossed {
-            self.state.txn.mark_dirty(anc);
+        if self.state.txn.active && !self.state.txn.inserted(key) {
+            self.state.txn.undo.push(TxnUndo::TextField {
+                key,
+                field: crate::style::TextFieldUndo::Text(self.tree.stored_text(key)),
+                old_epoch: self.tree.epoch(key),
+            });
         }
+        let txn = &mut self.state.txn;
+        self.tree
+            .set_text_inner(key, text, Some(&mut |anc| txn.mark_dirty(anc)));
+        self.state.txn.mark_dirty(key);
     }
 
     pub fn txn_reparent(&mut self, key: NodeKey, parent: NodeKey, index: usize) {
@@ -853,14 +898,17 @@ impl LayoutJob {
         let old_parent_epoch = old_parent.map(|p| self.tree.epoch(p));
         let new_parent_epoch = self.tree.epoch(parent);
         if self.state.txn.active {
-            self.state.txn.undo.push(TxnUndo::Reparent {
-                key,
-                old_parent,
-                old_index,
-                old_parent_epoch,
-                new_parent: parent,
-                new_parent_epoch,
-            });
+            self.state
+                .txn
+                .undo
+                .push(TxnUndo::Reparent(Box::new(ReparentUndo {
+                    key,
+                    old_parent,
+                    old_index,
+                    old_parent_epoch,
+                    new_parent: parent,
+                    new_parent_epoch,
+                })));
         }
         if old_parent.is_none() && self.state.accepted_roots.contains_key(&key) {
             // A root given a parent: its layout as a root is retired, so that being a
@@ -872,16 +920,14 @@ impl LayoutJob {
                 self.state.arena.release(fragment);
             }
         }
-        let mut crossed = Vec::new();
-        self.tree.reparent_local(key, parent, index, &mut crossed);
+        let txn = &mut self.state.txn;
+        self.tree
+            .reparent_inner(key, parent, index, Some(&mut |anc| txn.mark_dirty(anc)));
         self.state.txn.mark_dirty(parent);
         if let Some(op) = old_parent {
             if op != parent {
                 self.state.txn.mark_dirty(op);
             }
-        }
-        for anc in crossed {
-            self.state.txn.mark_dirty(anc);
         }
     }
 
@@ -912,10 +958,12 @@ impl LayoutJob {
             self.state.txn.mark_dirty(p);
         }
         self.state.txn.removing = Some(Removing {
-            removed: Box::new(removed),
+            undo: Box::new(RemoveUndo {
+                removed,
+                observed,
+                accepted_root,
+            }),
             crossed,
-            observed,
-            accepted_root,
         });
     }
 
@@ -925,33 +973,24 @@ impl LayoutJob {
         let Some(mut removing) = self.state.txn.removing.take() else {
             return true;
         };
-        for &c in self.tree.orphan_children(&mut removing.removed) {
+        for &c in self.tree.orphan_children(&mut removing.undo.removed) {
             self.state.txn.mark_dirty(c);
         }
-        if !removing.removed.orphaned() {
+        if !removing.undo.removed.orphaned() {
             self.state.txn.removing = Some(removing);
             return false;
         }
-        let Removing {
-            removed,
-            crossed,
-            observed,
-            accepted_root,
-        } = removing;
-        let key = removed.key;
+        let Removing { undo, crossed } = removing;
+        let key = undo.removed.key;
         if self.state.txn.active {
-            self.state.txn.undo.push(TxnUndo::Remove {
-                removed,
-                observed,
-                accepted_root,
-            });
+            self.state.txn.undo.push(TxnUndo::Remove(undo));
             self.state.txn.removed_on_commit.push(key);
         } else {
             self.state.discard_node_caches(key);
-            if let Some(mut obs) = observed {
+            if let Some(mut obs) = undo.observed {
                 obs.release_all(&self.state.arena);
             }
-            if let Some((s, _, f)) = accepted_root {
+            if let Some((s, _, f)) = undo.accepted_root {
                 self.state.arena.release_space(s);
                 self.state.arena.release(f);
             }
@@ -995,7 +1034,15 @@ impl LayoutJob {
         self.state.last_root_run_serial = 0;
         let mut work = self.state.work();
         work.preserve_layout_root = true;
-        work.record_observations = true;
+        // A root's first layout records nothing below it, nor does any layout of it
+        // until it settles (LLP 1186.006 D2).
+        let deferred = self.state.deferred.roots.contains(&node);
+        work.record_observations = !deferred
+            && (self.state.accepted_roots.contains_key(&node)
+                || self.state.caches.observation(&node).is_some());
+        if !work.record_observations && !deferred {
+            self.state.deferred.roots.push(node);
+        }
         let root_q = Question { solver, node, kind };
         if self.state.bookmarks.get(&node).is_some()
             && !self.tree.style(node).display.is_grid_lanes()
@@ -1146,33 +1193,24 @@ impl LayoutJob {
                             );
                             if w.stack.is_empty() {
                                 self.state.last_root_run_serial = frame.run_serial;
-                            } else {
-                                self.record_observation(
-                                    frame.caller,
-                                    frame.node,
-                                    frame.solver_id,
-                                    frame.input,
-                                    answer,
-                                    Some(frame.run_serial),
-                                );
                             }
                         }
                         (FrameAnswer::Intrinsic(s), CacheInput::Intrinsic(k)) => {
                             if provisional.is_none() {
                                 cache.store_intrinsic(frame.solver_id, k, s);
                             }
-                            if !w.stack.is_empty() {
-                                self.record_observation(
-                                    frame.caller,
-                                    frame.node,
-                                    frame.solver_id,
-                                    frame.input,
-                                    answer,
-                                    Some(frame.run_serial),
-                                );
-                            }
                         }
                         _ => panic!("solver answered a different question"),
+                    }
+                    if !w.stack.is_empty() {
+                        self.record_observation(
+                            frame.caller,
+                            frame.node,
+                            frame.solver_id,
+                            frame.input,
+                            answer,
+                            Some(frame.run_serial),
+                        );
                     }
                     if let Some(parent) = w.stack.last_mut() {
                         parent.provisional = parent.provisional.max(provisional);
@@ -1243,9 +1281,46 @@ impl LayoutJob {
     /// Read the currently accepted fragment for `node` (works for both layout roots and
     /// short-circuited subtrees). Public for tests.
     pub fn accepted_fragment(&self, node: NodeKey) -> Option<FragmentId> {
-        self.state
-            .caches
-            .observation(&node)
-            .and_then(|o| o.accepted())
+        let recorded = |key: &NodeKey| {
+            self.state
+                .caches
+                .observation(key)
+                .and_then(|o| o.accepted())
+        };
+        if let Some(fragment) = recorded(&node) {
+            return Some(fragment);
+        }
+        if !self.tree.contains(node) {
+            return None;
+        }
+        // A first layout records no observation below its root (LLP 1186.006 D1). The box is
+        // found in the layout of its nearest ancestor that has one: from there, down the
+        // child lists to the fragment that names it. A positioned box is placed by its
+        // containing block, which can be above its parent, so each child list is searched
+        // for the deepest box still on the path.
+        let mut path = alloc::vec![node];
+        let mut fragment = loop {
+            let parent = self.tree.parent(*path.last()?)?;
+            if let Some(fragment) = recorded(&parent) {
+                break fragment;
+            }
+            path.push(parent);
+        };
+        let arena = self.arena();
+        while !path.is_empty() {
+            let (at, child) = arena.with(fragment, |f| {
+                f.children
+                    .iter()
+                    .filter_map(|placed| {
+                        let child = self.published_child(placed.fragment);
+                        let named = arena.with(child, |c| c.node);
+                        path.iter().position(|&n| n == named).map(|at| (at, child))
+                    })
+                    .min_by_key(|&(at, _)| at)
+            })?;
+            path.truncate(at);
+            fragment = child;
+        }
+        Some(fragment)
     }
 }

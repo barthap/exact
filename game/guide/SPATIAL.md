@@ -2,6 +2,26 @@
 
 # Spatial physics and pictures
 
+Use these with a game from [Write a game](../GUIDE.md).
+
+- [Build a compound and drive its load](#build-a-compound-and-drive-its-load): several colliders in one body, and a joint.
+- [Seal a mesh or hull](#seal-a-mesh-or-hull): check collision geometry and store it in the world.
+- [Light a native view](#light-a-native-view): calibrated light rigs and the effects that follow them.
+- [Cull static scenery per view](#cull-static-scenery-per-view): draw only what each camera can see.
+- [Lower the world resolution and keep the HUD sharp](#lower-the-world-resolution-and-keep-the-hud-sharp): scale the 3D picture alone.
+- [Draw a ripple at a world position](#draw-a-ripple-at-a-world-position): a post effect that reads depth.
+- [Share one mesh between near and distant views](#share-one-mesh-between-near-and-distant-views): two index ranges in one buffer.
+- [Pack static meshes for delivery](#pack-static-meshes-for-delivery): smaller model bakes.
+- [Catch a character walking in place](#catch-a-character-walking-in-place): test progress along a route.
+- [Layer a gesture over a run](#layer-a-gesture-over-a-run): two clips on one skeleton.
+- [Make a 3D scene look great](#make-a-3d-scene-look-great): lighting presets, shapes and effects.
+- [See which surfaces a post effect reaches](#see-which-surfaces-a-post-effect-reaches): paint the affected pixels.
+- [Compare several shots from one replay](#compare-several-shots-from-one-replay): grouped captures.
+- [Find the closest pass in an animation](#find-the-closest-pass-in-an-animation): clearance between moving parts.
+- [Check a boot between ticks](#check-a-boot-between-ticks): sample a joint during a tick.
+- [Draw a cable between two animated characters](#draw-a-cable-between-two-animated-characters): follow two joints each frame.
+- [Check the delivered pixels](#check-the-delivered-pixels): assert on a native screenshot.
+
 ## Build a compound and drive its load
 
 A body owns one entity per collider. For a deck and a rail, make two `BodyShape` values, offset the rail in the root's frame, and pass both to one `spawn_body`. With `exact_game_physics_3d` imported as `physics`, the placements look like this.
@@ -72,7 +92,7 @@ fn light_deck(renderer: &mut Renderer) -> Solid {
             .distance(40.0)
             .quality(ShadowQuality::High),
     );
-    solids.effects();
+    solids.effects_without_patterns();
     solids.dither_discard(false);
     let deck = solids.shape(Shape::cuboid(Vec3::new(0.82, 0.10, 0.65)));
     let teal = solids.material(
@@ -107,7 +127,7 @@ fn view_mood(view: &mut ViewTick<'_>) {
 
 Use the same ids in each entity's `Solid::new(deck, teal)` look. A fixed palette can name its slots and check the ids returned at producer setup.
 
-`Lighting` ships five physically calibrated rigs — `day()`, `golden_hour()`, `overcast()`, `twilight()`, and `night()` — each pairing a `Sun` (shadows on by default; call `.shadows(false)` if your producer has no cascades), opposing sky `Fill`, `Environment` sky/fog, matching `Atmosphere` (wind, horizon dusk glow, Fresnel rim), and recommended `exposure` EV. Use `lighting.present(out)` when you do not enable `solids.effects()` so `Atmosphere` is never linked.
+`Lighting` ships five physically calibrated rigs — `day()`, `golden_hour()`, `overcast()`, `twilight()`, and `night()` — each pairing a `Sun` (shadows on by default; call `.shadows(false)` if your producer has no cascades), opposing sky `Fill`, `Environment` sky/fog, matching `Atmosphere` (wind, horizon dusk glow, Fresnel rim), and recommended `exposure` EV. Use `lighting.present_with_atmosphere(out)` with either `solids.effects()` or `solids.effects_without_patterns()`. If the page uses no surface effects, call `lighting.present(out)` and omit `effects_list()`.
 
 `LookPreset` applies effects in linear-HDR order: `AmbientOcclusion` (horizon-based GTAO over scene depth before exposure) -> optional `ContactShadows` (screen-space sun grounding at sub-texel scale) -> `Grade` (linear EV exposure with a non-negative black floor) -> `Bloom` (selective glow only above the exposed threshold) -> `ToneMap::filmic()` -> `Vignette`. Use `apply_builtins(view)` with `post!(lit; builtins)` to omit `AmbientOcclusion`, `ContactShadows`, and `Bloom` completely from a web delivery.
 
@@ -410,10 +430,10 @@ to check its pixels, resizes and target lifetimes.
 ## Draw a ripple at a world position
 
 This post effect draws a ring that expands across visible surfaces for one
-second after an impact. Use it with a perspective lens. Dividing the near
-distance by `depth.x` gives the distance along the camera's forward axis.
-To measure along a unit ray, multiply by the length of the ray that advances
-one unit along that axis. The difference grows towards the edges of the view.
+second after an impact. With `GLOBALS` set, `post_world_ray(point, depth.x)`
+returns the pixel's ray in world space: its `origin`, unit `direction` and
+`distance` to the first surface. It works with perspective and orthographic
+lenses and with `Lens::with_shift`.
 
 ```rust
 use exact_game_core::{components, Data};
@@ -439,27 +459,11 @@ impl Effect for Ripple {
         out.vec4(self.impact);
     }
     const WGSL: &'static str = r#"
-struct Ray { eye: vec3f, direction: vec3f, distance: f32 }
-
-fn scene_ray(point: vec2f, depth: f32) -> Ray {
-    let m = transpose(exact_globals.view_proj);
-    let x = m[0].xyz;
-    let y = m[1].xyz;
-    let w = m[3].xyz;
-    let axes = mat3x3f(cross(y, w), cross(w, x), cross(x, y));
-    let basis = axes * (1.0 / dot(x, axes[0]));
-    let eye = basis * -vec3f(m[0].w, m[1].w, m[3].w);
-    let ndc = (point - 0.5) * vec2f(2.0, -2.0);
-    let ray = basis * vec3f(ndc, 1.0);
-    let scale = length(ray);
-    return Ray(eye, ray / scale, scale * m[2].w / depth);
-}
-
 fn effect(colour: vec4f, depth: vec4f, size: vec2f, point: vec2f, p: array<vec4f, 8>) -> vec4f {
     let age = p[0].x - p[1].w;
     if (depth.x == 0.0 || age < 0.0 || age >= 1.0) { return colour; }
-    let ray = scene_ray(point, depth.x);
-    let hit = ray.eye + ray.direction * ray.distance;
+    let ray = post_world_ray(point, depth.x);
+    let hit = ray.origin + ray.direction * ray.distance;
     let offset = abs(distance(hit, p[1].xyz) - age * 2.0);
     let ring = 1.0 - smoothstep(0.02, 0.08, offset);
     return vec4f(colour.rgb + vec3f(ring * (1.0 - age)), colour.a);
@@ -476,10 +480,18 @@ to its post producer. Import `exact_game_post::ViewPost` and call
 Pass the impact's world position and its start time in simulation seconds.
 Use `start = -1.0` for an empty slot.
 
-`scene_ray` inverts the clip X, Y and W rows together so it also works with
-`Lens::with_shift`. Skip sky pixels before dividing by depth. For an orthographic
-lens, follow the [aerial effect](../post/src/aerial.wgsl) and start each ray at
-its pixel on the near plane.
+The ray starts on the near plane, so `distance` is measured from there. An
+orthographic lens has its near plane 1000 metres behind the camera. In the sky
+`depth.x` is 0 and `distance` is `1e9`. An effect that needs only the
+direction can leave `DEPTH` unset, and a `.lit()` view then keeps no depth
+texture for it.
+
+Call `post_world_ray` directly from `effect` or a step's fragment function. A
+shader that nests calls more than four deep can crash some mobile drivers. The
+`post_` names belong to the engine.
+
+For fog or a light volume, integrate from 0 to `distance` along the ray and stop
+there, so that a wall hides what stands behind it.
 
 When a new impact replaces an old one, `Step` keeps the old position and start
 time together until phase one. Blending that slot would draw a ring between
@@ -686,6 +698,9 @@ Every lit-3D feature is opt-in so a game pays only for what it enables:
 - **Soft directional shadows & screen-space grounding:** `Shadows::new().quality(ShadowQuality::High)` upgrades sun cascades from 4-tap PCF to 12-tap IGN-rotated Vogel-disk PCF with UV-space receiver-plane depth bias (acne-free slopes) and 10% cascade cross-fading + outer fadeout; pair with opt-in `ContactShadows::sun(dir)` (`contact_shadows_list()`) and horizon-based GTAO `AmbientOcclusion` (`ao_list()`) to ground curbs, foliage, and architectural corners.
 
 - **Procedural PBR surface patterns & animated water (`solids.effects()`, `effects_list()`):** `Material::pattern(SurfacePattern::{Stone, Brick, Planks, Shingles, Stucco, Cobble, Grass, Water}, scale_m, strength)` applies world-space triplanar albedo, roughness variation, and analytic bump normals (or animated dual-scroll ripple normals and caustics for `Water`) with zero external texture files.
+- **Surface effects without patterns.** The `light_deck` example uses `solids.effects_without_patterns()` for clearcoat. This call selects the same shader and bake key as `solids.effects()` with no patterned materials. Registration panics if any of that producer's materials has a pattern other than `SurfacePattern::None`.
+
+  To let the linker omit the pattern library, use `effects_without_patterns()` in place of `effects()` on every `Solids` producer that needs surface effects. Call it before `solids.translucency()` or `solids.dither_discard(...)`. Either enables pattern support if called first.
 - **Beveled, architectural & organic `Shape` builders:** `Shape::beveled_cuboid` (edges catch sun specular highlights), `Shape::arch`, `Shape::gable_roof`, `Shape::wedge`, `Shape::extrude_polygon`, `Shape::lathe`, `Shape::heightfield`, `Shape::grass_tuft` (baked root-to-tip AO ready for `.sway(...)` + `.translucency(...)`), `Shape::boulder` (deterministic displaced icosphere rock), `Shape::canopy` (multi-lobe organic foliage crown with upward-biased normals and interior-to-crown AO), and `Shape::ribbon` (miter-bevel-capped swept path ribbon for streams, roads, and banners).
 - **Sky clouds, atmosphere & foliage translucency:** `Atmosphere::clouds = [coverage, softness, drift_speed, scale]` draws sunlit drifting clouds on the sky dome and reflects them in water and glossy surfaces (enabled automatically on `Lighting` presets). Combine with `Material::grid`, `Material::clearcoat`, `Material::sway`, `Material::rim`, `Material::surface_fx(SurfaceEffect::{Gold, Rainbow, Shocked})`, `solids.translucency()` + `Material::translucency(0.0..=1.0)` for backlit foliage/grass, and `solids.dither_discard(false)` to retain hardware early-Z / HSR on opaque surfaces.
 - **Image-based lighting (`solids.ibl(map)`):** load an HDRI sky & GGX specular reflection map with `EnvironmentMap::from_bytes(bytes)?`.
@@ -814,11 +829,12 @@ selects, temporarily use its blend weight to tint the scene magenta.
 Capture the same tick and camera angle with each mask.
 
 For example, take a custom `Effect` that reads depth and computes each
-pixel's world position, as in the [aerial effect](../post/src/aerial.wgsl).
+pixel's world position from `post_world_ray`, as in the
+[ripple](#draw-a-ripple-at-a-world-position). Name that position `world`.
 This example uses Y up and paving within 5 cm of zero. The cross product
 of changes in position across neighbouring pixels estimates the surface
 normal. Compute it before branching on depth so all neighbours take part.
-Keep `world` finite even for sky pixels, then exclude them from the mask.
+The position is finite even for sky pixels, so exclude them from the mask.
 
 ```wgsl
 let face = cross(dpdx(world), dpdy(world));
@@ -843,11 +859,11 @@ With `--grouped`, the inspector advances one simulation and reuses the GPU resou
   --shot late:90 --shot early:30 --shot again:90
 ```
 
-To replay the same input at every shot, append the script path to each name and tick, as in `--shot late:90:turn.script --shot early:30:turn.script`. The last event must be at or before the earliest shot. Events on that tick run before capture. With `--ticks 10,20,30 --input turn.script`, the first shot still runs without input.
+To replay the same input at every shot, append the script path to each name and tick, as in `--shot late:90:turn.script --shot early:30:turn.script`. Each shot shows the events through its tick, and events on that tick run before capture. A key can stay down across a shot. The last event must be at or before the latest shot. Without `--grouped` each shot is a separate run, and it refuses a script that continues past its tick. With `--ticks 10,20,30 --input turn.script`, the first shot still runs without input.
 
 Each script path gets its own host. Shots without a script share another. Each `--playtest` save always opens separately. If the host keeps a persistent save, omit `--grouped`.
 
-For a pixel comparison, use the same set of capture ticks on both runs. Earlier draws can affect later pixels even when the world hashes match. Reusing GPU resources can also change command digests. Omit `--grouped` to isolate each shot from earlier draws.
+For a pixel comparison, use the same set of capture ticks on both runs. Earlier draws can affect later pixels even when the world hashes match. Reusing GPU resources can also change command digests. Omit `--grouped` to isolate each shot from earlier draws. Each shot then needs a script that ends by its tick.
 
 ## Find the closest pass in an animation
 

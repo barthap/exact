@@ -149,6 +149,7 @@ final class AccessibilityChecks {
       return matches.count == 1 ? matches.first : nil
     }
     guard let line = element("line"), let guide = element("guide"),
+      let filter = element("standalone"), let advance = element("advance"),
       let button = element("inline"), let counter = element("counter") as? UILabel,
       let wrapped = element("wrapped"), let link = element("map"),
       let actions = element("actions"), let more = element("more"),
@@ -160,6 +161,13 @@ final class AccessibilityChecks {
     else {
       failures.append("missing or duplicate inline element")
       return finish()
+    }
+    let hint = step == 0 ? "Shows only favorites" : "Shows all items"
+    if filter.accessibilityLabel != "Favorites" || filter.accessibilityHint != hint {
+      failures.append("Expected Favorites with hint ‘\(hint)’ at step \(step)")
+    }
+    if advance.accessibilityHint != (step == 0 ? "Adds one" : nil) {
+      failures.append("Wrong Advance hint at step \(step)")
     }
     func checkHit(_ point: CGPoint, _ expected: UIView, _ name: String) {
       let selector = NSSelectorFromString("_accessibilityHitTest:withEvent:")
@@ -176,7 +184,7 @@ final class AccessibilityChecks {
           "accessibility missed \(name): \((hit as? UIView)?.accessibilityIdentifier ?? "nil")")
       }
     }
-    for paragraph in [line, plain, wrapped] {
+    for paragraph in [line, plain, wrapped, actions] {
       let point = paragraph.convert(CGPoint(x: 4, y: 9), to: window)
       checkHit(point, paragraph, paragraph.accessibilityIdentifier!)
       if window.hitTest(point, with: nil) === paragraph {
@@ -237,6 +245,24 @@ final class AccessibilityChecks {
     if step == 0 {
       let prefix = wrapped.convert(CGPoint(x: 4, y: 9), to: window)
       if window.hitTest(prefix, with: nil) === link { failures.append("link stole the prefix") }
+      let path = link.accessibilityPath ?? UIBezierPath(rect: link.accessibilityFrame)
+      let screen = window.screen.coordinateSpace
+      let second = wrapped.convert(CGPoint(x: 4, y: 30), to: window)
+      checkHit(second, link, "directions")
+      if #available(iOS 18.0, *) {
+        for (point, target) in [(prefix, wrapped), (second, link)] {
+          let local = wrapped.convert(point, from: window)
+          if wrapped.accessibilityHitTest(local, event: nil) as? UIView !== target {
+            failures.append("paragraph missed \(target.accessibilityIdentifier!)")
+          }
+        }
+      }
+      if path.contains(window.convert(prefix, to: screen))
+        || !path.contains(link.accessibilityActivationPoint)
+        || !path.contains(window.convert(second, to: screen))
+      {
+        failures.append("wrapped link must include both words and exclude See")
+      }
     }
     if counter.text != "Count: \(step)" { failures.append("wrong count after activation") }
     var frames: [String: String] = [:]

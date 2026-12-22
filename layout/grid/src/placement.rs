@@ -141,7 +141,7 @@ enum Phase {
 struct Occupancy {
     origin: [i64; 2],
     /// Bitset for columns `0..64` relative to `origin[0]`, indexed by `row - origin[1]`.
-    narrow: Vec<u64>,
+    narrow: tracks::SmallBuf<u64, 8>,
     /// Overflow for columns `>= 64` relative to `origin[0]`.
     wide: BTreeMap<[usize; 2], u64>,
 }
@@ -167,8 +167,8 @@ impl Occupancy {
         let c = (column - self.origin[0]) as usize;
         let r = (row - self.origin[1]) as usize;
         if c < 64 {
-            if r >= self.narrow.len() {
-                self.narrow.resize(r + 1, 0);
+            while self.narrow.len() <= r {
+                self.narrow.push(0);
             }
             self.narrow[r] |= 1u64 << c;
         } else {
@@ -176,14 +176,37 @@ impl Occupancy {
         }
     }
 
-    fn retire(&mut self, arena: &FragmentArena) {
-        self.narrow.clear();
-        arena.retire_values(core::mem::take(&mut self.wide));
-    }
-
     fn clear_step(&mut self) -> bool {
         self.narrow.clear();
         self.wide.pop_first().is_none()
+    }
+}
+
+// A late change of group must not copy earlier indices in one placement step.
+// Keep each group's first contiguous run as a range into the ordered items.
+#[derive(Default)]
+struct PlacementGroup {
+    first: core::ops::Range<usize>,
+    rest: Vec<usize>,
+}
+
+impl PlacementGroup {
+    fn push(&mut self, index: usize) {
+        if self.first.is_empty() {
+            self.first = index..index + 1;
+        } else if index == self.first.end {
+            self.first.end += 1;
+        } else {
+            self.rest.push(index);
+        }
+    }
+
+    fn get(&self, at: usize) -> Option<usize> {
+        if at < self.first.len() {
+            Some(self.first.start + at)
+        } else {
+            self.rest.get(at - self.first.len()).copied()
+        }
     }
 }
 
@@ -205,7 +228,7 @@ pub struct GridPlacement {
     ordered: BTreeMap<(i32, usize), Item>,
     order_zero: Vec<Item>,
     order_zero_cursor: usize,
-    queue: [Vec<usize>; 3],
+    queue: [PlacementGroup; 3],
     group: usize,
     index: usize,
     occupied: Occupancy,
@@ -218,14 +241,21 @@ pub struct GridPlacement {
     cursor: [i64; 2],
 }
 
+fn retire_map<K: 'static, V: 'static>(arena: &FragmentArena, map: &mut BTreeMap<K, V>) {
+    if !map.is_empty() {
+        arena.retire_values(core::mem::take(map));
+    }
+}
+
 impl GridPlacement {
     pub(crate) fn retire(&mut self, arena: &FragmentArena) {
-        arena.retire_values(core::mem::take(&mut self.ordered));
-        self.occupied.retire(arena);
-        arena.retire_values(core::mem::take(&mut self.locked_cursor));
-        arena.retire_values(core::mem::take(&mut self.dense_cursor));
-        for coverage in self.coverage.iter_mut().filter_map(Option::take) {
-            arena.retire_values(coverage);
+        retire_map(arena, &mut self.ordered);
+        self.occupied.narrow.clear();
+        retire_map(arena, &mut self.occupied.wide);
+        retire_map(arena, &mut self.locked_cursor);
+        retire_map(arena, &mut self.dense_cursor);
+        for mut coverage in self.coverage.iter_mut().filter_map(Option::take) {
+            retire_map(arena, &mut coverage);
         }
     }
 
@@ -294,19 +324,18 @@ impl GridPlacement {
         [start, end]: [GridLine; 2],
     ) -> [Option<i64>; 2] {
         use GridLine::*;
-        let line = |line| line_index(line, self.explicit[axis]);
-        let [start, end] = match (start, end) {
-            (Line(a), Line(b)) => {
-                let [a, b] = [line(a), line(b)];
-                [Some(a.min(b)), (a != b).then_some(a.max(b))]
+        let explicit = self.explicit[axis];
+        let lines = match (start, end) {
+            (Line(a), Auto) => [Some(line_index(a, explicit)), None],
+            (Auto, Line(b)) => [None, Some(line_index(b, explicit))],
+            _ => {
+                // Coincident lines span one track. Only an edge outside
+                // the finished grid falls back to its padding edge.
+                let (start, span) = placement([start, end], explicit);
+                [start, start.map(|n| n + span)]
             }
-            (Line(a), Span(n)) => [Some(line(a)), Some(line(a) + i64::from(n.max(1)))],
-            (Span(n), Line(b)) => [Some(line(b) - i64::from(n.max(1))), Some(line(b))],
-            (Line(a), Auto) => [Some(line(a)), None],
-            (Auto, Line(b)) => [None, Some(line(b))],
-            _ => [None; 2],
         };
-        [start, end].map(|line| line.filter(|v| (self.first[axis]..=self.end[axis]).contains(v)))
+        lines.map(|line| line.filter(|v| (self.first[axis]..=self.end[axis]).contains(v)))
     }
 
     /// Column and row line pairs for in-flow items in order-modified document order.
@@ -336,7 +365,8 @@ impl GridPlacement {
                             self.order_zero = core::mem::take(&mut self.items);
                             self.order_zero_cursor = 0;
                             for q in &mut self.queue {
-                                q.clear();
+                                q.first = 0..0;
+                                q.rest.clear();
                             }
                             self.items
                                 .reserve(self.order_zero.len() + self.ordered.len());
@@ -420,7 +450,7 @@ impl GridPlacement {
                 }
             }
             Phase::Start => {
-                let Some(&index) = self.queue[self.group].get(self.index) else {
+                let Some(index) = self.queue[self.group].get(self.index) else {
                     if self.group == 2 {
                         self.phase = Phase::ClearOccupancy;
                         return Ok(false);
@@ -445,7 +475,7 @@ impl GridPlacement {
                 match self.group {
                     0 => {
                         let placed = axes.map(Option::unwrap);
-                        if self.queue[1].is_empty() && self.queue[2].is_empty() {
+                        if self.queue[1].first.is_empty() && self.queue[2].first.is_empty() {
                             // No auto-placed items will ever probe occupancy, so skip
                             // cell-by-cell occupancy bitset marking for O(1) definite placement.
                             self.items[index].start = placed;
@@ -490,11 +520,12 @@ impl GridPlacement {
                 self.phase = Phase::Probe(Candidate::new(start));
             }
             Phase::Probe(candidate) => {
-                let item = self.items[self.queue[self.group][self.index]];
+                let item = self.items[self.queue[self.group].get(self.index).unwrap()];
                 self.phase = self.probe(candidate, item)?;
             }
             Phase::Mark(mut candidate) => {
-                let item = &mut self.items[self.queue[self.group][self.index]];
+                let idx = self.queue[self.group].get(self.index).unwrap();
+                let item = &mut self.items[idx];
                 for _ in 0..CELLS_PER_CHARGE {
                     self.occupied.set(candidate.cell);
                     if candidate.advance(item.span) {
@@ -506,7 +537,7 @@ impl GridPlacement {
                 self.phase = Phase::Mark(candidate);
             }
             Phase::Placed => {
-                let item = self.items[self.queue[self.group][self.index]];
+                let item = self.items[self.queue[self.group].get(self.index).unwrap()];
                 for axis in 0..2 {
                     self.end[axis] = extent_after(
                         self.first[axis],
@@ -543,7 +574,7 @@ impl GridPlacement {
                 self.phase = Phase::Start;
             }
             Phase::LockRows(row) => {
-                let item = self.items[self.queue[self.group][self.index]];
+                let item = self.items[self.queue[self.group].get(self.index).unwrap()];
                 let end = item.start[minor] + item.span[minor];
                 self.locked_cursor
                     .entry(row)
@@ -583,13 +614,17 @@ impl GridPlacement {
             }
             if candidate.cell == candidate.start {
                 for axis in 0..2 {
-                    extent_after(
-                        self.first[axis],
-                        self.end[axis],
-                        candidate.start[axis],
-                        item.span[axis],
-                        self.max_tracks,
-                    )?;
+                    if candidate.start[axis] < self.first[axis]
+                        || candidate.start[axis].saturating_add(item.span[axis]) > self.end[axis]
+                    {
+                        extent_after(
+                            self.first[axis],
+                            self.end[axis],
+                            candidate.start[axis],
+                            item.span[axis],
+                            self.max_tracks,
+                        )?;
+                    }
                 }
             }
             if self.occupied.is_set(candidate.cell) {

@@ -16,7 +16,7 @@ const MAX_BLOCK_INLINE_DEPTH: u8 = 12;
 fn reusable_child_style_ok(cs: &BoxStyle, info: &NodeInfo<'_>) -> bool {
     matches!(cs.position, Position::Static | Position::Relative)
         && plain_placement(cs)
-        && cs.columns.is_none()
+        && cs.block.is_none()
         && !info.has_text
         && info.deps.nan_lengths == 0
         && matches!(
@@ -123,8 +123,9 @@ fn try_answer_cold_block_inner(
         || (s.display == Display::Inline
             && matches!(s.position, Position::Absolute | Position::Fixed)))
         || s.writing != Writing::default()
+        || info.deps.viewport != 0
         || s.aspect_ratio.is_some()
-        || s.columns.is_some()
+        || s.block.is_some()
         || s.uses_intrinsic_keyword(0)
         || s.is_scroll_container()
         || !matches!(s.overflow[0], Overflow::Visible | Overflow::Clip)
@@ -487,6 +488,7 @@ fn try_answer_cold_block_inner(
                 ineligible: false,
                 measure_unconstrained_block: false,
                 intrinsic_sizes: shrink_intrinsics.get(child_idx).copied().flatten(),
+                max_content_only: false,
             });
         }
         let item = PlacedChild {
@@ -882,6 +884,7 @@ fn solve_abs_only_block(
                 ineligible: false,
                 measure_unconstrained_block: false,
                 intrinsic_sizes: None,
+                max_content_only: false,
             });
         }
         if has_scrollable_area(f_ov) {

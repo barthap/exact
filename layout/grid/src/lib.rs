@@ -39,7 +39,7 @@ pub use placement::{project_subgrid_axis, GridPlacement, MAX_GRID_TRACKS};
 use position::Positioned;
 pub use repeat::auto_repeat_count;
 use repeat::RepeatPlan;
-use simple_inline::support::ChildFragments;
+use simple_inline::support::{retire_fragments, ChildFragments};
 use sizing::{AxisSizing, Progress};
 use style::{as_self, resolve_alignment, ContentAlign};
 use tracks::{unit, Contribution};
@@ -87,15 +87,14 @@ struct RowMeasured {
 impl RowMeasured {
     fn retire(rows: &mut Vec<Option<Self>>, arena: &FragmentArena) {
         if !rows.is_empty() {
-            let held = arena.clone();
-            let ids: Vec<FragmentId> = core::mem::take(rows)
-                .into_iter()
-                .flatten()
-                .map(|rm| rm.id)
-                .collect();
-            if !ids.is_empty() {
-                arena.retire_values(ids.into_iter().map(move |id| held.release(id)));
-            }
+            retire_fragments(
+                arena,
+                core::mem::take(rows)
+                    .into_iter()
+                    .flatten()
+                    .map(|r| r.id)
+                    .collect(),
+            );
         }
     }
 }
@@ -196,13 +195,13 @@ impl Drop for GridFrame {
             return;
         };
         if self.laid_out_held_from < self.laid_out.len() {
-            let held = arena.clone();
-            let ids: Vec<FragmentId> = self
-                .laid_out
-                .drain(self.laid_out_held_from..)
-                .map(|item| item.id)
-                .collect();
-            arena.retire_values(ids.into_iter().map(move |id| held.release(id)));
+            retire_fragments(
+                arena,
+                self.laid_out
+                    .drain(self.laid_out_held_from..)
+                    .map(|item| item.id)
+                    .collect(),
+            );
         }
         RowMeasured::retire(&mut self.row_measured, arena);
         if let Some(placement) = &mut self.placement {
@@ -372,6 +371,7 @@ impl GridFrame {
         // preferred size and maximum (CSS Tables 3 §3.9–10).
         if style.display == Display::Table {
             sizing.fit.table_max = Some(LayoutSum::ZERO);
+            sizing.fit.table_rows = axis == 1;
             sizing.fit.intrinsic_bounds[0] |= axis == 1 || basis.is_some();
         }
         sizing.fit_range =
@@ -393,6 +393,12 @@ impl GridFrame {
 
     fn range(&self, item: Item, axis: usize) -> core::ops::Range<usize> {
         item.range(axis, self.placement.as_ref().unwrap().first[axis])
+    }
+
+    fn allows_baseline_sharing(&self, axis: usize, display: Display) -> bool {
+        axis == 0
+            || display == Display::TableCell
+            || !self.placement.as_ref().unwrap().has_table_cells
     }
 
     fn child_question(ctx: &StepContext<'_>, node: NodeKey, kind: QuestionKind) -> FrameStep {
@@ -796,6 +802,7 @@ impl GridFrame {
             let last = align == AlignSelf::LastBaseline;
             let lines = measured_baseline.unwrap_or_default();
             if (last || align == AlignSelf::Baseline)
+                && self.allows_baseline_sharing(axis, style.display)
                 && !logical_edges(parent.writing, style.margin)[axis].contains(&LengthValue::Auto)
                 && !cyclic_baseline(style, child_axis, lines, last, calc)
             {
@@ -1041,7 +1048,7 @@ impl GridFrame {
             };
             let track = self.range(item, axis);
             let style = ctx.tree.style(item.node);
-            if cyclic_baseline(
+            let cyclic = cyclic_baseline(
                 style,
                 axis ^ usize::from(geometry.space.orthogonal_flow),
                 lines,
@@ -1050,8 +1057,8 @@ impl GridFrame {
             ) && self.axes[axis]
                 .as_ref()
                 .unwrap()
-                .intrinsic_or_flexible(&track)
-            {
+                .intrinsic_or_flexible(&track);
+            if cyclic || !self.allows_baseline_sharing(axis, style.display) {
                 geometry.align[axis] = if use_end {
                     AlignSelf::End
                 } else {
@@ -1413,6 +1420,15 @@ impl SolverFrame for GridFrame {
 
     fn allows_cold_inline_dispatch(&self) -> bool {
         true
+    }
+
+    fn try_answer_inline(
+        &self,
+        kind: &QuestionKind,
+        ctx: &StepContext<'_>,
+        budget: &mut Budget,
+    ) -> Option<Result<FrameAnswer, LayoutRefusal>> {
+        simple_inline::support::try_answer_empty_grid(kind, ctx, budget)
     }
 
     fn try_answer_cold_inline(
