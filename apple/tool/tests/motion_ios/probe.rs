@@ -635,6 +635,7 @@ final class DeferredView: UIView {{
 @MainActor
 final class SessionView: UIView {{
   var snapshot: Snapshot?
+  var acknowledgement: CFRunLoopObserver?
   var views: [UInt32: UIView] = [:]
   var layers: [UInt32: CALayer] = [:]
   var paintCache: [ObjectIdentifier: (ExactScenePaint, CGSize, Int)] = [:]

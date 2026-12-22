@@ -336,17 +336,10 @@ final class MotionHost: NSObject {
 
     CATransaction.begin()
     CATransaction.setCompletionBlock { [weak self, weak ghost] in
-      let finish: () -> Void = {
-        MainActor.assumeIsolated {
-          self?.activeGhosts.removeValue(forKey: ghostId)
-          ghost?.removeAllAnimations()
-          ghost?.removeFromSuperlayer()
-        }
-      }
-      if Thread.isMainThread {
-        finish()
-      } else {
-        DispatchQueue.main.async(execute: finish)
+      finishMotionOnMain {
+        self?.activeGhosts.removeValue(forKey: ghostId)
+        ghost?.removeAllAnimations()
+        ghost?.removeFromSuperlayer()
       }
     }
     var initialExitPose = MotionPose()
@@ -724,7 +717,7 @@ final class MotionHost: NSObject {
       bgLayer.backgroundColor = targetBg
       edge.add(
         bgLayer, "backgroundColor", from: oldBg ?? UIColor.clear.cgColor,
-        to: targetBg ?? UIColor.clear.cgColor)
+        to: targetBg ?? UIColor.clear.cgColor, waitingFor: session.acknowledgement)
     }
 
     CATransaction.commit()

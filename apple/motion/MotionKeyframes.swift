@@ -1,5 +1,13 @@
 import UIKit
 
+func finishMotionOnMain(_ action: @escaping @MainActor () -> Void) {
+  if Thread.isMainThread {
+    MainActor.assumeIsolated { action() }
+  } else {
+    DispatchQueue.main.async { action() }
+  }
+}
+
 final class MotionCompletionDelegate: NSObject, CAAnimationDelegate {
   weak var host: MotionHost?
   let nodeId: UInt32
@@ -15,19 +23,12 @@ final class MotionCompletionDelegate: NSObject, CAAnimationDelegate {
 
   func animationDidStop(_ anim: CAAnimation, finished flag: Bool) {
     guard flag else { return }
-    let finish: () -> Void = {
-      MainActor.assumeIsolated {
-        self.host?.handleEnterSpecCompleted(
-          nodeId: self.nodeId,
-          specIndex: self.specIndex,
-          runToken: self.runToken
-        )
-      }
-    }
-    if Thread.isMainThread {
-      finish()
-    } else {
-      DispatchQueue.main.async(execute: finish)
+    finishMotionOnMain {
+      self.host?.handleEnterSpecCompleted(
+        nodeId: self.nodeId,
+        specIndex: self.specIndex,
+        runToken: self.runToken
+      )
     }
   }
 }
@@ -61,32 +62,25 @@ final class MotionExitDelayDelegate: NSObject, CAAnimationDelegate {
 
   func animationDidStop(_ anim: CAAnimation, finished flag: Bool) {
     guard flag else { return }
-    let finish: () -> Void = {
-      MainActor.assumeIsolated {
-        guard let ghost = self.ghost, ghost.superlayer != nil else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        let prefix = "exact.keyframe.\(self.specIndex)."
-        for key in ghost.animationKeys() ?? [] where key.hasPrefix(prefix) {
-          ghost.removeAnimation(forKey: key)
-        }
-        MotionHost.pruneGhostKeys(ghost, before: self.specIndex, keyPaths: self.overriddenPaths)
-        if let op = self.opacity {
-          ghost.opacity = op
-        }
-        if let t = self.transform {
-          ghost.transform = t
-        }
-        if self.hasBackground {
-          ghost.backgroundColor = self.background
-        }
-        CATransaction.commit()
+    finishMotionOnMain {
+      guard let ghost = self.ghost, ghost.superlayer != nil else { return }
+      CATransaction.begin()
+      CATransaction.setDisableActions(true)
+      let prefix = "exact.keyframe.\(self.specIndex)."
+      for key in ghost.animationKeys() ?? [] where key.hasPrefix(prefix) {
+        ghost.removeAnimation(forKey: key)
       }
-    }
-    if Thread.isMainThread {
-      finish()
-    } else {
-      DispatchQueue.main.async(execute: finish)
+      MotionHost.pruneGhostKeys(ghost, before: self.specIndex, keyPaths: self.overriddenPaths)
+      if let op = self.opacity {
+        ghost.opacity = op
+      }
+      if let t = self.transform {
+        ghost.transform = t
+      }
+      if self.hasBackground {
+        ghost.backgroundColor = self.background
+      }
+      CATransaction.commit()
     }
   }
 }
@@ -320,7 +314,10 @@ extension MotionHost: AppleKeyframeTracks {
       release == nil ? (layer.presentation() ?? layer) : layer
     }
 
-    func add(_ layer: CALayer, _ path: String, from: Any, to: Any) {
+    func add(
+      _ layer: CALayer, _ path: String, from: Any, to: Any,
+      waitingFor frame: CFRunLoopObserver? = nil
+    ) {
       let key = "exact.press." + path
       guard animated else {
         layer.removeAnimation(forKey: key)
@@ -336,12 +333,11 @@ extension MotionHost: AppleKeyframeTracks {
         anim.fillMode = .backwards
       }
       if tap && path == "backgroundColor" && !CFEqual(from as CFTypeRef, to as CFTypeRef) {
-        // A pending frame can queue the selection update during acknowledgement.
-        // Resume behind that update only if the same release still owns the fill.
+        // A moving bar can delay acknowledgement, which queues the selection update.
         let pending = FillRelease()
         anim.delegate = pending
         anim.speed = 0
-        afterFrameCommit { [weak layer] in
+        afterFrameCommit(waitingFor: frame) { [weak layer] in
           DispatchQueue.main.async {
             guard let layer, layer.animation(forKey: key)?.delegate === pending else { return }
             anim.delegate = nil

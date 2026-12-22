@@ -166,26 +166,45 @@ pub(super) fn checks() -> String {
   check(paintLayer.animation(forKey: pressFillKey) == nil,
     "a queued release hid the new selection")
   paintLayer.backgroundColor = oldFill
-  // The pending frame acknowledgement queues a take before the frame commits.
+  // A moving bar can defer acknowledgement for more than one commit.
   paintLayer.speed = 0
-  var followUp = false
-  let ack = CFRunLoopObserverCreateWithHandler(
-    nil, CFRunLoopActivity.beforeWaiting.rawValue, false, 1_500_000
-  ) {{ _, _ in
-    DispatchQueue.main.async {{
-      check(paintLayer.animation(forKey: pressFillKey)?.speed == 0,
-        "the release ran before the pending frame delivered its selection")
-      paintLayer.backgroundColor = pressedFill
-      session.syncMotionApply([btnId])
-      followUp = true
+  for deferrals in [0, 2] {{
+    var allowAck = false
+    var waits = 0
+    var followUp = false
+    let ack = CFRunLoopObserverCreateWithHandler(
+      nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 1_500_000
+    ) {{ observer, _ in
+      if !allowAck {{
+        waits += 1
+        return
+      }}
+      CFRunLoopObserverInvalidate(observer)
+      session.acknowledgement = nil
+      DispatchQueue.main.async {{
+        check(paintLayer.animation(forKey: pressFillKey)?.speed == 0,
+          "the release ran before the pending frame delivered its selection")
+        paintLayer.backgroundColor = pressedFill
+        session.syncMotionApply([btnId])
+        followUp = true
+      }}
     }}
+    session.acknowledgement = ack
+    CFRunLoopAddObserver(CFRunLoopGetMain(), ack, .commonModes)
+    paintLayer.backgroundColor = oldFill
+    triggerEvent(control, .touchDown)
+    triggerEvent(control, .touchUpInside)
+    for _ in 0..<deferrals {{
+      drainTap()
+      check(!followUp && paintLayer.animation(forKey: pressFillKey)?.speed == 0,
+        "the fill resumed while a bar still deferred acknowledgement")
+    }}
+    check(waits >= deferrals, "the bar did not hold the pending frame")
+    allowAck = true
+    drainTap()
+    check(followUp && paintLayer.animation(forKey: pressFillKey) == nil,
+      "a late release hid the selection after presentation")
   }}
-  CFRunLoopAddObserver(CFRunLoopGetMain(), ack, .commonModes)
-  triggerEvent(control, .touchDown)
-  triggerEvent(control, .touchUpInside)
-  drainTap()
-  check(followUp && paintLayer.animation(forKey: pressFillKey) == nil,
-    "a late release hid the selection after presentation")
   paintLayer.backgroundColor = oldFill
   triggerEvent(control, .touchDown)
   triggerEvent(control, .touchUpInside)
