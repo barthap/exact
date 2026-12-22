@@ -69,7 +69,7 @@ component Search:
 ```
 
 - Every host sends `focus` and `blur`. The web, iOS, macOS and Linux carry out `focus("id")` and `blur()`. Android accepts them, but does not move focus yet.
-- `selectText("id")` selects a field's text on the web and macOS. `setSelectionRange` and `setRangeText`, and the `select` and `selectionchange` events, are web only.
+- `selectText("id")`, `setSelectionRange("id", start, end[, direction])` and `setRangeText("id", text[, start, end[, mode]])` work on the web, iOS, macOS and Linux (iOS refuses the `direction` argument of `setSelectionRange`). `selectionchange` fires on the web, iOS and macOS (and on selectable `text` on the web and macOS), while `select` is web only.
 
 ## Keyboard
 
@@ -306,7 +306,7 @@ The web, iOS, Android, Linux and macOS support reordering within a list. On macO
 | `hover` | With `true` and `false` as the pointer enters and leaves | Yes | Yes | Yes | Not yet | Yes |
 | `pan` | With the distance moved | Yes | Yes | Yes | Refused | Refused |
 | `pointerdown`, `pointermove`, `pointerup` | With a `PointerEvent` | Yes | Refused | Yes | Refused | Refused |
-| `wheel` | With a `WheelEvent` | Yes | Refused | Refused | Refused | Refused |
+| `wheel` | With a `WheelEvent` | Yes | Refused | Yes | Refused | Refused |
 
 "Not yet" means that `exact check` accepts the event, but the host does not send it yet.
 
