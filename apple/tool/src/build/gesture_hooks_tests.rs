@@ -60,6 +60,25 @@ fn outer_shadows_follow_opacity_with_or_without_motion() {
 }
 
 #[test]
+fn a_material_joins_layout_only_when_both_presenters_are_linked() {
+    for material in [false, true] {
+        for transform in [false, true] {
+            let mut links = String::new();
+            SwiftHooks {
+                material,
+                transform,
+                ..SwiftHooks::default()
+            }
+            .emit(&mut links);
+            assert_eq!(
+                links.contains("func materialBackdropLayer("),
+                material && transform
+            );
+        }
+    }
+}
+
+#[test]
 fn gesture_samples_and_motion_channels_link_only_together() {
     for (gestures, motion) in [(false, false), (true, false), (false, true), (true, true)] {
         let mut links = String::new();

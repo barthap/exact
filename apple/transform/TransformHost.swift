@@ -3,6 +3,7 @@ import UIKit
 
 @inline(__always)
 private func outerShadowLayers<T: UIView>(_: T, _: UInt32) -> [CALayer] { [] }
+private func materialBackdropLayer<T: UIView>(_: T, _: UInt32) -> CALayer? { nil }
 
 @MainActor
 func wantsContinuousClip(_ host: SessionView, _ id: UInt32) -> Bool {
@@ -338,6 +339,13 @@ private final class PresentationPolicy {
   private var previous: [ObjectIdentifier: [String: CGFloat]] = [:]
   private var layers: [CALayer] = []
   private var fadingShadows: [CALayer] = []
+  private var backdrop: CALayer? {
+    willSet {
+      guard let backdrop, backdrop !== newValue else { return }
+      previous[ObjectIdentifier(backdrop)] = nil
+      for key in keys[5...8] { backdrop.removeAnimation(forKey: "exact." + key) }
+    }
+  }
   private let keys = [
     "transform.scale.x", "transform.scale.y", "opacity", "transform.translation.x",
     "transform.translation.y", "bounds.size.height", "position.y", "bounds.size.width",
@@ -358,6 +366,7 @@ private final class PresentationPolicy {
   private func clearAnimations() {
     background?.cancel()
     background = nil
+    backdrop = nil
     for layer in layers {
       if row.continuous != 0 { layer.cornerCurve = .circular }
       for key in keys { layer.removeAnimation(forKey: "exact." + key) }
@@ -413,8 +422,13 @@ private final class PresentationPolicy {
     if !transformsOnly && row.transitions & 2 != 0 {
       fadingShadows = outerShadowLayers(host, row.node)
     }
-    for layer in layers {
-      if row.continuous != 0 { layer.cornerCurve = .continuous }
+    // The material fills the box in local coordinates. Its parent already carries the fade and transform.
+    if !transformsOnly, row.transitions & 24 != 0 {
+      backdrop = materialBackdropLayer(host, row.node)
+      if let backdrop { next.append(backdrop) }
+    }
+    for layer in next {
+      if row.continuous != 0, layer !== backdrop { layer.cornerCurve = .continuous }
       guard row.transitions != 0 else { continue }
       let id = ObjectIdentifier(layer)
       var values = previous[id] ?? [:]
@@ -475,7 +489,9 @@ private final class PresentationPolicy {
           update(keys[4], layer.transform.m42, row.translate_timing)
         }
       } else {
-        if row.transitions & 2 != 0 { update(keys[2], CGFloat(layer.opacity), row.opacity_timing) }
+        if row.transitions & 2 != 0, layer !== backdrop {
+          update(keys[2], CGFloat(layer.opacity), row.opacity_timing)
+        }
         if row.transitions & 16 != 0 {
           cancelFoldAnimations(host, layer, verticalOnly: false)
           update(keys[5], layer.bounds.height, row.layout_timing, layout: true)

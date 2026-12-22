@@ -1,7 +1,79 @@
 import UIKit
 
 extension SessionView {
+  private func checkBackdrop(_ snapshot: Snapshot, _ check: (Bool, String) -> Void) {
+    let id: UInt32 = 90
+    let host = UIView(frame: CGRect(x: 10, y: 20, width: 160, height: 40))
+    let glass = UIVisualEffectView(effect: nil)
+    host.layer.speed = 0
+    host.layer.timeOffset = 10
+    host.addSubview(glass)
+    addSubview(host)
+    views[id] = host
+    backdrops[id] = glass.layer
+    defer {
+      retireTransform(id)
+      backdrops[id] = nil
+      views[id] = nil
+      snapshot.transform = nil
+      host.removeFromSuperview()
+    }
+    var row = ExactSceneTransform()
+    row.node = id
+    row.transitions = 1 | 2 | 16
+    row.layout_timing.duration = 1
+    row.height_timing.duration = 1
+    row.scale_timing.duration = 1
+    row.opacity_timing.duration = 1
+    let presenter = TransformHost.ensure(on: self)
+    func resize(_ width: CGFloat, _ height: CGFloat, scale: Float = 1) {
+      row.scale = scale
+      host.bounds.size = CGSize(width: width, height: height)
+      glass.frame = host.bounds
+      host.layer.opacity = scale
+      snapshot.transform = row
+      presenter.sync(id, on: self)
+      presenter.finish(in: self)
+      CATransaction.flush()
+    }
+    func follows(_ width: CGFloat, _ height: CGFloat) -> Bool {
+      guard let face = host.layer.presentation(), let effect = glass.layer.presentation() else {
+        return false
+      }
+      return abs(face.bounds.width - width) < 1 && abs(face.bounds.height - height) < 1
+        && abs(effect.bounds.width - width) < 1 && abs(effect.bounds.height - height) < 1
+        && abs(effect.frame.minX) < 1 && abs(effect.frame.minY) < 1
+    }
+    resize(160, 40)
+    resize(240, 80, scale: 0.8)
+    host.layer.timeOffset += 0.5
+    CATransaction.flush()
+    check(follows(200, 60), "the material jumped to the final size")
+    check(
+      glass.layer.animation(forKey: "exact.opacity") == nil
+        && glass.layer.animation(forKey: "exact.transform.scale.x") == nil,
+      "a material repeated its parent's fade or scale")
+    resize(160, 40)
+    host.layer.timeOffset += 0.5
+    CATransaction.flush()
+    check(follows(180, 50), "the material jumped on reversal")
+    backdrops[id] = nil
+    resize(160, 40)
+    check(glass.layer.animation(forKey: "exact.bounds.size.width") == nil, "retired material grew")
+    backdrops[id] = glass.layer
+    row.transitions = 8
+    resize(160, 40)
+    resize(160, 60)
+    host.layer.timeOffset += 0.5
+    CATransaction.flush()
+    check(follows(160, 50), "the material missed a height transition")
+    row.height_timing.curve = .max
+    resize(160, 60)
+    check(follows(160, 60), "disabling height left an animated material")
+  }
+
   func checkVoice(_ snapshot: Snapshot, _ check: (Bool, String) -> Void) {
+    checkBackdrop(snapshot, check)
     let id: UInt32 = 89
     let button = UIButton(frame: CGRect(x: 20, y: 120, width: 100, height: 44))
     button.setTitle("Voice", for: .normal)

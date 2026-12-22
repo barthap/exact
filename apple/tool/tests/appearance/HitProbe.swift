@@ -19,6 +19,9 @@ func bindLinkDestination(_: SessionView, _: UIView) {}
   }
   return ScrollPolicyPan(target: nil, action: nil)
 }
+@MainActor func materialBackdropLayer(_ view: SessionView, _ id: UInt32) -> CALayer? {
+  view.backdrops[id]
+}
 @MainActor func outerShadowLayers(_ view: SessionView, _ id: UInt32) -> [CALayer] {
   if CommandLine.arguments.contains("--omit-fade-shadow") { return [] }
   return view.shadows[id] ?? []
@@ -133,6 +136,7 @@ func observeLaunchForeground(_ screen: ScreenController) {}
 typealias PlatformLabel = UILabel
 final class SessionView: UIView {
   var moves: [CGFloat] = []
+  var backdrops: [UInt32: CALayer] = [:]
   var shadows: [UInt32: [CALayer]] = [:]
   let identity: UInt64
   var snapshot: Snapshot? = Snapshot()

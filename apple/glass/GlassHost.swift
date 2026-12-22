@@ -138,6 +138,8 @@ final class GlassHost {
     objc_setAssociatedObject(view, assocKey(), nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
   }
 
+  func backdrop(for id: UInt32) -> CALayer? { entries[id]?.effectView.layer }
+
   /// Return the container view that children of `view` should mount into when `view` hosts a
   /// `glassGroup` (`UIGlassContainerEffect`) or material (`UIVisualEffectView.contentView`).
   func mountTarget(for view: UIView) -> UIView {
@@ -155,7 +157,6 @@ final class GlassHost {
       return
     }
     guard let row: ExactSceneMaterial = snapshot.row(id, .material) else {
-      clearButtonStyleIfNeeded(id, view: hostView)
       retire(id, restoringTo: hostView, on: session)
       return
     }
@@ -168,14 +169,12 @@ final class GlassHost {
       applyButtonStyle(button, id: id, row: row, session: session)
       return
     }
-    clearButtonStyleIfNeeded(id, view: hostView)
-
     let isGroup = row.group != 0
-    let hasMaterial = row.material != 0
-    guard isGroup || hasMaterial else {
+    guard isGroup || row.material != 0 else {
       retire(id, restoringTo: hostView, on: session)
       return
     }
+    clearButtonStyle(id, view: hostView)
 
     let isInteractive: Bool
     switch row.interactive {
@@ -187,11 +186,19 @@ final class GlassHost {
     }
 
     let entry: Entry
-    var containerChanged = false
     if let existing = entries[id], existing.isGroup == isGroup,
       existing.effectView.superview === hostView
     {
       entry = existing
+      if entry.effectView.frame != hostView.bounds {
+        entry.effectView.frame = hostView.bounds
+      }
+      if entry.effectView.contentView.tag != Int(id) {
+        entry.effectView.contentView.tag = Int(id)
+      }
+      if !entry.effectView.isUserInteractionEnabled {
+        entry.effectView.isUserInteractionEnabled = true
+      }
     } else {
       if let old = entries.removeValue(forKey: id) {
         reparentChildren(from: old.effectView.contentView, to: hostView)
@@ -211,20 +218,6 @@ final class GlassHost {
       refreshGradient(hostView, keepBounds: true)
       entry = Entry(effectView: ev, isGroup: isGroup)
       entries[id] = entry
-      containerChanged = true
-    }
-
-    if entry.effectView.frame != hostView.bounds {
-      entry.effectView.frame = hostView.bounds
-    }
-    if entry.effectView.contentView.tag != Int(id) {
-      entry.effectView.contentView.tag = Int(id)
-    }
-    if !entry.effectView.isUserInteractionEnabled {
-      entry.effectView.isUserInteractionEnabled = true
-    }
-
-    if containerChanged {
       session.remountMaterialChildren(of: id)
     }
 
@@ -305,7 +298,7 @@ final class GlassHost {
       return
     }
     if let parent {
-      clearButtonStyleIfNeeded(id, view: parent)
+      clearButtonStyle(id, view: parent)
     } else {
       styledButtons.remove(id)
     }
@@ -329,10 +322,6 @@ final class GlassHost {
   }
 
   func clearButtonStyle(_ id: UInt32, view: UIView) {
-    clearButtonStyleIfNeeded(id, view: view)
-  }
-
-  private func clearButtonStyleIfNeeded(_ id: UInt32, view: UIView) {
     guard styledButtons.remove(id) != nil, let button = view as? UIButton else { return }
     button.configurationUpdateHandler = nil
     button.configuration = nil

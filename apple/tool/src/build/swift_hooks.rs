@@ -1045,6 +1045,9 @@ impl SwiftHooks {
             );
         }
         self.emit_media_hooks(out);
+        if self.transform && self.material {
+            out.push_str("@MainActor @inline(__always) func materialBackdropLayer(_ view: SessionView, _ id: UInt32) -> CALayer? { GlassHost.attached(to: view)?.backdrop(for: id) }\n");
+        }
         if self.material {
             out.push_str(
                 "@MainActor @inline(__always) func materialFace(_ view: SessionView, _ id: UInt32) { view.syncMaterialFace(id) }\n\
