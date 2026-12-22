@@ -122,7 +122,9 @@ scene.blocked = false
 picker.isEnabled = false
 picker.apply(view, 7)
 precondition(!picker.isEnabled && picker.minimumDate == nil && picker.maximumDate == nil)
-picker.setDate(Date(), animated: false)
+let kept = picker.date
+picker.setDate(kept.addingTimeInterval(3600), animated: false)
+precondition(picker.date == kept && picker.accessibilityValue == "09:30")
 picker.isEnabled = true
 picker.apply(view, 7)
 precondition(picker.isEnabled)
