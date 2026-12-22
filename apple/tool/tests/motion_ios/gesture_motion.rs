@@ -205,6 +205,12 @@ pub(super) fn checks() -> String {
         "the fill resumed while a bar still deferred acknowledgement")
     }}
     check(waits >= deferrals, "the bar did not hold the pending frame")
+    if deferrals == 2 {{
+      // Leave the main queue idle for one display interval while the bar holds the frame.
+      let before = waits
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 1.0 / 60))
+      check(waits - before < 100, "a paused fill kept waking the main queue")
+    }}
     allowAck = true
     drainTap()
     check(followUp && paintLayer.animation(forKey: pressFillKey) == nil,

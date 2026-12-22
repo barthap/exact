@@ -346,10 +346,12 @@ extension MotionHost: AppleKeyframeTracks {
         let pending = FillRelease()
         anim.delegate = pending
         anim.speed = 0
-        // A layout can publish another frame ahead of the queued tap.
         func resume(_ layer: CALayer, _ session: SessionView) {
           afterFrameCommit { [weak layer, weak session] in
-            DispatchQueue.main.async {
+            // Posting to the main queue would wake it again while a bar is moving.
+            guard let layer, let session, layer.animation(forKey: key)?.delegate === pending else { return }
+            if session.acknowledgement != nil { return resume(layer, session) }
+            DispatchQueue.main.async { [weak layer, weak session] in
               guard let layer, let session, layer.animation(forKey: key)?.delegate === pending,
                 Self.reconcileFill(layer)
               else { return }
