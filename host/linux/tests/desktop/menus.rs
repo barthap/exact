@@ -90,14 +90,19 @@ fn seeded_hidden_menu_items_cannot_act() {
     assert!(!host.stage().controls.iter().any(|c| c.node == large));
 }
 
-#[test]
-fn seeded_unsupported_menu_placement_refused_on_reload() {
+fn menu_root() -> tempfile::TempDir {
     let root = tempfile::tempdir().unwrap();
     std::fs::write(
         root.path().join("app.json"),
         r#"{"name":"Menus","app":{"id":"org.exact.fixture.menus","name":"Menus"}}"#,
     )
     .unwrap();
+    root
+}
+
+#[test]
+fn seeded_unsupported_menu_placement_refused_on_reload() {
+    let root = menu_root();
     let plan = contract::compile(SOURCE).unwrap();
     let app = describe(root.path(), &plan, false).unwrap();
     decode(&encode(&app, &plan).unwrap()).unwrap();
@@ -112,6 +117,66 @@ fn seeded_unsupported_menu_placement_refused_on_reload() {
         let changed = contract::compile(&SOURCE.replace(before, after)).unwrap();
         assert!(describe(root.path(), &changed, false).is_err(), "{after}");
         assert!(decode(&encode(&app, &changed).unwrap()).is_err(), "{after}");
+    }
+}
+
+#[test]
+fn a_packaged_window_menu_dismisses_on_selection_or_escape() {
+    let source = r#"routes nav:
+  tab home "/"
+  tab saved "/saved"
+component App:
+  state count = 0
+  action choose:
+    count = count + 1
+    close("picker")
+  view:
+    column width="100%" height="100%":
+      main navigationBack="back" width="100%" flex=1:
+        for e in stack(nav) key=e.id:
+          column navigationKey=`${e.id}` position="absolute" inset=0 navigationBar="none":
+            button "Open" popovertarget="picker" testId="open"
+      text `Selected ${count}` testId="count"
+      column id="picker" popover="auto" role="menu" position="absolute" width=160:
+        button "Choose" press=choose role="menuitem" testId="choice" width=160 height=44
+"#;
+    let plan = contract::compile(source).unwrap();
+    let app = describe(menu_root().path(), &plan, false).unwrap();
+    let (_, plan) = decode(&encode(&app, &plan).unwrap()).unwrap();
+    let mut host: Host = Host::boot_product(
+        plan,
+        "/",
+        (),
+        (),
+        (720, 410),
+        exact_linux_api::desktop_links(),
+    )
+    .unwrap();
+    host.frame().unwrap();
+    for (action, visible, selected) in [
+        ("open", true, "Selected 0"),
+        ("Escape", false, "Selected 0"),
+        ("open", true, "Selected 0"),
+        ("choice", false, "Selected 1"),
+    ] {
+        if action == "Escape" {
+            host.key(exact_linux::Key::Named("Escape")).unwrap();
+        } else {
+            let node = host.find(action).unwrap();
+            let controls = &host.presented().unwrap().controls;
+            let r = controls.iter().find(|c| c.node == node).unwrap().rect;
+            let (x, y) = ((r.x + r.w / 2) as f32, (r.y + r.h / 2) as f32);
+            host.pointer_down(x, y).unwrap();
+            host.pointer_up(x, y).unwrap();
+        }
+        host.frame().unwrap();
+        let controls = &host.presented().unwrap().controls;
+        assert_eq!(
+            controls.iter().any(|c| Some(c.node) == host.find("choice")),
+            visible,
+            "{action}"
+        );
+        assert_eq!(host.text("count").as_deref(), Some(selected));
     }
 }
 
