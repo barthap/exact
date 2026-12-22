@@ -6,6 +6,38 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 #[test]
+fn reduced_motion_reaches_the_first_frame_and_changes_without_a_resize() {
+    let plan = contract::compile(
+        r#"type Media = { prefersReducedMotion: bool }
+component App:
+  resource media = exactViewport() as shape Media
+  view:
+    text (media.prefersReducedMotion ? "still" : "animate")
+"#,
+    )
+    .unwrap();
+    let mut session = open_with_kept(&Store::default(), &plan, None);
+    let mut sample = session.engine().viewport_sample();
+    sample.preferences = 16 | 2;
+    sample.safe_area.top = 24.;
+    sample.keyboard_height = 210.;
+    session.engine_mut().resize_with_sample(sample);
+    for (reduced, expected) in [(true, "still"), (false, "animate"), (true, "still")] {
+        assert!(session.set_reduced_motion(reduced, 0));
+        session.take_and_acknowledge_delta().unwrap();
+        let texts = session.snapshot().tables().sides.texts;
+        assert!(
+            texts.values().any(|(_, text)| text == expected),
+            "{texts:?}"
+        );
+        sample.preferences = 16 | 2 | u32::from(reduced);
+        assert_eq!(session.engine().viewport_sample(), sample);
+        assert!(!session.set_reduced_motion(reduced, 0));
+        assert!(session.take_delta().is_none());
+    }
+}
+
+#[test]
 fn keyboard_policy_keeps_ime_separate_and_counts_safe_placement_once() {
     let window = Viewport {
         width: 402.,

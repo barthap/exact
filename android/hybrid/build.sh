@@ -362,10 +362,10 @@ echo "[2/6] Building libexact_android.so (aarch64-linux-android, profile=$profil
 # Decode the plan once. The answers follow the query order.
 host_tool exact-core-link \
     --has-images --has-clock --has-wall-clock --has-app-sources --has-video --has-video-controls --has-transforms --has-gradients --has-scene-overflow --has-scroll-snap --has-layout-motion --has-list-reveals --has-field-commands --has-list-placement "--has-clipboard-writer=$app_dir/app.json" --has-hrefs --has-vectors --has-fonts \
-    --has-font-typography --has-text-box --material-sp --has-color-scheme --has-accent-color --has-colour-roles --has-dialogs --has-popovers --has-invokers --has-date-picker --has-routes --tier2-text --has-markdown --has-paragraphs --has-wakelock --has-root-settings --has-field-sizing --has-image-events --has-page --has-bundle-version \
+    --has-font-typography --has-text-box --material-sp --has-color-scheme --has-accent-color --has-colour-roles --has-dialogs --has-popovers --has-invokers --has-date-picker --has-routes --tier2-text --has-markdown --has-paragraphs --has-wakelock --has-root-settings --has-field-sizing --has-image-events --has-page --has-bundle-version --has-reduced-motion \
     "$stage/assets/app.plan" > "$stage/plan-flags"
 read -r has_images has_clock has_wall_clock has_ibc has_video has_video_controls has_transforms has_gradients has_scene_overflow has_scroll_snap has_layout_motion has_list_reveals has_field_commands has_placement has_clipboard has_hrefs has_vectors has_fonts \
-    has_font_typography has_text_box material_sp has_color_scheme has_accent_color has_colour_roles has_dialogs has_popovers has_invokers has_date_picker has_routes has_tier2 has_markdown has_paragraphs has_wakelock has_root_settings has_field_sizing has_image_events has_page has_bundle_version < "$stage/plan-flags"
+    has_font_typography has_text_box material_sp has_color_scheme has_accent_color has_colour_roles has_dialogs has_popovers has_invokers has_date_picker has_routes has_tier2 has_markdown has_paragraphs has_wakelock has_root_settings has_field_sizing has_image_events has_page has_bundle_version has_reduced_motion < "$stage/plan-flags"
 # The installed version travels with the launch sample before the first frame.
 if [ "$has_bundle_version" = "1" ]; then
     has_wall_clock=1
@@ -429,6 +429,9 @@ if [ "$has_wall_clock" = "1" ]; then
 fi
 if [ "$has_page" = "1" ]; then
     rustflags="--cfg exact_page $rustflags"
+fi
+if [ "$has_reduced_motion" = "1" ]; then
+    rustflags="--cfg exact_reduced_motion $rustflags"
 fi
 if [ "$has_video" = "1" ]; then
     rustflags="--cfg exact_video $rustflags"
@@ -566,6 +569,9 @@ fi
 if [ "$has_page" = "1" ]; then
     jni_map_file="${jni_map_file%.map}-page.map"
 fi
+if [ "$has_reduced_motion" = "1" ]; then
+    jni_map_file="${jni_map_file%.map}-motion.map"
+fi
 if [ "$has_placement" = "1" ]; then
     jni_map_file="${jni_map_file%.map}-placement.map"
 fi
@@ -593,6 +599,9 @@ fi
     fi
     if [ "$has_page" = "1" ]; then
         echo "    Java_exact_android_PageNative_set;"
+    fi
+    if [ "$has_reduced_motion" = "1" ]; then
+        echo "    Java_exact_android_MotionNative_set;"
     fi
     if [ "$has_clipboard" = "1" ]; then
         echo "    Java_exact_android_ClipboardNative_*;"
@@ -841,6 +850,9 @@ for f in "$root"/android/hybrid/app/src/main/java/exact/android/*.kt; do
     if [ "$has_page" = "1" ] && [ "$base" = "ExactPageStub.kt" ]; then
         continue
     fi
+    if [ "$has_reduced_motion" = "1" ] && [ "$base" = "MotionPreferenceStub.kt" ]; then
+        continue
+    fi
     if [ "$has_vectors" = "1" ] && [ "$base" = "ExactVectorRendererStub.kt" ]; then
         continue
     fi
@@ -905,6 +917,9 @@ if [ "$has_wall_clock" = "1" ]; then
 fi
 if [ "$has_page" = "1" ]; then
     set -- "$@" "$root/android/hybrid/app/src/main/java/exact/android/page/ExactPage.kt"
+fi
+if [ "$has_reduced_motion" = "1" ]; then
+    set -- "$@" "$root/android/hybrid/app/src/main/java/exact/android/motion/MotionPreference.kt"
 fi
 if [ "$has_video" = "1" ]; then
     set -- "$@" "$root/android/hybrid/app/src/main/java/exact/android/video/VideoGeometry.kt"
@@ -1190,6 +1205,9 @@ compile_host() {
     fi
     if [ "$has_page" != "1" ]; then
         rm -f "$stage/classes/exact/android/ExactPageStubKt.class"
+    fi
+    if [ "$has_reduced_motion" != "1" ]; then
+        rm -f "$stage/classes/exact/android/MotionPreferenceStubKt.class"
     fi
     if [ "$has_native_views" = "0" ]; then
         # All stub helpers in ExactNativeViewHostStub.kt are inline; remove the unreferenced

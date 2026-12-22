@@ -92,6 +92,7 @@ class ExactActivity : PageActivity() {
     private lateinit var windowInsets: ExactWindowInsets
     private var darkMode = false
     private var activityResumed = false
+    private val motion = motionPreference(owner, { sessionHandle }, ::nowMs) { drainOwner() }
     private val clipboard = if (ExactClipboardWriter.selected) {
         ExactClipboardWriter(this, owner, { sessionHandle }, { appHandle })
     } else null
@@ -231,6 +232,7 @@ class ExactActivity : PageActivity() {
                 sized = initialWindow
                 // Before the first revision is taken: a plan without cover is laid out in the safe area.
                 syncViewportFit(h)
+                motion.launchMotion(h)
                 if (bootDark) {
                     Native.setDark(h, true)
                 }
@@ -618,6 +620,7 @@ class ExactActivity : PageActivity() {
         if (::canvasView.isInitialized) canvasView.onSurfaceActivityChanged(false)
         if (::dialogHost.isInitialized) dialogHost.onActivityActiveChanged(false)
         deadlineWake.onPause()
+        motion.pauseMotion()
         if (EXACT_WALL_CLOCK) wallClock?.onPause()
         syncBackCallback()
         if (::canvasView.isInitialized) canvasView.cancelPredictiveBackImmediate(clearGestureFence = true)
@@ -646,6 +649,7 @@ class ExactActivity : PageActivity() {
         if (EXACT_NATIVE_VIEWS_ENABLED) nativeViewHost?.onResumeNativeViewHost()
         worldHost.onResume()
         deadlineWake.onResume()
+        motion.resumeMotion()
         if (EXACT_WALL_CLOCK) wallClock?.onResume()
         syncDynamicPalette()
         syncAuthFenceAsync()

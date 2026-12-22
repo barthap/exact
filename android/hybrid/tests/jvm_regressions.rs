@@ -399,6 +399,8 @@ object PlainStubParityTest {
             "GrowingEditText.class",
             "OpenUrlNative.class",
             "PageNative.class",
+            "MotionNative.class",
+            "MotionPreference.class",
         ] {
             assert_eq!(host.join(name).exists(), selected, "{name} in {classes:?}");
         }
@@ -414,6 +416,7 @@ object PlainStubParityTest {
         assert_eq!(activity.contains("exact.android.PageActivity"), selected);
         assert_eq!(activity.contains("Method bindPage"), selected);
         assert!(!activity.contains("ExactPageStubKt."));
+        assert!(!activity.contains("MotionPreferenceStubKt."));
         assert!(!activity.contains("java.lang.Object page;"));
         let app = fs::read(host.join("ExactApplication.class")).unwrap();
         for name in ["SettingsKt", "createApp", "getSharedPreferences"] {
@@ -425,6 +428,7 @@ object PlainStubParityTest {
         "exact/android/ExactNativeViewHostStubKt.class",
         "exact/android/ExactWallClockStubKt.class",
         "exact/android/ExactPageStubKt.class",
+        "exact/android/MotionPreferenceStubKt.class",
         "exact/android/GrowingFieldStubKt.class",
     ] {
         let path = stub_classes.join(facade);

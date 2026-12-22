@@ -62,6 +62,20 @@ pub(crate) fn url_named(url: &str) -> String {
 mod url_tests;
 
 impl Session {
+    #[cfg(any(test, exact_reduced_motion))]
+    pub(crate) fn set_reduced_motion(&mut self, reduced: bool, now_ms: u64) -> bool {
+        let mut sample = self.engine.viewport_sample();
+        if (sample.preferences & 1 != 0) == reduced {
+            return false;
+        }
+        sample.preferences ^= 1;
+        if self.engine.resize_with_sample(sample) != exact_engine_api::Verdict::Accepted {
+            return false;
+        }
+        self.pump_loader(now_ms);
+        true
+    }
+
     /// Apply one window sample and return the padding used by the native view.
     /// The IME and system bars overlap at the bottom rather than stacking.
     pub(crate) fn resize_window(

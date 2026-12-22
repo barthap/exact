@@ -620,3 +620,14 @@ pub fn refresh_sites(p: &Plan) -> impl Iterator<Item = exact_core_plan::Admissio
             handlers.chain(bindings)
         })
 }
+
+pub fn plan_uses_reduced_motion(plan: &Plan) -> bool {
+    plan.resources.iter().any(|row| {
+        plan.str(row.source) == "exactViewport"
+            && plan
+                .type_(row.ty)
+                .fields
+                .iter()
+                .any(|id| plan.str(plan.field(id).name) == "prefersReducedMotion")
+    })
+}

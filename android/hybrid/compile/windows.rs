@@ -16,6 +16,7 @@ pub(crate) struct Features {
     images: bool,
     paragraphs: bool,
     gradients: bool,
+    reduced_motion: bool,
     tier2: bool,
     colours: bool,
     material: Option<String>,
@@ -39,7 +40,11 @@ impl Features {
         let tier2 = link::plan_needs_tier2_text(plan);
         let colours = link::plan_uses_colour_roles(plan);
         let material = link::material_sp(plan);
+        let reduced_motion = link::plan_uses_reduced_motion(plan);
         let mut flags = vec!["--cfg=exact_android_canvas", "--cfg=exact_native"];
+        if reduced_motion {
+            flags.push("--cfg=exact_reduced_motion");
+        }
         if !colours {
             flags.push("--cfg=exact_no_scene_colours");
         }
@@ -59,6 +64,7 @@ impl Features {
             images,
             tier2,
             gradients: link::plan_uses_gradient(plan),
+            reduced_motion,
             paragraphs: link::plan_uses_paragraphs(plan),
             colours,
             material,
@@ -68,6 +74,10 @@ impl Features {
 
     pub(crate) fn kotlin_sources(&self, src: &Path, dir: &Path) -> Result<Vec<PathBuf>> {
         let mut sources = kotlin_files(src)?;
+        if self.reduced_motion {
+            sources.retain(|p| !p.ends_with("MotionPreferenceStub.kt"));
+            sources.push(src.join("motion/MotionPreference.kt"));
+        }
         if self.tier2 {
             sources.retain(|p| !p.ends_with("Tier2HostStub.kt"));
             sources.extend(kotlin_files(&src.join("tier2"))?);
@@ -254,6 +264,11 @@ pub(crate) fn compile_rust(
     let step = "prepare Android source inputs";
     let links = dir.join("core-links.rs");
     let map = dir.join("jni.map");
+    let motion = if features.reduced_motion {
+        "Java_exact_android_MotionNative_set;"
+    } else {
+        ""
+    };
     let palette = if features.colours {
         "Java_exact_android_DynamicPaletteNative_*;"
     } else {
@@ -262,7 +277,7 @@ pub(crate) fn compile_rust(
     io(
         fs::write(
             &map,
-            format!("{{ global: Java_exact_android_Native_*; {palette} local: *; }};"),
+            format!("{{ global: Java_exact_android_Native_*; {palette} {motion} local: *; }};"),
         ),
         step,
     )?;
