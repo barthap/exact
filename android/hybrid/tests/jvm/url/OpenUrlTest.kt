@@ -3,12 +3,18 @@ package exact.android
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.view.HapticFeedbackConstants.*
-import android.view.View
+import android.view.Window
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-class ExactActivity {
+open class PageActivity {
+    open fun onResume() {}
+    open fun onPause() {}
+}
+
+class ExactActivity : HapticActivity() {
+    val window = Window()
     val packageName = "org.exact.settings"
     val isDestroyed = false
     var isFinishing = false
@@ -57,26 +63,64 @@ object OpenUrlTest {
         measure(text, size, weight, family, italic, line, spacing, tabular, max, maxLines, out)
     }
 
-    private fun checkHaptics(activity: ExactActivity, h: Long, mode: String) {
-        val view = View()
+    private val feedback = listOf(
+        "selection" to CLOCK_TICK,
+        "impact" to CONTEXT_CLICK,
+        "impact-light" to KEYBOARD_TAP,
+        "impact-medium" to CONTEXT_CLICK,
+        "impact-heavy" to LONG_PRESS,
+        "impact-soft" to KEYBOARD_TAP,
+        "impact-rigid" to CONTEXT_CLICK,
+        "success" to CONFIRM,
+        "warning" to REJECT,
+        "error" to REJECT,
+    )
+    private val batch = listOf(LONG_PRESS) + feedback.map { it.second } + LONG_PRESS
+
+    private fun checkHaptics(activity: ExactActivity, h: Long, app: Long, mode: String) {
+        val view = activity.window.decorView
         val queued = mutableListOf<Runnable>()
         activity.posted = queued
-        var active = true
-        repeat(2) { activity.drainHaptics(h) { if (active) view else null } }
+        repeat(2) { activity.drainActions(h, app) { true } }
         activity.posted = null
-        check(queued.size == 1 && view.played.isEmpty())
-        active = mode != "pause"
+        check(queued.size == (if (mode == "command") 2 else 1) && view.played.isEmpty())
+        if (mode == "pause") activity.onPause()
         activity.isFinishing = mode == "finish"
-        queued.single().run()
+        queued.forEach(Runnable::run)
         activity.isFinishing = false
-        val expected = if (!active || mode == "finish") emptyList() else listOf(
-            LONG_PRESS, CLOCK_TICK, CONTEXT_CLICK, KEYBOARD_TAP, CONTEXT_CLICK,
-            KEYBOARD_TAP, CONTEXT_CLICK, CONFIRM, REJECT, REJECT, LONG_PRESS,
-        )
+        val expected = if (mode == "pause" || mode == "finish") emptyList() else batch
         check(view.played == expected) { "$mode played ${view.played}" }
     }
 
+    private fun checkResume(activity: ExactActivity, h: Long, press: () -> Unit) {
+        val view = activity.window.decorView
+        view.played.clear()
+        val queued = mutableListOf<Runnable>()
+        activity.posted = queued
+        fun turn() {
+            press()
+            check(Native.takeDelta(h) == null)
+            activity.drainHaptics(h) { true }
+        }
+        repeat(3) { turn() }
+        activity.onPause()
+        repeat(3) { turn() }
+        activity.onResume()
+        queued.forEach(Runnable::run)
+        check(queued.size == 3) { "queued ${queued.size} batches across pause" }
+        check(view.played.isEmpty()) { "resume replayed ${view.played}" }
+        activity.posted = null
+        turn()
+        check(view.played == batch) { "fresh turn played ${view.played}" }
+    }
+
     @JvmStatic fun main(args: Array<String>) {
+        check(args[2].split(",") == feedback.map { it.first }) { "HAPTIC_KINDS changed to ${args[2]}" }
+        for (code in Byte.MIN_VALUE..Byte.MAX_VALUE) {
+            check(hapticFeedback(code.toByte(), 30) == feedback.getOrNull(code)?.second) { "haptic code $code" }
+        }
+        check(hapticFeedback(0, 33) == CLOCK_TICK)
+        check(hapticFeedback(0, 34) == SEGMENT_TICK)
         check(hapticFeedback(7, 29) == VIRTUAL_KEY)
         check(hapticFeedback(8, 29) == LONG_PRESS)
         check(hapticFeedback(9, 29) == LONG_PRESS)
@@ -100,7 +144,7 @@ object OpenUrlTest {
             override fun onAuthFenceWake() {}
         }
         val signedOut = setOf("sign-out", "sign-out-queued")
-        val ids = args.drop(2).map { it.toInt() }
+        val ids = args.drop(3).map { it.toInt() }
         for (mode in listOf("command", "ack", "refuse", "pause", "finish", "errors") + signedOut) {
             val plan = File(args[1], if (mode == "command") "command.plan" else "update.plan").readBytes()
             val app = urlApp(plan, null)
@@ -109,8 +153,9 @@ object OpenUrlTest {
             try {
                 check(h != 0L)
                 val activity = ExactActivity()
+                activity.onResume()
                 var active = true
-                fun drain() = activity.drainOpenUrls(h, app) { active }
+                fun drain() = activity.drainActions(h, app) { active }
                 if (mode == "finish") activity.onLaunch = { activity.isFinishing = true }
                 if (mode == "errors") activity.onLaunch = { intent ->
                     val data = intent.data.text
@@ -128,7 +173,7 @@ object OpenUrlTest {
                 check(Native.acknowledgeDelta(h, Native.inFlightSeq(h), rev, gen))
                 check(Native.press(h, rev, ids[0], ids[1], 10))
                 val next = Native.takeDelta(h)
-                checkHaptics(activity, h, mode)
+                checkHaptics(activity, h, app, mode)
                 if (mode == "command") {
                     check(next == null)
                 } else {
@@ -170,6 +215,10 @@ object OpenUrlTest {
                     else -> expected
                 }
                 check(activity.launched == delivered) { "$mode delivered ${activity.launched}" }
+                if (mode == "command") {
+                    var time = 10L
+                    checkResume(activity, h) { check(Native.press(h, rev, ids[0], ids[1], ++time)) }
+                }
             } finally {
                 Native.destroy(h)
                 Native.appDestroy(app)

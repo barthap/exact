@@ -398,6 +398,7 @@ object PlainStubParityTest {
         let host = classes.join("exact/android");
         for name in [
             "GrowingEditText.class",
+            "HapticActivity.class",
             "HapticNative.class",
             "OpenUrlNative.class",
             "PageNative.class",
@@ -411,11 +412,22 @@ object PlainStubParityTest {
                 .arg(host.join("ExactActivity.class")),
             "javap ExactActivity",
         );
-        assert_eq!(activity.contains("HapticNative.take:"), selected);
         assert!(!activity.contains("HapticsStubKt."));
-        assert_eq!(activity.contains("OpenUrlKt.drainOpenUrls:"), selected);
+        assert_eq!(activity.contains("OpenUrlKt.drainActions:"), selected);
         assert!(!activity.contains("OpenUrlStubKt."));
-        assert_eq!(activity.contains("exact.android.PageActivity"), selected);
+        assert_eq!(activity.contains("exact.android.HapticActivity"), selected);
+        if selected {
+            let actions = run_checked(
+                jdk.command("javap")
+                    .args(["-p", "-c"])
+                    .arg(host.join("HapticActivity.class"))
+                    .arg(host.join("OpenUrlKt.class")),
+                "javap action bridges",
+            );
+            assert!(actions.contains("extends exact.android.PageActivity"));
+            assert!(actions.contains("HapticNative.take:"));
+            assert!(actions.contains("OpenUrlNative.take:"));
+        }
         assert_eq!(activity.contains("Method bindPage"), selected);
         assert!(!activity.contains("ExactPageStubKt."));
         assert!(!activity.contains("java.lang.Object page;"));
@@ -654,6 +666,9 @@ fn open_url_and_haptics_across_jni() {
             .arg(&jar),
         "kotlinc OpenUrlTest",
     );
+    let cues = exact_plan::HAPTIC_KINDS
+        .map(|kind| format!(r#"    haptic("{kind}")"#))
+        .join("\n");
     let mut ids = Vec::new();
     for (name, update) in [("command", ""), ("update", "    label = \"Done\"\n")] {
         let plan = contract::compile(&format!(
@@ -681,16 +696,8 @@ component Home
     haptic("impact-heavy")
     openURL("app-settings:")
     haptic(label)
-{update}    haptic("selection")
-    haptic("impact")
-    haptic("impact-light")
-    openURL("https://example.com")
-    haptic("impact-medium")
-    haptic("impact-soft")
-    haptic("impact-rigid")
-    haptic("success")
-    haptic("warning")
-    haptic("error")
+{update}    openURL("https://example.com")
+{cues}
     openURL("EDITOR://item/🚀")
     haptic("impact-heavy")
   inject
@@ -750,6 +757,7 @@ component NotFound
             .arg("exact.android.OpenUrlTest")
             .arg(lib.canonicalize().unwrap())
             .arg(&stage.0)
+            .arg(exact_plan::HAPTIC_KINDS.join(","))
             .args(
                 ids[..2]
                     .iter()
