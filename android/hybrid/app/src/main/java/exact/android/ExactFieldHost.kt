@@ -55,6 +55,7 @@ internal class ExactFieldHost(
     private val rootLayout: FrameLayout,
     @JvmField internal val scene: SceneState,
     private val canvasView: ExactCanvasView?,
+    private val themeState: ExactThemeState,
     @JvmField internal val isSurfaceActive: () -> Boolean = { canvasView?.isAnnouncementSurfaceActive?.invoke() != false },
     private val fonts: ExactFontRegistry? = null,
     private val onDispatchText: FieldDispatch<String>,
@@ -200,6 +201,7 @@ internal class ExactFieldHost(
         var typefaceKey: Long = typefaceKey(0, 400, false)
         var textColor: Int = 0
         var textColorSet: Boolean = false
+        var selectionTint: Int = 0
         var hintColor: Int = 0
         var hintColorSet: Boolean = false
         var hint: String = ""
@@ -806,6 +808,7 @@ internal class ExactFieldHost(
                 }
                 maybeReleaseHeldEngineText(binding)
             } else {
+                if (target != null) binding.syncSelectionTint(target, themeState)
                 binding.changeDraftOriginal = edit.text?.toString() ?: ""
                 if (canvasView != null) {
                     val current = FieldFocus(id, binding.generation)
@@ -1039,6 +1042,7 @@ internal class ExactFieldHost(
         binding.typefaceKey = node.syncFieldTypeface(binding.typefaceKey) { family, weight, italic ->
             if (fonts != null) edit.typeface = fonts.resolveTypeface(family, weight, italic)
         }
+        if (edit.isFocused) binding.syncSelectionTint(node, themeState)
         val tColor = if (node.hasTextColor) node.textColor else if (darkMode) 0xFFF8FAFC.toInt() else 0xFF0F172A.toInt()
         if (!binding.textColorSet || binding.textColor != tColor) {
             binding.textColorSet = true
@@ -1121,7 +1125,7 @@ internal class ExactFieldHost(
             binding.isDisabled = disabled
             edit.isEnabled = !disabled
         }
-        val hints = node.fieldHints
+        val hints = node.imeTraits
         if (forceApply || binding.isReadonly != readonly) {
             binding.isReadonly = readonly
             if (readonly) {

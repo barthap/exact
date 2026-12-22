@@ -339,6 +339,52 @@ component App:
     assert_eq!(mirror.nodes[&pw_id].text, "hunter2");
 }
 
+#[cfg(all(exact_native, exact_scene_admission))]
+#[test]
+fn an_editor_follows_its_enclosing_scheme_across_theme_and_scope_changes() {
+    let plan = compile_plan(
+        r##"
+component App
+  state night = true
+  state query = ""
+  action flip
+    night = !night
+  action edit(value: string)
+    query = value
+  view
+    column width="100%"
+      column color-scheme=(night ? "dark" : "light")
+        input type="search" value=query input=edit aria-label="Search" testId="field"
+      button press=flip testId="flip"
+        text "Switch"
+"##,
+    );
+    let mut session = Session::boot(
+        &plan,
+        1,
+        viewport(),
+        SafeAreaInsets::default(),
+        FixedMeasure,
+    )
+    .unwrap();
+    let mut scene = Mirror::default();
+    scene.apply(&session.take_and_acknowledge_delta().unwrap());
+    let id = scene.by_test_id("field").unwrap();
+    let flip = scene.by_test_id("flip").unwrap();
+    let before = scene.nodes[&id].field_hints.unwrap();
+    assert!(before.dark_scheme);
+    assert!(session.set_dark(true));
+    scene.apply(&session.take_and_acknowledge_delta().unwrap());
+    assert_eq!(scene.nodes[&id].field_hints, Some(before));
+    assert!(session.press(scene.revision, flip, scene.nodes[&flip].generation, 10));
+    let delta = scene.apply(&session.take_and_acknowledge_delta().unwrap());
+    assert!(!delta.whole);
+    let after = scene.nodes[&id].field_hints.unwrap();
+    assert!(!after.dark_scheme);
+    assert_eq!(after.keyboard, before.keyboard);
+    assert_eq!(after.returnkey, before.returnkey);
+}
+
 #[cfg(exact_native)]
 #[test]
 fn field_hints_wire_projects_traits_placeholder_colour_and_refuses_seeded_drop() {
@@ -415,6 +461,20 @@ component App
         "present FieldHints emits tag 1 + 2 u32 words"
     );
     assert_eq!(kept[0], 1);
+
+    let mut night = Vec::new();
+    exact_android::fields::encode_field_hints(
+        &mut night,
+        session.snapshot(),
+        search,
+        true,
+        false,
+        None,
+    );
+    assert_eq!(night.len(), kept.len());
+    let traits = |bytes: &[u8]| u32::from_le_bytes(bytes[1..5].try_into().unwrap());
+    assert_eq!(traits(&kept) & (1 << 20), 0);
+    assert_eq!(traits(&night) ^ traits(&kept), 1 << 20);
 }
 
 #[cfg(exact_native)]

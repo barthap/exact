@@ -2,6 +2,17 @@ package exact.android
 
 internal fun testGrowingFieldSizing() {
     val editor = SceneNode(1)
+    val theme = ExactThemeState()
+    val input = (1 shl 17) or (1 shl 19) or 3
+    editor.hasFieldHints = true
+    editor.fieldHints = input
+    requireHybridEquals(ExactDynamicPalette.baseline()[0], editor.selectionColor(theme), "light field")
+    editor.fieldHints = input or (1 shl 20)
+    requireHybridEquals(ExactDynamicPalette.baseline()[12], editor.selectionColor(theme), "scoped dark field")
+    requireHybridEquals(input, editor.imeTraits, "scheme changes leave IME and secure traits intact")
+    editor.hasFieldHints = false
+    requireHybridEquals(0, editor.selectionColor(theme), "missing hints preserve native drawables")
+
     val faces = mutableListOf<Long>()
     var previous = typefaceKey(0, 400, false)
     for (weight in listOf(700, 400, 400)) {

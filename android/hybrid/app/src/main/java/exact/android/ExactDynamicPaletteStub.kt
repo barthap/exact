@@ -16,6 +16,9 @@ class ExactThemeState : RefreshTheme() {
 
     fun applyToSession(@Suppress("UNUSED_PARAMETER") handle: Long): Boolean = false
 
+    internal val lightPrimary: Int get() = 0
+    internal val darkPrimary: Int get() = 0
+
     fun surfaceArgb(dark: Boolean): Int = if (dark) 0xFF0F172A.toInt() else 0xFFF8FAFC.toInt()
 
     fun safeAreaArgb(dark: Boolean): Int = if (dark) Color.BLACK else Color.WHITE

@@ -485,6 +485,7 @@ class ExactActivity : WakeActivity() {
             rootLayout = container,
             scene = scene,
             canvasView = targetCanvas,
+            themeState = themeState,
             isSurfaceActive = isSurfaceActive,
             fonts = fonts,
             onDispatchText = { nodeId, rev, gen, value, secure, onSettled ->

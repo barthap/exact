@@ -241,7 +241,7 @@ internal fun checkFieldScrolling(context: Context, sheet: Boolean = false) {
     )
     content.addView(canvas)
     fields = ExactFieldHost(
-        context, context.packageName, content, scene, canvas,
+        context, context.packageName, content, scene, canvas, ExactThemeState(),
         onDispatchText = { _, _, _, _, _, _ -> error("unexpected edit") },
         onDispatchSubmit = { _, _, _, _, _, _ -> error("unexpected submit") },
         onDispatchFocus = { _, _, _, _ -> },

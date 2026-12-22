@@ -16,12 +16,17 @@ fn packed_traits_round_trip_and_preserve_transparent_colour() {
             secure: true,
             placeholder_coloured: true,
             content_sizing: true,
+            dark_scheme: false,
             placeholder_color: 0,
         }
     );
     let fixed = pack_traits(0, 0, 0, 0, false, false, false, false, false);
     let growing = pack_traits(0, 0, 0, 0, false, false, false, false, true);
     assert_eq!((fixed, growing), (0, 1 << 19));
+    let mut dark = unpack_traits(packed | DARK_SCHEME_BIT, 0);
+    assert!(dark.dark_scheme);
+    dark.dark_scheme = false;
+    assert_eq!(dark, decoded);
     assert!(!unpack_traits(fixed, 0).content_sizing);
 }
 

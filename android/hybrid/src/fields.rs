@@ -17,6 +17,7 @@ use exact_scene::Snapshot;
 /// - bit  `17`     (1 bit):  `secure` (`0..=1`)
 /// - bit  `18`     (1 bit):  `placeholder_coloured` (`0..=1`)
 /// - bit  `19`     (1 bit):  `content_sizing` (`0..=1`)
+/// - bit  `20`     (1 bit):  effective dark scheme for field decoration, outside IME traits
 pub const CAP_MASK: u32 = 0x7;
 pub const KEYBOARD_SHIFT: u32 = 3;
 pub const KEYBOARD_MASK: u32 = 0x7;
@@ -29,6 +30,7 @@ pub const SPELLING_OFF_BIT: u32 = 1 << 16;
 pub const SECURE_BIT: u32 = 1 << 17;
 pub const PLACEHOLDER_COLOURED_BIT: u32 = 1 << 18;
 pub const CONTENT_SIZING_BIT: u32 = 1 << 19;
+pub const DARK_SCHEME_BIT: u32 = 1 << 20;
 
 /// Unpacked editor traits carried over `delta_buf` (`MASK_META_STR`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -42,6 +44,7 @@ pub struct DecodedFieldHints {
     pub secure: bool,
     pub placeholder_coloured: bool,
     pub content_sizing: bool,
+    pub dark_scheme: bool,
     pub placeholder_color: u32,
 }
 
@@ -90,6 +93,7 @@ pub const fn unpack_traits(packed: u32, placeholder_color: u32) -> DecodedFieldH
         secure: packed & SECURE_BIT != 0,
         placeholder_coloured: packed & PLACEHOLDER_COLOURED_BIT != 0,
         content_sizing: packed & CONTENT_SIZING_BIT != 0,
+        dark_scheme: packed & DARK_SCHEME_BIT != 0,
         placeholder_color,
     }
 }
@@ -165,7 +169,7 @@ pub fn encode_field_hints(
                     h.secure != 0,
                     coloured,
                     cfg!(exact_field_sizing) && h.content_sizing != 0,
-                );
+                ) | if dark { DARK_SCHEME_BIT } else { 0 };
                 let argb = if coloured {
                     rgba_to_argb(if dark { h.dark } else { h.light })
                 } else {
