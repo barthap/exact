@@ -917,15 +917,10 @@ extension MotionHost: AppleKeyframeTracks {
   }
 
   func resolvePackedColor(
-    _ light: UInt32, _ dark: UInt32, for view: UIView?, on session: SessionView
-  ) -> UIColor {
-    let n = isDarkScheme(for: view, on: session) ? dark : light
-    return UIColor(
-      red: CGFloat((n >> 24) & 255) / 255,
-      green: CGFloat((n >> 16) & 255) / 255,
-      blue: CGFloat((n >> 8) & 255) / 255,
-      alpha: CGFloat(n & 255) / 255
-    )
+    _ pair: (UInt32, UInt32)?, for view: UIView?, on session: SessionView
+  ) -> CGColor? {
+    guard let pair else { return nil }
+    return packedCGColor(isDarkScheme(for: view, on: session) ? pair.1 : pair.0)
   }
 
   func restingBackgroundPair(for id: UInt32, on session: SessionView) -> (UInt32, UInt32)? {
@@ -936,7 +931,6 @@ extension MotionHost: AppleKeyframeTracks {
   func restingBackgroundColor(
     for id: UInt32, view: UIView?, on session: SessionView
   ) -> CGColor? {
-    guard let p: ExactScenePaint = session.snapshot?.row(id, .paint) else { return nil }
-    return resolvePackedColor(p.background_light, p.background_dark, for: view, on: session).cgColor
+    resolvePackedColor(restingBackgroundPair(for: id, on: session), for: view, on: session)
   }
 }

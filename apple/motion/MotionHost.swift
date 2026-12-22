@@ -720,14 +720,11 @@ final class MotionHost: NSObject {
     if row.flags & MotionPressFlag.hasBg != 0 {
       let bgLayer = paintLayer ?? view.layer
       let oldBg = edge.source(bgLayer).backgroundColor ?? bgLayer.backgroundColor
-      let targetBg: CGColor?
-      if pressed {
-        targetBg = resolvePackedColor(row.bg_light, row.bg_dark, for: view, on: session).cgColor
-      } else if let cbg = committed?.background {
-        targetBg = resolvePackedColor(cbg.0, cbg.1, for: view, on: session).cgColor
-      } else {
-        targetBg = restingBackgroundColor(for: id, view: view, on: session)
-      }
+      let colors =
+        pressed
+        ? (row.bg_light, row.bg_dark)
+        : committed?.background ?? restingBackgroundPair(for: id, on: session)
+      let targetBg = resolvePackedColor(colors, for: view, on: session)
       bgLayer.backgroundColor = targetBg
       edge.add(
         bgLayer, "backgroundColor", from: oldBg ?? UIColor.clear.cgColor,
