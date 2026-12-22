@@ -1,8 +1,11 @@
-name: When does the page start to move?
-on:
+name: Scroll to the last row and time the first tap
+'on':
   push:
-    branches: [checks/when-the-page-moves-056e3a]
-    paths: ['.github/open-a-route/**', .github/workflows/tap-a-route.yml]
+    branches:
+    - checks/scroll-until-the-last-row-056e3a
+    paths:
+    - .github/workflows/tap-a-route.yml
+    - .github/open-a-route/**
 permissions:
   actions: read
 env:
@@ -17,64 +20,92 @@ jobs:
     timeout-minutes: 300
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
-        stage: [geometry, clock]
+        stage:
+        - reach
+        - plain
+        - windowed
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
       PRESS_STAGE: ${{ matrix.stage }}
     steps:
-      - name: Read the pinned tests
-        shell: bash
-        run: |
-          git clone -q --no-checkout --filter=blob:none --single-branch --no-tags https://github.com/expo/exact.git .
-          for pin in "$SIGNED" "$RECEIPTS" "$VISIT" "$GITHUB_SHA"; do
-            git fetch -q origin "$pin"
-            test "$(git rev-parse FETCH_HEAD)" = "$pin"
-          done
-          git sparse-checkout set --cone .github/open-a-route apple/tool/tests/dialog_access/Observe.xcodeproj
-          git checkout -q --detach "$GITHUB_SHA"
-          d="$RUNNER_TEMP/press"
-          test ! -e "$d"
-          cp -R .github/open-a-route "$d"
-          git show "$VISIT:.github/cold-visit/visit.py" >"$d/visit.py"
-          git show "$SIGNED:.github/cold-visit/visit.py" >"$d/signed.py"
-          git show "$RECEIPTS:.github/date-face/capture.py" >"$d/receipts.py"
-          cp -R apple/tool/tests/dialog_access/Observe.xcodeproj "$d/"
-          cp "$d/Observe.swift" "$d/Submitted.swift"
-          xcrun swift-format format --in-place "$d/Observe.swift"
-          xcrun swift-format lint --strict "$d/Observe.swift"
-      - name: Read the original builds
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          artifact-ids: 17505849852
-          run-id: 50940242729
-          path: ${{ runner.temp }}/press/original
-          merge-multiple: true
-          github-token: ${{ github.token }}
-      - name: Read the recent builds
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          artifact-ids: 17524717197
-          run-id: 50982716280
-          path: ${{ runner.temp }}/press/recent
-          merge-multiple: true
-          github-token: ${{ github.token }}
-      - name: Read the controls builds
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          artifact-ids: 17518600662
-          run-id: 50989857427
-          path: ${{ runner.temp }}/press/controls
-          merge-multiple: true
-          github-token: ${{ github.token }}
-      - name: Follow links in the signed apps
-        shell: bash
-        run: python3 -u -B "$RUNNER_TEMP/press/time-presses.py"
-      - name: Keep the readings and the screen recordings
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: opens-${{ matrix.stage }}
-          path: ${{ runner.temp }}/first-opens
-          retention-days: 5
-          if-no-files-found: error
+    - name: Read the pinned tests
+      shell: bash
+      run: |
+        git clone -q --no-checkout --filter=blob:none --single-branch --no-tags https://github.com/expo/exact.git .
+        for pin in "$SIGNED" "$RECEIPTS" "$VISIT" "$GITHUB_SHA"; do
+          git fetch -q origin "$pin"
+          test "$(git rev-parse FETCH_HEAD)" = "$pin"
+        done
+        git sparse-checkout set --cone .github/open-a-route apple/tool/tests/dialog_access/Observe.xcodeproj
+        git checkout -q --detach "$GITHUB_SHA"
+        d="$RUNNER_TEMP/press"
+        test ! -e "$d"
+        cp -R .github/open-a-route "$d"
+        git show "$VISIT:.github/cold-visit/visit.py" >"$d/visit.py"
+        git show "$SIGNED:.github/cold-visit/visit.py" >"$d/signed.py"
+        git show "$RECEIPTS:.github/date-face/capture.py" >"$d/receipts.py"
+        cp -R apple/tool/tests/dialog_access/Observe.xcodeproj "$d/"
+        cp "$d/Observe.swift" "$d/Submitted.swift"
+        xcrun swift-format format --in-place "$d/Observe.swift"
+        xcrun swift-format lint --strict "$d/Observe.swift"
+    - name: Read the before builds
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        artifact-ids: 17547563689
+        run-id: 51050638016
+        path: ${{ runner.temp }}/press/before
+        merge-multiple: true
+        github-token: ${{ github.token }}
+    - name: Read the after builds
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        artifact-ids: 17552303310
+        run-id: 51050638016
+        path: ${{ runner.temp }}/press/after
+        merge-multiple: true
+        github-token: ${{ github.token }}
+    - name: Follow links in the signed apps
+      shell: bash
+      run: python3 -u -B "$RUNNER_TEMP/press/time-presses.py"
+    - name: Save the setup checks
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: ${{ matrix.stage }}-setup
+        path: ${{ runner.temp }}/first-opens/setup
+        retention-days: 5
+        if-no-files-found: error
+    - name: Save the first visit
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: ${{ matrix.stage }}-first
+        path: ${{ runner.temp }}/first-opens/first
+        retention-days: 5
+        if-no-files-found: error
+    - name: Save the second visit
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: ${{ matrix.stage }}-second
+        path: ${{ runner.temp }}/first-opens/second
+        retention-days: 5
+        if-no-files-found: error
+    - name: Save the third visit
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: ${{ matrix.stage }}-third
+        path: ${{ runner.temp }}/first-opens/third
+        retention-days: 5
+        if-no-files-found: error
+    - name: Save the fourth visit
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: ${{ matrix.stage }}-fourth
+        path: ${{ runner.temp }}/first-opens/fourth
+        retention-days: 5
+        if-no-files-found: error

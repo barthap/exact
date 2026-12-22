@@ -33,8 +33,7 @@ final class Observe: XCTestCase {
     let env = ProcessInfo.processInfo.environment
     let labels = try XCTUnwrap(env["PRESS_LINKS"]).components(separatedBy: " ")
     let mode = try XCTUnwrap(env["PRESS_MODE"])
-    XCTAssertEqual(scroll, mode == "geometry")
-    let request = UUID().uuidString
+    XCTAssertEqual(scroll, mode == "reach")
     let name = scroll ? route + "-end" : route
     let app = XCUIApplication(bundleIdentifier: "org.example.presscost")
 
@@ -54,28 +53,21 @@ final class Observe: XCTestCase {
       mark(name + "-end")
     }
 
-    func sample(_ step: String) {
-      let name = "org.example.press.\(request).\(step)"
-      let saved = XCTDarwinNotificationExpectation(notificationName: name + ".done")
-      mark(step + "-request", ["token": request])
-      CFNotificationCenterPostNotification(
-        CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(rawValue: name as CFString),
-        nil, nil, true)
-      wait(for: [saved], timeout: 10)
-      mark(step + "-saved")
-    }
-
     XCUIDevice.shared.orientation = .portrait
     let sheet = route.hasPrefix("sheet-")
     let n = try XCTUnwrap(Int(route.components(separatedBy: "-").last ?? ""))
     app.terminate()
     XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
     let tag = try XCTUnwrap(labels.firstIndex(of: route))
-    app.launchEnvironment = [
-      "DYLD_INSERT_LIBRARIES": try XCTUnwrap(env["PRESS_RECORDER"]),
-      "PRESS_MODE": mode, "PRESS_TAG": String(tag),
-    ]
-    if scroll { app.launchEnvironment["PRESS_PROBE"] = request }
+    if scroll {
+      XCTAssertNil(env["PRESS_RECORDER"])
+      app.launchEnvironment = [:]
+    } else {
+      app.launchEnvironment = [
+        "DYLD_INSERT_LIBRARIES": try XCTUnwrap(env["PRESS_RECORDER"]),
+        "PRESS_MODE": mode, "PRESS_TAG": String(tag),
+      ]
+    }
     mark("launch", ["route": name, "mode": mode, "tag": tag])
     app.launch()
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
@@ -109,40 +101,62 @@ final class Observe: XCTestCase {
       capture(visit + "-destination")
 
       if scroll {
-        let first = find("Row 1")
-        let next = find("Row 2")
-        let last = find("Row \(n)")
-        XCTAssertTrue(first.isHittable && next.isHittable)
-        XCTAssertFalse(last.isHittable)
-        mark("top", ["first": rect(first), "next": rect(next)])
-        sample("jump")
-        mark("at-limit", ["present": last.waitForExistence(timeout: 5)])
-        capture(visit + "-at-limit")
-        sample("land")
-        for _ in 0..<3 { app.swipeUp(velocity: .fast) }
+        let window = app.frame
+        let start = find("Row 1")
+        let near = find("Row \(n - 4)")
+        XCTAssertTrue(start.isHittable)
+        XCTAssertFalse(near.isHittable)
+        var visible: [XCUIElement] = []
+        for i in 2...40 {
+          let row = find("Row \(i)")
+          guard row.isHittable && window.contains(row.frame) else { break }
+          visible.append(row)
+        }
+        let upper = try XCTUnwrap(visible.first)
+        let lower = try XCTUnwrap(visible.dropLast().last)
+        let x = upper.frame.midX
+        XCTAssertTrue(lower.frame.contains(CGPoint(x: x, y: lower.frame.midY)))
+        XCTAssertGreaterThan(lower.frame.midY, upper.frame.maxY)
 
-        let hit = last.wait(for: \.isHittable, toEqual: true, timeout: 5)
-        let reached = hit && app.frame.contains(last.frame)
-        mark("bottom", [
-          "swipes": 3, "present": last.exists, "reached": reached,
-          "last": last.exists ? rect(last) : [],
+        // Keep both ends of each swipe inside the list, including in a short sheet.
+        let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+        func point(_ y: CGFloat) -> XCUICoordinate {
+          origin.withOffset(CGVector(dx: x - window.minX, dy: y - window.minY))
+        }
+        let from = point(lower.frame.midY)
+        let to = point(upper.frame.midY)
+        mark("swipe-path", [
+          "first": rect(start), "from": rect(lower), "to": rect(upper), "x": x,
+          "lower": lower.label, "upper": upper.label,
         ])
-        capture(visit + "-after-swipes")
-        sample("swiped")
-        XCTAssertFalse(first.isHittable)
+        var count = 0
+        func swipe() {
+          from.press(
+            forDuration: 0, thenDragTo: to, withVelocity: .fast, thenHoldForDuration: 0)
+          count += 1
+        }
 
-        // Test for a missed size update after recording the result at rest.
-        sample("layout")
-        capture(visit + "-relayout")
-        sample("next-jump")
-        let hitAfterLayout = last.wait(for: \.isHittable, toEqual: true, timeout: 5)
-        mark("after-layout", [
-          "present": last.exists, "reached": hitAfterLayout && app.frame.contains(last.frame),
-          "last": last.exists ? rect(last) : [],
-        ])
-        capture(visit + "-after-layout")
-        sample("end")
-        XCTAssertTrue(reached, "The last row must be visible at rest before the extra layout.")
+        while !near.isHittable && count < 120 {
+          for _ in 0..<3 { swipe() }
+          mark("scrolled", ["swipes": count])
+          if count % 12 == 0 { capture(visit + "-swipes-\(count)") }
+        }
+        XCTAssertTrue(near.isHittable, "The swipes must get within four rows of the end.")
+        XCTAssertFalse(start.isHittable)
+
+        for stop in 0...3 {
+          if stop > 0 { swipe() }
+          Thread.sleep(forTimeInterval: 1.5)
+          capture(visit + "-rest-\(stop)")
+          let rows: [[String: Any]] = ((n - 4)...n).map { i in
+            let row = find("Row \(i)")
+            return [
+              "row": i, "frame": row.exists ? rect(row) : [], "hit": row.isHittable,
+            ]
+          }
+          mark("at-rest", ["rows": rows, "swipes": count, "stop": stop])
+        }
+        XCTAssertFalse(start.isHittable)
       }
 
       if sheet {

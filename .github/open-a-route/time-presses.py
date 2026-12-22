@@ -1,5 +1,6 @@
 """PressCost from #3648. Each open follows a real link from the app's first page."""
 import gzip, json, math, os, shutil, stat, struct, traceback, uuid
+from contextlib import nullcontext
 from pathlib import Path
 from native import ID, open_build
 from visit import HERE, PHONE, SIM, devices, fresh_phone, logged, read, record, sha, tree, write
@@ -62,7 +63,7 @@ def clock(raw, mode, route):
 
 def collect(out, folder, mode, routes):
     failures = {}
-    expected = {str(LINKS.index(route)): route for route in routes}
+    expected = {} if mode == "reach" else {str(LINKS.index(r)): r for r in routes}
     found = {p.name for p in folder.iterdir()}
     for name in expected.keys() ^ found:
         failures[name] = "missing" if name in expected else "unexpected"
@@ -73,23 +74,11 @@ def collect(out, folder, mode, routes):
             failures[name] = "wrong file type or size"
             continue
         raw = file.read_bytes()
-        suffix = ".geometry.json.gz" if mode == "geometry" else ".clock.gz"
         try:
-            if mode == "geometry":
-                log = json.loads(raw)
-                steps = {r["step"]: r["did"] for r in log["readings"]}
-                wanted = ["jump", "land", "swiped", "layout", "next-jump", "end"]
-                assert len(log["readings"]) == len(wanted) and list(steps) == wanted, "steps"
-                for row in log["readings"]:
-                    if row["step"] in ("swiped", "end"):
-                        scroll, = row["long"]
-                        assert not any(scroll[k] for k in ("dragging", "tracking", "decelerating")), row["step"]
-                assert steps["jump"] == steps["next-jump"] == "jump", "could not find one long list"
-            else:
-                raw = clock(raw, mode, expected[name])
+            raw = clock(raw, mode, expected[name])
         except (ValueError, TypeError, KeyError, AssertionError) as error:
             failures[name] = repr(error)
-        with gzip.open(out / (expected[name] + suffix), "xb") as dest:
+        with gzip.open(out / (expected[name] + ".clock.gz"), "xb") as dest:
             dest.write(raw)
     write(out / "invalid.json", failures)
     return failures
@@ -107,15 +96,19 @@ def press(udid, app, routes, mode, common, out):
     assert actual == expected
 
     result = HERE / (out.name + ".xcresult")
-    geometry = mode == "geometry"
-    lib = HERE / ("geometry.dylib" if geometry else "clock.dylib")
-    env = dict(PRESS_LINKS=" ".join(LINKS), PRESS_MODE=mode, PRESS_RECORDER=str(lib))
-    tests = visits(["z-" + r.split("-")[0] + "-end" for r in routes] if geometry else routes)
+    reach = mode == "reach"
+    env = dict(PRESS_LINKS=" ".join(LINKS), PRESS_MODE=mode)
+    if reach:
+        assert not (HERE / "clock.dylib").exists()
+        assert "DYLD_INSERT_LIBRARIES" not in os.environ
+    else:
+        env["PRESS_RECORDER"] = str(HERE / "clock.dylib")
+    tests = visits(["z-" + r.split("-")[0] + "-end" for r in routes] if reach else routes)
     run = [*common, "-destination", "id=" + udid, "test-without-building"]
     try:
         # Exercise XCTest once on this boot before asking it to launch the first app.
         logged(out / "runner.log", *run, *visits(["runner"]), timeout=240)
-        with record(udid, out):
+        with (nullcontext() if reach else record(udid, out)):
             logged(out / "tests.log", "env", *[f"TEST_RUNNER_{k}={v}" for k, v in env.items()],
                    *run, "-resultBundlePath", result, *tests, timeout=1800)
     finally:
@@ -133,8 +126,9 @@ def press(udid, app, routes, mode, common, out):
 
 
 def main():
-    out = HERE.parent / "first-opens"
-    out.mkdir()
+    root = HERE.parent / "first-opens"
+    out = root / "setup"
+    out.mkdir(parents=True)
     plan = json.loads((HERE / "opens.json").read_text())
     write(out / "plan.json", dict(press=plan, tip=read("git", "log", "-1", "--format=%H %T"),
           sources={p.name:sha(p) for p in HERE.iterdir() if p.is_file()}, free=shutil.disk_usage(HERE).free,
@@ -143,7 +137,9 @@ def main():
     stage = os.environ["PRESS_STAGE"]
     apps = open_build(plan["packages"])
     rid = runtime(out)
-    recorder(out, stage)
+    mode = "reach" if stage == "reach" else "clock"
+    if mode == "clock":
+        recorder(out, mode)
 
     common = ["xcodebuild", "-project", HERE / "Observe.xcodeproj", "-scheme", "Observe",
               "-derivedDataPath", HERE / "tests", "-jobs", "1", "-parallel-testing-enabled", "NO",
@@ -156,12 +152,12 @@ def main():
         logged(out / "shutdown.log", *SIM, "shutdown", template, timeout=300)
         for which, (app, selection) in plan[stage].items():
             routes = plan["routes"][selection]
-            mode = "calibration" if which == "calibration" else stage
-            folder = out / which
+            arm = "calibration" if which == "calibration" else mode
+            folder = (out if which == "calibration" else root) / which
             print(which, app, *routes, flush=True)
             try:
                 with fresh_phone(folder, rid, used, template) as udid:
-                    press(udid, apps[app], routes, mode, common, folder)
+                    press(udid, apps[app], routes, arm, common, folder)
             except Exception:
                 failures[which] = traceback.format_exc()
                 print(failures[which], flush=True)
