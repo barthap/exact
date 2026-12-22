@@ -243,6 +243,10 @@ component App:
         assert_eq!(bar.item_count, 3);
         assert_eq!(bar.selected_index, 0);
         assert_eq!(bar.hidden, 0);
+        assert_eq!(
+            scene.nodes[&bar.node].flags & exact_android::FLAG_TAB_BAR,
+            0
+        );
         assert_ne!(bar.outlet, 0, "tab bar must bind its primary outlet");
         assert_ne!(
             bar.accessory, 0,
@@ -295,7 +299,7 @@ component App:
         // Dynamic badge update updates TabBarItem spec.
         let (bump_id, bump_gen) = find_by_text(&session, "BumpBadge");
         assert!(session.press(session.snapshot().header.revision, bump_id, bump_gen, 20));
-        let _ = session.take_and_acknowledge_delta().unwrap();
+        scene.apply(&session.take_and_acknowledge_delta().unwrap());
         let bar = portable_tab_bar(&session).unwrap();
         assert_eq!(bar.selected_index, 1);
         assert_eq!(bar.minimize, 3);
@@ -313,9 +317,13 @@ component App:
             toggle_gen,
             30
         ));
-        let _ = session.take_and_acknowledge_delta().unwrap();
+        scene.apply(&session.take_and_acknowledge_delta().unwrap());
         let bar3 = portable_tab_bar(&session).expect("tab bar after accessory unmount");
         assert_eq!(bar3.minimize, 1);
+        assert_eq!(
+            scene.nodes[&bar.node].flags & exact_android::FLAG_TAB_BAR != 0,
+            cfg!(feature = "material-tabs")
+        );
         assert_eq!(
             bar3.accessory, 0,
             "unmounted navigationTabAccessory must clear TabBar.accessory"
@@ -324,11 +332,15 @@ component App:
         // Switch back to first tab (`workout`), then push `/detail` where tablist has display="none" -> `bar.hidden == 1`.
         let tab1_gen = session.snapshot().item(tab1_node).unwrap().node.generation;
         assert!(session.press(session.snapshot().header.revision, tab1_node, tab1_gen, 35));
-        let _ = session.take_and_acknowledge_delta().unwrap();
+        scene.apply(&session.take_and_acknowledge_delta().unwrap());
         let (open_id, open_gen) = find_by_text(&session, "OpenDetail");
         assert!(session.press(session.snapshot().header.revision, open_id, open_gen, 40));
-        let _ = session.take_and_acknowledge_delta().unwrap();
+        scene.apply(&session.take_and_acknowledge_delta().unwrap());
         let bar4 = portable_tab_bar(&session).expect("tab bar on detail route");
+        assert_eq!(
+            scene.nodes[&bar.node].flags & exact_android::FLAG_TAB_BAR,
+            0
+        );
         assert_eq!(
             bar4.hidden, 1,
             "display=\"none\" tablist sets TabBar.hidden == 1"

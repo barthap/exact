@@ -392,6 +392,10 @@ impl Session {
             }
             #[cfg(exact_native)]
             if crate::core_engine::TABS {
+                #[cfg(feature = "material-tabs")]
+                for row in &rev.tab_bars {
+                    add_mask(row.node, MASK_GEOM);
+                }
                 for row in &rev.tab_bar_items {
                     add_mask(row.node, MASK_PAINT);
                 }
@@ -551,6 +555,8 @@ impl Session {
                 let id = r.key as u32;
                 let bit = match Table::of(r.table) {
                     Some(Table::Authored) => MASK_GEOM,
+                    #[cfg(all(exact_native, feature = "material-tabs"))]
+                    Some(Table::TabBar) if crate::core_engine::TABS => MASK_GEOM,
                     #[cfg(exact_native)]
                     Some(Table::TabBarItem) if crate::core_engine::TABS => MASK_PAINT,
                     #[cfg(exact_native)]
@@ -763,6 +769,17 @@ impl Session {
                     | if bare { FLAG_FIELD_BARE } else { 0 }
                     | if covered { FLAG_COVERED } else { 0 }
                     | if is_dialog_root { FLAG_DIALOG_ROOT } else { 0 };
+                #[cfg(all(exact_native, feature = "material-tabs"))]
+                if crate::core_engine::TABS {
+                    wire_flags &= !crate::FLAG_TAB_BAR;
+                    if self
+                        .snapshot
+                        .row::<exact_scene::TabBar>(id)
+                        .is_some_and(|(bar, _)| bar.hidden == 0 && bar.accessory == 0)
+                    {
+                        wire_flags |= crate::FLAG_TAB_BAR;
+                    }
+                }
                 for &(src_bit, dst_bit) in &[
                     (state::SELECTED, FLAG_AX_SELECTED),
                     (state::CHECKED, FLAG_AX_CHECKED),

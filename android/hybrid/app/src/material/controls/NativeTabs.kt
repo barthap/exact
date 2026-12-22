@@ -1,0 +1,272 @@
+package exact.android
+
+import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.view.ContextThemeWrapper
+import android.view.KeyEvent
+import android.view.MenuItem
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.LinearLayout
+import androidx.core.view.ViewCompat
+import com.google.android.material.R as Material
+import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.navigation.NavigationBarView
+
+/** The engine selects a root tab bar. Local tab lists and accessories keep their canvas layout. */
+internal class NativeTabs(
+    private val parent: LinearLayout,
+    private val scene: SceneState,
+    private val press: NativePress,
+) : NativeControl {
+    private data class Item(val id: Int, val generation: Int, val mounted: Long)
+    private data class Badge(val value: String, val label: String, val background: Int, val color: Int?)
+    private data class Face(
+        val name: String, val title: String, val icon: String, val ink: Int?, val badge: Badge?,
+        val enabled: Boolean, val selected: Boolean, val fill: Int,
+    )
+    private val symbols = ExactSymbolRenderer()
+    private var owner: SceneNode? = null
+    private var rowKey: Item? = null
+    private var fontScale = 0f
+    private var night = 0
+    private var items = emptyList<Item>()
+    private var faces = emptyList<Face>()
+    private var pending: (() -> Unit)? = null
+    private val input = TabInput(parent, ::interrupt)
+    private val slop = ViewConfiguration.get(parent.context).scaledTouchSlop
+    private var startX = 0f
+    private var startY = 0f
+    var view: BottomNavigationView? = null
+        private set
+
+    private fun unpack(node: SceneNode): Face? {
+        if (node.role != ROLE_TAB || node.children.size !in 1..3) return null
+        val children = node.children.map { scene.nodes[it] ?: return null }
+        val image = children.first().takeIf { it.kind == KIND_IMAGE } ?: return null
+        val caption = children.getOrNull(1)?.takeIf { it.kind == KIND_TEXT }
+        val name = node.label.ifBlank { caption?.text.orEmpty() }
+        if (name.isBlank()) return null
+        val extra = if (caption == null) 1 else 2
+        if (children.size > extra + 1) return null
+        val badge = children.getOrNull(extra)?.let { box ->
+            val value = scene.nodes[box.children.singleOrNull()]?.takeIf { it.kind == KIND_TEXT } ?: return null
+            Badge(value.text, box.label.ifBlank { value.text }, box.bgColor, value.ink)
+        }
+        val enabled = node.isPressable && !node.isDisabled && !node.isAxHidden &&
+            isCanvasTargetLive(scene, node.id, node.generation)
+        return Face(name, caption?.text.orEmpty(), image.imageUrl, image.ink, badge,
+            enabled, node.isAxSelected, node.bgColor)
+    }
+
+    private val SceneNode.ink get() = if (hasTextColor) textColor else null
+
+    override fun sync() {
+        val row = scene.nodes[scene.tabBar] ?: return clear()
+        if (row.role != ROLE_TABLIST || row.children.size !in 2..5 || row.isCovered || row.isAxHidden) return clear()
+        val nodes = row.children.map { scene.nodes[it] ?: return clear() }
+        val next = nodes.map { Item(it.id, it.generation, it.mountedAt) }
+        val data = nodes.map { unpack(it) ?: return clear() }
+        if (data.count { it.selected } != 1) return clear()
+        val key = Item(row.id, row.generation, row.mountedAt)
+        val config = parent.resources.configuration
+        if (owner !== row || key != rowKey || next != items || config.fontScale != fontScale ||
+            config.uiMode != night) {
+            val old = view
+            val focus = old?.findFocus()?.id
+            val spoken = items.find { old?.findViewById<View>(it.id)?.isAccessibilityFocused == true }
+            val same = if (key == rowKey) items.intersect(next.toSet()) else emptySet()
+            clear()
+            owner = row
+            rowKey = key
+            fontScale = config.fontScale
+            night = config.uiMode
+            items = next
+            row.nativeControl = true
+            val bar = createBar()
+            view = bar
+            parent.addView(bar)
+            defaults = Palette(bar)
+            input.attach(bar)
+            update(bar, data, row)
+            if (same.any { it.id == focus }) bar.findViewById<View>(focus!!)?.requestFocus()
+            if (spoken in same) bar.findViewById<View>(spoken!!.id)?.performAccessibilityAction(
+                AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+        } else {
+            update(checkNotNull(view), data, row)
+        }
+    }
+
+    private fun createBar(): BottomNavigationView {
+        val themed = ContextThemeWrapper(parent.context, Material.style.Theme_Material3Expressive_DayNight_NoActionBar)
+        val bar = BottomNavigationView(themed)
+        bar.isItemHorizontalTranslationEnabled = false
+        bar.setLabelFontScalingEnabled(true)
+        bar.isSaveEnabled = false
+        items.forEachIndexed { i, item -> bar.menu.add(0, item.id, i, "") }
+        for (item in items) {
+            bar.setItemOnTouchListener(item.id) { v, event -> track(v, item, event) }
+            bar.findViewById<View>(item.id).apply {
+                setOnLongClickListener {
+                    interrupt()
+                    true
+                }
+                setOnKeyListener { _, key, event ->
+                    if (key != KeyEvent.KEYCODE_ENTER && key != KeyEvent.KEYCODE_DPAD_CENTER &&
+                        key != KeyEvent.KEYCODE_SPACE) return@setOnKeyListener false
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                        pending = scene.nodes[item.id]?.let(press::begin)
+                    }
+                    false
+                }
+            }
+        }
+        fun select(menu: MenuItem) {
+            if (bar !== view || !bar.hasWindowFocus() || !bar.isShown || !menu.isEnabled) return
+            val node = scene.nodes[menu.itemId] ?: return
+            val release = pending ?: press.begin(node)
+            pending = null
+            release()
+        }
+        bar.setOnItemSelectedListener {
+            select(it)
+            false // Commit only when the selected state reaches this window.
+        }
+        bar.setOnItemReselectedListener(::select)
+        return bar
+    }
+
+    private class Palette(bar: BottomNavigationView) {
+        val indicator = bar.itemActiveIndicatorColor
+        val background = bar.backgroundTintList
+        val icon = bar.itemIconTintList
+        val text = bar.itemTextColor
+        var badge: Pair<Int, Int>? = null
+    }
+    private lateinit var defaults: Palette
+    private var reopen = View.NO_ID
+    private var surface = 0
+
+    private fun update(bar: BottomNavigationView, next: List<Face>, row: SceneNode) {
+        if (bar.contentDescription != row.label) bar.contentDescription = row.label
+        if (next == faces && surface == row.bgColor) return
+        val selected = next.indexOfFirst { it.selected }
+        val old = faces.indexOfFirst { it.selected }
+        if (old >= 0 && (old != selected || next.indices.any {
+                next[it].name != faces[it].name || next[it].enabled != faces[it].enabled
+            })) interrupt()
+        val current = next[selected]
+        val active = current.ink
+        val idle = next.first { !it.selected }.ink
+        val colors = if (active != null && idle != null) {
+            val disabled = defaults.icon?.getColorForState(intArrayOf(), idle) ?: idle
+            ColorStateList(
+                arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(disabled, active, idle),
+            )
+        } else null
+        bar.itemIconTintList = colors ?: defaults.icon
+        bar.itemTextColor = colors ?: defaults.text
+        bar.itemActiveIndicatorColor = current.fill.takeIf { it != 0 }?.let(ColorStateList::valueOf) ?: defaults.indicator
+        surface = row.bgColor
+        bar.backgroundTintList = surface.takeIf { it != 0 }?.let(ColorStateList::valueOf) ?: defaults.background
+        next.forEachIndexed { index, face ->
+            val before = faces.getOrNull(index)
+            val menu = bar.menu.getItem(index)
+            val button = bar.findViewById<View>(menu.itemId)
+            if (before?.icon != face.icon) {
+                val size = bar.itemIconSize
+                val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                menu.icon = if (symbols.draw(Canvas(bitmap), face.icon, -1, size.toFloat(), size.toFloat()))
+                    BitmapDrawable(bar.resources, bitmap) else null
+            }
+            menu.isEnabled = face.enabled
+            menu.contentDescription = face.name
+            menu.tooltipText = face.name
+            menu.title = if (face.title.isEmpty() && menu.icon == null) face.name else face.title
+            if (before?.badge != face.badge) {
+                val badge = face.badge
+                if (badge == null) bar.removeBadge(menu.itemId) else {
+                    val mark = bar.getOrCreateBadge(menu.itemId)
+                    mark.text = badge.value
+                    mark.setContentDescriptionForText(badge.label)
+                    val original = defaults.badge ?: (mark.backgroundColor to mark.badgeTextColor).also { defaults.badge = it }
+                    mark.backgroundColor = badge.background.takeIf { it != 0 } ?: original.first
+                    mark.badgeTextColor = badge.color ?: original.second
+                }
+                if (before != null && before.badge?.label != badge?.label)
+                    button.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+            }
+            if (before?.selected == true && reopen != View.NO_ID) ViewCompat.removeAccessibilityAction(button, reopen)
+            if (face.selected && face.enabled) {
+                reopen = ViewCompat.addAccessibilityAction(button, "Return to ${face.name}") { v, _ ->
+                    v.isEnabled && v.isSelected && v.performClick()
+                }
+            }
+        }
+        val caption = next.indices.any { !bar.menu.getItem(it).title.isNullOrEmpty() }
+        bar.labelVisibilityMode = if (caption) NavigationBarView.LABEL_VISIBILITY_LABELED
+            else NavigationBarView.LABEL_VISIBILITY_UNLABELED
+        bar.menu.getItem(selected).isChecked = true
+        faces = next
+    }
+
+    private fun track(button: View, item: Item, event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (event.buttonState and MotionEvent.BUTTON_PRIMARY.inv() != 0) {
+                    interrupt()
+                    return true
+                }
+                startX = event.x
+                startY = event.y
+                pending = scene.nodes[item.id]?.let(press::begin)
+            }
+            MotionEvent.ACTION_CANCEL -> interrupt()
+            else -> {
+                fun dragged(x: Float, y: Float) =
+                    x < 0 || y < 0 || x >= button.width || y >= button.height ||
+                        ExactCanvasView.exceededTouchSlop(x - startX, y - startY, slop.toFloat())
+                if (dragged(event.x, event.y) || (0 until event.historySize).any {
+                        dragged(event.getHistoricalX(it), event.getHistoricalY(it))
+                    }) interrupt()
+                if (pending == null || event.actionMasked == MotionEvent.ACTION_UP) {
+                    // Finish this gesture before a posted click can pick up another item's press.
+                    val end = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+                    try { button.onTouchEvent(end) } finally { end.recycle() }
+                    if (pending != null) button.performClick()
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    fun consume(event: KeyEvent) = input.stale(event)
+    fun consume(event: MotionEvent) = input.consume(event)
+    fun observeSheet(source: View, event: MotionEvent) = input.observeSheet(source, event)
+
+    override fun interrupt() {
+        pending = null
+        view?.cancelPendingInputEvents()
+        input.cancel()
+    }
+
+    override fun clear() {
+        val bar = view ?: return
+        interrupt()
+        input.attach(null)
+        rowKey = null
+        view = null
+        parent.removeView(bar)
+        owner?.nativeControl = false
+        owner = null
+        items = emptyList()
+        faces = emptyList()
+    }
+}

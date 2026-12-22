@@ -153,7 +153,7 @@ private fun hitTestNode(
     nativeViewsEnabled: Boolean = false,
     hiddenReorderRowId: Int = 0,
 ): Boolean {
-    if (node.isCovered || (node.isDialogRoot && !allowDialogRoot) || node.opacity <= 0f ||
+    if (node.nativeControl || node.isCovered || (node.isDialogRoot && !allowDialogRoot) || node.opacity <= 0f ||
         (EXACT_NATIVE_VIEWS_ENABLED && hiddenReorderRowId != 0 && node.id == hiddenReorderRowId)
     ) {
         return false

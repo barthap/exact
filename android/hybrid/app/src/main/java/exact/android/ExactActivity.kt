@@ -61,6 +61,8 @@ class ExactActivity : PageActivity() {
     private val readyImageUrls = ArrayList<String>(32)
 
     private lateinit var rootLayout: FrameLayout
+    private var controls: ExactControls? = null
+    internal fun sheetFrame() = controls?.sheet() ?: FrameLayout(this)
     private lateinit var canvasView: ExactCanvasView
     private lateinit var fieldHost: ExactFieldHost
     private lateinit var videoHost: ExactVideoHost
@@ -447,7 +449,8 @@ class ExactActivity : PageActivity() {
                 canvasView.setVideoTransformListener { videoHost.sync() }
             }
         }
-        setContentView(rootLayout)
+        controls = mountControls(rootLayout, scene, canvasView, ::dispatchPressOnOwner)
+        setContentView(controls ?: rootLayout)
         canvasView.requestFocus()
 
         foldBridge = ExactFoldBridge(this) { geom ->
@@ -489,6 +492,7 @@ class ExactActivity : PageActivity() {
             isSurfaceActive = isSurfaceActive,
             fonts = fonts,
             onDispatchText = { nodeId, rev, gen, value, secure, onSettled ->
+                controls?.interrupt()
                 checkInputFrame()
                 owner.post {
                     val h = sessionHandle
@@ -613,6 +617,7 @@ class ExactActivity : PageActivity() {
     }
 
     override fun onPause() {
+        controls?.interrupt()
         activityPaused = true
         activityResumed = false
         if (ExactClipboardWriter.selected) clipboard?.setResumed(false)
@@ -744,6 +749,7 @@ class ExactActivity : PageActivity() {
             return Api34PredictiveBack.create(
                 onStarted = { edge, touchY ->
                     if (gen != backCallbackGen || !backCallbackRegistered) return@create
+                    controls?.interrupt()
                     canvasView.onPredictiveBackStarted(
                         edge,
                         touchY,
@@ -771,6 +777,7 @@ class ExactActivity : PageActivity() {
     }
 
     private fun dispatchInvokedBack() {
+        controls?.interrupt()
         if (::dialogHost.isInitialized && dialogHost.hasOpenDialog()) {
             canvasView.cancelPredictiveBackImmediate(clearGestureFence = true)
             return
@@ -1050,6 +1057,7 @@ class ExactActivity : PageActivity() {
                 val commands = try {
                     scene.applyDelta(delta)
                 } catch (e: Throwable) {
+                    controls?.clear()
                     android.util.Log.e("Exact", "scene applyDelta failed seq=$flightSeq rev=$rev gen=$gen whole=$whole", e)
                     if (::canvasView.isInitialized) canvasView.cancelPredictiveBackImmediate()
                     if (::dialogHost.isInitialized) dialogHost.cancelPredictiveBackImmediate()
@@ -1116,6 +1124,7 @@ class ExactActivity : PageActivity() {
                         windowBgCleared = true
                         window.setBackgroundDrawable(null)
                     }
+                    controls?.sync()
                     canvasView.onSceneUpdated()
                     if (::dialogHost.isInitialized) dialogHost.onSceneUpdated()
                     if (ExactPredictiveBack.ENABLED) {
@@ -1261,6 +1270,8 @@ class ExactActivity : PageActivity() {
     private fun nowMs(): Long = (SystemClock.uptimeMillis() - bootStartMs).coerceAtLeast(0L)
 
     override fun onDestroy() {
+        controls?.clear()
+        controls = null
         if (DATE_PICKERS) scene.dismissPicker()
         scene.layoutMotion.clear()
         deadlineWake.onDestroy()

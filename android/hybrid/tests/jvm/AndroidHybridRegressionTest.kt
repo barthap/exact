@@ -57,6 +57,7 @@ object AndroidHybridRegressionTest {
         testOwnerGateCommands()
         testOwnerResultsBeforeDraw()
         testOwnerSettleWaiters()
+        testNativePress()
         testVectorIconReuse()
         testRoundedBoxClips()
         val raw = "demo://open/a?token=+&next=%2F#é"

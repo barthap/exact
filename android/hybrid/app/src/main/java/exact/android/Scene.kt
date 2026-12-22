@@ -35,6 +35,7 @@ const val FLAG_FIELD_INPUT = 1 shl 10
 const val FLAG_FIELD_CHANGE = 1 shl 11
 const val FLAG_FIELD_FOCUS = 1 shl 12
 const val FLAG_FIELD_BLUR = 1 shl 13
+const val FLAG_TAB_BAR = 1 shl 15
 const val FLAG_FIELD_SUBMIT = 1 shl 16
 const val FLAG_FIELD_BARE = 1 shl 17
 const val FLAG_LAYOUT_RTL = 1 shl 18
@@ -77,34 +78,6 @@ const val OPAQUE_OPACITY_THRESHOLD = 0.99f
 const val MAX_SCENE_DEPTH = 256
 
 // Canonical `exact_scene::Role` wire ordinals (`scene/tables/scene.json`).
-const val ROLE_NONE = 0
-const val ROLE_TEXT = 1
-const val ROLE_HEADING = 2
-const val ROLE_BUTTON = 3
-const val ROLE_TEXTBOX = 4
-const val ROLE_LIST = 5
-const val ROLE_IMAGE = 6
-const val ROLE_ALERT = 7
-const val ROLE_CHECKBOX = 15
-const val ROLE_COMBOBOX = 18
-const val ROLE_LINK = 39
-const val ROLE_LISTBOX = 40
-const val ROLE_LOG = 42
-const val ROLE_MENU = 47
-const val ROLE_MENUITEM = 49
-const val ROLE_MENUITEM_CHECKBOX = 50
-const val ROLE_MENUITEM_RADIO = 51
-const val ROLE_OPTION = 55
-const val ROLE_PROGRESSBAR = 57
-const val ROLE_RADIO = 58
-const val ROLE_SEARCHBOX = 66
-const val ROLE_SLIDER = 70
-const val ROLE_SPINBUTTON = 71
-const val ROLE_STATUS = 72
-const val ROLE_SWITCH = 77
-const val ROLE_TAB = 78
-const val ROLE_TABLIST = 80
-
 const val FIT_FILL = 0
 const val FIT_CONTAIN = 1
 const val FIT_COVER = 2
@@ -125,6 +98,7 @@ const val ENTRIES_TAIL_MAGIC = 0x454E5452
 class SceneNode(var id: Int) {
     var generation: Int = 0
     var kind: Int = KIND_BOX
+    internal var nativeControl = false
     var role: Int = 0
     var flags: Int = 0
     var parentId: Int = 0
@@ -262,6 +236,7 @@ class SceneNode(var id: Int) {
     val canScrollY: Boolean get() = isScrollable && maxScrollY > 0.5f
 
     fun reset(newId: Int) {
+        nativeControl = false
         layoutSample = null
         id = newId
         generation = 0; kind = KIND_BOX; role = 0; flags = 0; parentId = 0
@@ -303,6 +278,7 @@ class SceneState : PlacementOwner() {
     var roots: IntArray = SceneNode.EMPTY_INTS
     val nodes = HashMap<Int, SceneNode>(512)
     val imageNodesByUrl = HashMap<String, MutableSet<Int>>(128)
+    internal var tabBar = 0
     val editableIds = HashSet<Int>(8)
     internal var autofocusRequests: ArrayList<Int>? = null
     private var _liveRegionIds: HashSet<Int>? = null
@@ -418,6 +394,7 @@ class SceneState : PlacementOwner() {
             clearPickers()
         }
         imageNodesByUrl.clear()
+        tabBar = 0
         editableIds.clear()
         _liveRegionIds?.clear()
         if (EXACT_NATIVE_VIEWS_ENABLED && trackNativeViews) {
@@ -512,6 +489,7 @@ class SceneState : PlacementOwner() {
         } else {
             for (id in removedIds) {
                 scrollRequests?.remove(id)
+                if (tabBar == id) tabBar = 0
                 val old = nodes.remove(id)
                 if (DATE_PICKERS) removePicker(id)
                 if (SCROLL_SNAP) removeSnap(id)
@@ -641,6 +619,7 @@ class SceneState : PlacementOwner() {
                 node.kind = buf.get().toInt() and 0xFF
                 node.role = buf.get().toInt() and 0xFF
                 node.flags = buf.int
+                if (node.flags and FLAG_TAB_BAR != 0) tabBar = id else if (tabBar == id) tabBar = 0
                 check((node.flags and (FLAG_AX_EXPANDED or FLAG_AX_COLLAPSED)) != (FLAG_AX_EXPANDED or FLAG_AX_COLLAPSED)) {
                     "contradictory FLAG_AX_EXPANDED and FLAG_AX_COLLAPSED for node $id"
                 }

@@ -1224,6 +1224,7 @@ compile_host() {
     if [ "$has_page" != "1" ]; then
         rm -f "$stage/classes/exact/android/ExactPageStubKt.class"
     fi
+    rm -f "$stage/classes/exact/android/ExactControlsStubKt.class"
     if [ "$has_native_views" = "0" ]; then
         # All stub helpers in ExactNativeViewHostStub.kt are inline; remove the unreferenced
         # facade class so D8 fallback builds also ship zero native-view or stub classes (P9).
