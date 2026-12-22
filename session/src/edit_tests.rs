@@ -173,6 +173,24 @@ fn compile_refusal_names_the_unreadable_source_and_its_repair() {
 }
 
 #[test]
+fn a_missing_localization_directory_names_the_input_in_the_edit_host() {
+    let app = WriterApp::new("missing-strings");
+    let entry = app.write("component App\n  view\n    text \"Ready\"\n");
+    fs::write(
+        app.0.join("app.json"),
+        r#"{"app":{"id":"com.exact.labels","name":"Labels"},"strings":{"base":"fr"}}"#,
+    )
+    .unwrap();
+    let error = contract::compile_path(&entry).unwrap_err();
+    assert_eq!(error.id, "strings-unreadable");
+    let refusal = compile_refusal(error, &app.0, Some("iOS"));
+    let message = refusal.message();
+    assert!(message.contains("input strings"), "{message}");
+    assert!(message.contains("restore"), "{message}");
+    assert!(!message.contains(app.0.to_str().unwrap()), "{message}");
+}
+
+#[test]
 fn compile_refusal_names_the_missing_import_not_its_importer() {
     let app = WriterApp::new("missing-import");
     // A bare package whose manifest exports a file it does not hold.

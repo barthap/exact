@@ -1357,6 +1357,7 @@ pub fn compile_refusal(error: contract::CompileError, app: &Path, host: Option<&
                 error.file.as_deref().map(|path| (path, message.as_str()))
             }
         }
+        "strings-unreadable" => error.file.as_deref().map(|path| (path, message.as_str())),
         "forma-unreadable" => error.file.as_deref().map(|path| {
             let reason = message
                 .rsplit_once("`: ")
