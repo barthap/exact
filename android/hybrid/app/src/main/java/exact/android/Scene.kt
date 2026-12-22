@@ -420,7 +420,7 @@ class SceneState : PlacementOwner() {
         imageNodesByUrl.clear()
         if (NATIVE_CONTROLS) tabBar = 0
         editableIds.clear()
-        toolbarIds?.clear()
+        if (NATIVE_CONTROLS) toolbarIds?.clear()
         _liveRegionIds?.clear()
         if (EXACT_NATIVE_VIEWS_ENABLED && trackNativeViews) {
             nativeViewIds?.clear()
@@ -516,7 +516,7 @@ class SceneState : PlacementOwner() {
                 scrollRequests?.remove(id)
                 if (NATIVE_CONTROLS && tabBar == id) tabBar = 0
                 val old = nodes.remove(id)
-                toolbarIds?.remove(id)
+                if (NATIVE_CONTROLS) toolbarIds?.remove(id)
                 if (DATE_PICKERS) removePicker(id)
                 if (SCROLL_SNAP) removeSnap(id)
                 vectorRemoveHook?.invoke(id)
@@ -644,9 +644,9 @@ class SceneState : PlacementOwner() {
                 node.generation = nextGeneration
                 node.kind = buf.get().toInt() and 0xFF
                 node.role = buf.get().toInt() and 0xFF
-                if (NATIVE_CONTROLS) indexToolbar(node)
                 node.flags = buf.int
                 if (NATIVE_CONTROLS) {
+                    indexToolbar(node)
                     if (node.flags and FLAG_TAB_BAR != 0) tabBar = id else if (tabBar == id) tabBar = 0
                 }
                 check((node.flags and (FLAG_AX_EXPANDED or FLAG_AX_COLLAPSED)) != (FLAG_AX_EXPANDED or FLAG_AX_COLLAPSED)) {
