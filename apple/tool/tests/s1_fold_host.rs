@@ -1269,11 +1269,12 @@ fn fold_host_and_viewport_verify_regions_segments_and_w1_seeds_on_simulator_1245
     let sdk = sim_sdk();
     let source = exact_apple_tool::build::fold_sdk_source(&sdk).unwrap();
     let hinge = source.ends_with("FoldHinge.swift");
-    let sidebar = if hinge {
-        include_str!("../../swift/TabSidebar.swift")
-    } else {
-        ""
-    };
+    let sidebar = hinge
+        .then_some(concat!(
+            include_str!("../../swift/TabSidebar.swift"),
+            include_str!("../../swift/ControllerBar.swift")
+        ))
+        .unwrap_or_default();
     fs::write(
         &harness_path,
         format!("{geometry}\n{FOLD_HOST_HARNESS}\n{search}\n{probe}\n{axis}\nclass MountedScroll: ViewportScroll {{{bounds}}}\n{STRIPS}\n{CLOCK}\n{sheets}\n{title}\n{chain}\n{sidebar}\n{anim}\nprivate let hasHingeSDK = {hinge}\n"),
