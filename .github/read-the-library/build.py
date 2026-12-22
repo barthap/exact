@@ -65,8 +65,7 @@ def main(installed, work, proof):
     work.mkdir()
     sdk = work / "sdk"
     # The SDK otherwise takes the newest preview platform on the machine.
-    ndks = ["ndk/27.3.13750724", "ndk/27.1.12297006"]
-    ndk = next(n for n in ndks if (installed / n).is_dir())
+    ndk = "ndk/27.1.12297006"
     tools = [ndk, "platforms/android-36", "build-tools/37.0.0"]
     (proof / "build-tools.json").write_text(json.dumps(tools))
     for piece in tools:
