@@ -3,9 +3,9 @@
 #[cfg(exact_rust_sources)]
 mod wire;
 
-use exact_android::{FixedMeasure, Session};
 #[cfg(exact_rust_sources)]
-use exact_core_engine::sources::SourceSession;
+use exact_android::SourceSession;
+use exact_android::{FixedMeasure, Session};
 use exact_engine_api::{SafeAreaInsets, Viewport};
 
 fn viewport() -> Viewport {
@@ -104,6 +104,22 @@ fn without_ibex_reject_bytecode_and_require_exactly_the_linked_sources() {
     {
         use exact_engine_api::Verdict;
         assert!(error.contains("sources differ"));
+        let plain = exact_android::BootInputs {
+            source_provider: Some((std::sync::Arc::new(|| {}), |_| {
+                panic!("plain plans must not start a source provider")
+            })),
+            ..Default::default()
+        };
+        let mut plain = Session::boot_with_inputs(
+            &plan,
+            1,
+            viewport(),
+            SafeAreaInsets::default(),
+            FixedMeasure,
+            plain,
+        )
+        .unwrap();
+        assert!(!plain.owner_wake(1));
         let other = contract::compile(&source.replace("greet", "welcome"))
             .unwrap()
             .encode();
@@ -412,6 +428,11 @@ export function summarizeNote(query: string): { title: string; words: number } {
                 use exact_plan::Value;
                 assert_eq!(call.source, "greet");
                 assert_eq!(call.args, Value::list(vec![Value::str("alpha")]).to_bytes());
+                let inline = Value::record(vec![Value::str("inline")]);
+                assert_eq!(
+                    session.complete_source(&call.capability, Ok(inline.to_bytes()), now),
+                    exact_engine_api::Verdict::ReplyRefused
+                );
                 let (send, wake) = (send.clone(), wake.clone());
                 std::thread::spawn(move || {
                     let value = Value::record(vec![Value::str("ALPHA")]);

@@ -14,14 +14,6 @@ use exact_loader::Loader;
 use exact_scene::{FieldHints, Gesture, NativeEvent};
 use exact_scene::{Snapshot, Target};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-#[cfg(exact_rust_sources)]
-use {
-    exact_core_engine::{
-        sources::{IssuedSources, SourceResult, SourceTurn},
-        Capability,
-    },
-    exact_engine_api::{Call, Ticket},
-};
 
 mod core_engine;
 #[cfg(any(not(exact_core_product), exact_clock))]
@@ -52,6 +44,8 @@ mod measure;
 pub mod native_views;
 #[cfg(all(exact_native, exact_android_placement))]
 mod placement;
+#[cfg(exact_rust_sources)]
+mod sources;
 #[cfg(exact_canvas_images)]
 pub mod symbols;
 #[cfg(all(feature = "tier2-text", exact_tier2_text))]
@@ -69,6 +63,8 @@ pub mod window;
 pub use delta::wire_role;
 pub(crate) use measure::CachedMeasure;
 pub use measure::{AndroidMeasure, FixedMeasure};
+#[cfg(exact_rust_sources)]
+pub use sources::{SourceFactory, SourceProvider, SourceResult, SourceSession, SourceWake};
 
 #[cfg(not(exact_core_product))]
 pub use core_engine::check_colour_boot_admission;
@@ -161,7 +157,7 @@ pub struct Session {
     loader: Loader<<ActiveEngine as Engine>::Capability>,
     transport: QueueTransport,
     #[cfg(exact_rust_sources)]
-    issued_sources: IssuedSources,
+    source_calls: sources::SourceCalls,
     #[cfg(exact_rust_sources)]
     provider: Option<(SourceWake, SourceProvider)>,
     #[cfg(all(target_os = "android", feature = "clipboard-writer"))]
@@ -257,80 +253,6 @@ pub struct BootInputs<'a> {
     pub source_provider: Option<(SourceWake, SourceFactory)>,
     #[cfg(any(exact_wall_clock, not(exact_core_product)))]
     pub wall_clock: Option<WallClockSample>,
-}
-
-#[cfg(all(exact_rust_sources, any(feature = "ibex-carrier", exact_local_calls)))]
-compile_error!("only one carrier may drain app sources");
-
-#[cfg(exact_rust_sources)]
-pub use exact_core_engine::sources::SourceSession;
-#[cfg(exact_rust_sources)]
-pub type SourceWake = std::sync::Arc<dyn Fn() + Send + Sync>;
-#[cfg(exact_rust_sources)]
-pub type SourceProvider = Box<dyn FnMut(&mut dyn SourceSession, u64)>;
-
-#[cfg(exact_rust_sources)]
-pub type SourceFactory = fn(SourceWake) -> SourceProvider;
-
-/// Link names and a per-session provider factory into the JNI launcher.
-/// The returned closure runs on the owner. Dispatch blocking work to a worker,
-/// enqueue each result before calling wake(), and stop the worker on drop.
-/// Link the application and host with the same Rust toolchain.
-#[cfg(exact_rust_sources)]
-#[macro_export]
-macro_rules! register_rust_sources {
-    ($names:expr, $factory:expr) => {
-        #[unsafe(no_mangle)]
-        pub fn exact_android_source_factory() -> (&'static [&'static str], $crate::SourceFactory) {
-            (&$names, |wake| Box::new(($factory)(wake)))
-        }
-    };
-}
-
-#[cfg(exact_rust_sources)]
-impl BootInputs<'_> {
-    pub fn with_linked_sources(mut self, wake: SourceWake) -> Self {
-        unsafe extern "Rust" {
-            fn exact_android_source_factory() -> (&'static [&'static str], SourceFactory);
-        }
-        let (names, factory) = unsafe { exact_android_source_factory() };
-        self.rust_sources = names;
-        self.source_provider = Some((wake, factory));
-        self
-    }
-}
-
-#[cfg(exact_rust_sources)]
-impl Session {
-    fn sources(&mut self) -> SourceTurn<'_, ActiveEngine> {
-        self.issued_sources.turn(&mut self.engine, None)
-    }
-}
-
-#[cfg(exact_rust_sources)]
-impl SourceSession for Session {
-    fn take_source_calls(&mut self, now_ms: u64) -> Vec<Call<Capability>> {
-        self.drain_engine();
-        self.service_loader(now_ms);
-        self.sources().take_source_calls(now_ms)
-    }
-    fn take_source_cancels(&mut self) -> Vec<Ticket> {
-        self.drain_engine();
-        self.sources().take_source_cancels()
-    }
-    fn complete_source(&mut self, cap: &Capability, result: SourceResult, now_ms: u64) -> Verdict {
-        self.drain_engine();
-        let verdict = self.sources().complete_source(cap, result, now_ms);
-        self.drain_engine();
-        self.service_loader(now_ms);
-        verdict
-    }
-    fn publish_surface(&mut self, name: &str, json: &str) -> Verdict {
-        self.engine.publish_surface(name, json)
-    }
-    fn source_slot(&self, name: &str) -> Option<&exact_plan::Value> {
-        self.engine.source_slot(name)
-    }
 }
 
 impl Session {
@@ -508,6 +430,8 @@ impl Session {
                 && b.id == exact_core_plan::vocab::PropId::TestId as u16
                 && exact_core_plan::direct(&plan.code_at(b.expr), exact_plan::Opcode::Str).is_none()
         });
+        #[cfg(exact_rust_sources)]
+        let provider = provider.filter(|_| exact_core_plan::has_app_sources(plan));
         Self {
             engine,
             #[cfg(exact_native)]
@@ -515,18 +439,9 @@ impl Session {
             loader: Loader::new(BODY_CEILING),
             transport: QueueTransport::new(),
             #[cfg(exact_rust_sources)]
-            issued_sources: IssuedSources::default(),
+            source_calls: Default::default(),
             #[cfg(exact_rust_sources)]
-            provider: provider.map(|(wake, factory)| {
-                // Workers never retain the Activity after this session goes away.
-                let weak = std::sync::Arc::downgrade(&wake);
-                let pump = factory(std::sync::Arc::new(move || {
-                    if let Some(owner) = weak.upgrade() {
-                        owner();
-                    }
-                }));
-                (wake, pump)
-            }),
+            provider: provider.map(sources::start_provider),
             #[cfg(all(target_os = "android", feature = "clipboard-writer"))]
             clipboard: Default::default(),
             #[cfg(exact_android_open_url)]
@@ -654,10 +569,7 @@ impl Session {
     pub(crate) fn pump_loader(&mut self, now_ms: u64) {
         self.service_loader(now_ms);
         #[cfg(exact_rust_sources)]
-        if let Some(mut provider) = self.provider.take() {
-            (provider.1)(self, now_ms);
-            self.provider = Some(provider);
-        }
+        self.dispatch_sources(now_ms);
     }
 
     fn service_loader(&mut self, now_ms: u64) {

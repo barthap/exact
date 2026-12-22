@@ -237,47 +237,20 @@ pub struct SurfaceMessage {
     pub text: String,
 }
 
+impl<const EDITS: bool, const ROUTES: bool, const SELECT: u32>
+    CoreEngine<false, EDITS, ROUTES, SELECT>
+{
+    /// Data-free products carry no `exactSurface(name)` records.
+    pub fn set_surface_record(&mut self, _name: &str, _json: Option<&str>) -> Verdict {
+        Verdict::Dropped
+    }
+}
+
 impl<const DATA: bool, const EDITS: bool, const ROUTES: bool, const SELECT: u32>
     CoreEngine<DATA, EDITS, ROUTES, SELECT>
 where
     Self: DataPath,
 {
-    /// Update or clear one `exactSurface(name)` JSON record.
-    ///
-    /// Security invariants (LLP 1183.011 / LLP 1230 D8):
-    /// - Refuses payloads over `MAX_SURFACE_BYTES` (16 MiB) before copying `json`.
-    /// - When the active plan does not declare `exactSurface(name)`, ignores the update
-    ///   with zero allocation / copy (unread records are not stored).
-    /// - Validates JSON syntax, duplicate-key refusal, and schema conformance before storing,
-    ///   preserving the previously committed record on refusal.
-    pub fn set_surface_record(&mut self, name: &str, json: Option<&str>) -> Verdict {
-        if !DATA {
-            return Verdict::Dropped;
-        }
-        if let Some(text) = json {
-            if text.len() > exact_core_plan::host_facts::MAX_SURFACE_BYTES {
-                return Verdict::AppRefused;
-            }
-        }
-        if !exact_core_plan::host_facts::plan_reads_surface(self.plan.as_ref(), name) {
-            return Verdict::Accepted;
-        }
-        if let Some(text) = json {
-            if !exact_core_plan::host_facts::validate_surface_record(self.plan.as_ref(), name, text)
-            {
-                return Verdict::AppRefused;
-            }
-        }
-        self.update_host_facts(|facts| match json {
-            Some(text) => {
-                facts.surfaces.insert(name.into(), text.into());
-            }
-            None => {
-                facts.surfaces.remove(name);
-            }
-        })
-    }
-
     /// Pair the wall sample with the session's elapsed reading without advancing
     /// the session clock or spending its armed deadline.
     #[cfg(any(exact_wall_clock, feature = "development"))]
@@ -1236,6 +1209,39 @@ impl<const EDITS: bool, const ROUTES: bool, const SELECT: u32>
             .refused
             .push((self.recorded(), refusal::Reason::Message(why)));
         Verdict::ReplyRefused
+    }
+
+    /// Update or clear one `exactSurface(name)` JSON record.
+    ///
+    /// Security invariants (LLP 1183.011 / LLP 1230 D8):
+    /// - Refuses payloads over `MAX_SURFACE_BYTES` (16 MiB) before copying `json`.
+    /// - When the active plan does not declare `exactSurface(name)`, ignores the update
+    ///   with zero allocation / copy (unread records are not stored).
+    /// - Validates JSON syntax, duplicate-key refusal, and schema conformance before storing,
+    ///   preserving the previously committed record on refusal.
+    pub fn set_surface_record(&mut self, name: &str, json: Option<&str>) -> Verdict {
+        if let Some(text) = json {
+            if text.len() > exact_core_plan::host_facts::MAX_SURFACE_BYTES {
+                return Verdict::AppRefused;
+            }
+        }
+        if !exact_core_plan::host_facts::plan_reads_surface(self.plan.as_ref(), name) {
+            return Verdict::Accepted;
+        }
+        if let Some(text) = json {
+            if !exact_core_plan::host_facts::validate_surface_record(self.plan.as_ref(), name, text)
+            {
+                return Verdict::AppRefused;
+            }
+        }
+        self.update_host_facts(|facts| match json {
+            Some(text) => {
+                facts.surfaces.insert(name.into(), text.into());
+            }
+            None => {
+                facts.surfaces.remove(name);
+            }
+        })
     }
 
     /// Update the wall-clock origin (`exactTime`).
