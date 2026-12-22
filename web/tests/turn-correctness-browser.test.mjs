@@ -101,16 +101,19 @@ test('unreleased cache entries fail the same mounted-row bound',async()=>{
 
 async function enclosed(evaluate,send){
  const read=()=>evaluate(`['first','second'].map(name=>{const n=get('press-'+name);return n?[!!n.closest('[inert]'),getComputedStyle(n).visibility,n.textContent]:null;})`);
- const states=[await read()];
- for(const name of ['second','first']){
+ const states=[await read()],dividers=[];
+ for(const [name,...trail] of [['second','/second?folder=2','/second/note'],['first']]){
   await evaluate(`document.body.routeCheck.move('select','${name}')`);states.push(await read());
   const point=await evaluate(`(()=>{const b=get('press-${name}')?.getBoundingClientRect();return b?{x:b.x+b.width/2,y:b.y+b.height/2}:null;})()`);
   if(point)for(const type of ['mousePressed','mouseReleased'])await send('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1});
+  for(const url of trail)await evaluate(`document.body.routeCheck.move('push','${url}')`);
+  dividers.push(await evaluate(`[...document.querySelectorAll('[role=separator]')].map(n=>n.closest('[role=tabpanel]')?.id)`));
  }
- return {states,last:await read()};
+ const visits=await evaluate('document.body.routeCheck.frame().visits.map(([,url])=>url)');
+ return {states,dividers,visits,last:await read()};
 }
-const wantedEnclosed={states:[[[false,'visible','0'],null],[[true,'hidden','0'],[false,'visible','0']],[[false,'visible','1'],[true,'hidden','1']]],last:[[false,'visible','2'],[true,'hidden','1']]};
-test('clicks reach the active tab in both directions with an empty split detail',async()=>{
+const wantedEnclosed={visits:['/','/second','/second?folder=2','/second/note'],dividers:[['panel-second'],['panel-first']],states:[[[false,'visible','0'],null],[[true,'hidden','0'],[false,'visible','0']],[[false,'visible','1'],[true,'hidden','1']]],last:[[false,'visible','2'],[true,'hidden','1']]};
+test('the active split tab takes clicks and owns its divider in both directions',async()=>{
  expect(await page('enclosed',enclosed)).toEqual(wantedEnclosed);
 });
 

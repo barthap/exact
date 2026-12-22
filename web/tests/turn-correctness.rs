@@ -158,9 +158,16 @@ fn stateless_instance_cache_fixture_publishes() {
 
 #[test]
 fn enclosed_navigation_fixture_publishes() {
-    let tabs = include_str!("../../apps/web-fixture/navigation-shell/app.contract");
-    let split = tabs.replacen("first \"/\"", "first \"/\" split:\n    note \"/note\"", 1);
-    let app = format!("{split}          column navigationSplit=\"placeholder\"\n");
+    let mut tabs = include_str!("../../apps/web-fixture/navigation-shell/app.contract")
+        .replace("`${top(nav).id}`", "top(nav).url")
+        .replace("`${entry.id}`", "entry.url");
+    let split = "?folder: uint = 1 split width=96 minPane=80 maxPane=160 minWidth=320";
+    for (name, path) in [("first", "/"), ("second", "/second")] {
+        let tab = format!("tab {name} {path:?}");
+        let route = format!("{tab} {split}:\n    {name}Note \"/{name}/note\"");
+        tabs = tabs.replacen(&tab, &route, 1);
+    }
+    let app = format!("{tabs}          column navigationSplit=\"placeholder\"\n");
     publish("enclosed", &app, true);
 }
 
