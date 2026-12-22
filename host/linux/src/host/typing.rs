@@ -3,7 +3,7 @@
 //! exact2's keyboard does (`host/painted/src/presenter/shortcuts.rs` and
 //! `keyboard_tests.rs`), which is what the web does.
 
-use super::{After, Calls, Editing, Editor, Host, Http};
+use super::{After, Calls, Editing, Editor, Host, Http, PendingChange};
 use crate::font;
 use crate::keymap;
 use crate::keys::{Held, Keys};
@@ -80,12 +80,16 @@ where
     }
 
     fn queue_text(&mut self, node: u32, text: String) {
-        if let Some(e) = self
+        if let Some(change) = self
             .editor
             .as_mut()
-            .filter(|e| e.field.node == node && e.initial.is_some())
+            .filter(|e| e.field.node == node)
+            .and_then(|e| e.change.as_mut())
         {
-            e.changed = Some(text.clone());
+            change
+                .changed
+                .get_or_insert_with(String::new)
+                .clone_from(&text);
         }
         self.typed.insert(node, text);
         self.stale = true;
@@ -112,23 +116,21 @@ where
             {
                 return Ok(());
             }
-            let initial = self
-                .engine
-                .terminal_needs_commit(node)
-                .then(|| self.field_text(node).to_owned());
-            self.editor = Some(Editing {
-                field,
-                initial,
-                changed: None,
+            let change = self.engine.terminal_needs_commit(node).then(|| {
+                Box::new(PendingChange {
+                    initial: self.field_text(node).to_owned(),
+                    changed: None,
+                })
             });
+            self.editor = Some(Editing { field, change });
         } else {
             let Some(edit) = self.editor.as_mut().filter(|e| e.field == field) else {
                 return Ok(());
             };
             if let Some(text) = edit
-                .changed
+                .change
                 .take()
-                .filter(|v| Some(v) != edit.initial.as_ref())
+                .and_then(|c| c.changed.filter(|v| *v != c.initial))
             {
                 self.engine.terminal_change(node, &text)?;
                 self.settle()?;

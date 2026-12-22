@@ -173,7 +173,11 @@ pub struct Editor {
 
 struct Editing {
     field: Editor,
-    initial: Option<String>,
+    change: Option<Box<PendingChange>>,
+}
+
+struct PendingChange {
+    initial: String,
     changed: Option<String>,
 }
 
@@ -1109,15 +1113,14 @@ where
         Ok(())
     }
 
-    /// Use `pictures` as the app's pictures: each image the scene holds shows the picture
-    /// given for its source. An app that draws (a graph, a camera's frame) wakes the loop
-    /// when it has a new picture, and the session asks for it as it settles.
     /// Give this session immutable bundled artwork. A live picture provider is optional.
     pub fn bundled_pictures(&mut self, pictures: HashMap<String, Picture>) {
         self.given = pictures;
         self.stale = true;
     }
 
+    /// Each image shows the picture given for its source. An app that draws
+    /// wakes the loop when it has a new picture. The session asks for it as it settles.
     pub fn pictures_with(&mut self, pictures: Pictures) {
         self.pictures = Some(pictures);
         self.refresh();
