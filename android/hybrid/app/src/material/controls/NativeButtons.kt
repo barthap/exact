@@ -148,7 +148,8 @@ internal class NativeButtons(
         view.buttonPaint(it).measureText(it.text) <= ceil(it.shownWidth * density)
     }
 
-    private fun createFace(node: SceneNode): ButtonFace? = face(node)?.let(::Caption)
+    private fun createFace(node: SceneNode): ButtonFace? =
+        face(node)?.let(::Caption) ?: scene.switchFace(view, node)
 
     override fun sync() = place(rebind = true)
 
@@ -221,7 +222,7 @@ internal class NativeButtons(
         val action = touch ?: return
         val node = hit?.let { scene.nodes[it.pressableId] } ?: return interrupt()
         val expires = event.eventTime + ViewConfiguration.getDoubleTapTimeout()
-        val name = children[node.id]?.widget?.text?.toString() ?: node.label
+        val name = children[node.id]?.widget?.text?.toString()?.ifEmpty { node.label } ?: node.label
         if (!taps.replaced(hit, node.role, name, event.downTime, expires, view.touchSlop / density)) action()
         interrupt()
     }

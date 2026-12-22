@@ -12,6 +12,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.Switch
 import exact.android.images.ImageStore
 import org.junit.After
 import org.junit.Test
@@ -142,15 +143,15 @@ class NativeButtonsTest {
         check(surface.buttons == null)
     }
 
-    @Test fun activationKeepsItsOriginalTarget() {
-        var down = 0L
-        fun key(action: Int) {
-            if (action == KeyEvent.ACTION_DOWN) {
-                SystemClock.sleep(2)
-                down = SystemClock.uptimeMillis()
-            }
-            check(root.dispatchKeyEvent(KeyEvent(down, SystemClock.uptimeMillis(), action, KeyEvent.KEYCODE_SPACE, 0)))
+    private fun key(action: Int) {
+        if (action == KeyEvent.ACTION_DOWN) {
+            SystemClock.sleep(2)
+            pressedAt = SystemClock.uptimeMillis()
         }
+        check(root.dispatchKeyEvent(KeyEvent(pressedAt, SystemClock.uptimeMillis(), action, KeyEvent.KEYCODE_SPACE, 0)))
+    }
+
+    @Test fun activationKeepsItsOriginalTarget() {
         focus()
         key(KeyEvent.ACTION_DOWN)
         face.text = "Previous"
@@ -253,5 +254,76 @@ class NativeButtonsTest {
         tap(500)
         update()
         check(sent == listOf(button.id, button.id))
+    }
+
+    @Test fun switchKeepsTheAuthoredLabelAndWaitsForCheckedState() {
+        val track = SceneNode(3).apply {
+            kind = KIND_BOX
+            flags = FLAG_AX_HIDDEN
+            parentId = 4
+            x = 52f
+            width = 56f
+            height = 32f
+        }
+        val row = SceneNode(4).apply {
+            parentId = button.id
+            width = button.width
+            height = button.height
+            children = intArrayOf(face.id, track.id)
+        }
+        face.parentId = row.id
+        button.kind = KIND_PRESSABLE
+        button.label = face.text
+        button.role = ROLE_SWITCH
+        button.children = intArrayOf(row.id)
+        scene.nodes[row.id] = row
+        scene.nodes[track.id] = track
+        update()
+        fun switches() = (0 until canvas.childCount).map(canvas::getChildAt).filterIsInstance<Switch>()
+        val widget = switches().single()
+        check(widget.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO)
+        check(track.nativeControl && !row.nativeControl && !face.nativeControl && !widget.isChecked)
+        check(widget.width == 120 && widget.paddingRight == 12 && widget.requestFocusFromTouch())
+        key(KeyEvent.ACTION_DOWN)
+        key(KeyEvent.ACTION_UP)
+        update()
+        check(sent == listOf(button.id) && !widget.isChecked)
+        button.flags = button.flags or FLAG_AX_CHECKED
+        update()
+        check(switches().single() === widget && widget.isChecked)
+        val info = canvas.accessibilityNodeProvider.createAccessibilityNodeInfo(button.id)!!
+        check(info.className == Switch::class.java.name)
+        check(info.isCheckable && info.isChecked && info.childCount == 0)
+        key(KeyEvent.ACTION_DOWN)
+        page.removeView(canvas)
+        update()
+        page.addView(canvas)
+        update()
+        val replacement = switches().single()
+        check(replacement !== widget && replacement.requestFocusFromTouch())
+        key(KeyEvent.ACTION_UP)
+        update()
+        check(sent == listOf(button.id))
+        touch(MotionEvent.ACTION_DOWN)
+        touch(MotionEvent.ACTION_UP)
+        update()
+        check(sent == listOf(button.id, button.id))
+        button.flags = button.flags or FLAG_DISABLED
+        update()
+        check(!switches().single().isEnabled)
+        val detail = SceneNode(5).apply {
+            parentId = track.id
+            kind = KIND_IMAGE
+        }
+        scene.nodes[detail.id] = detail
+        track.children = intArrayOf(detail.id)
+        update()
+        check(switches().isEmpty() && !track.nativeControl)
+        detail.kind = KIND_BOX
+        update()
+        check(switches().size == 1 && track.nativeControl)
+        track.flags = 0
+        update()
+        check(switches().isEmpty() && !track.nativeControl)
     }
 }

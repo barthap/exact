@@ -53,7 +53,7 @@ internal class ButtonTaps {
             }
         }
         name = caption
-        previous = hit.takeIf { role == ROLE_BUTTON || role == ROLE_CHECKBOX }
+        previous = hit.takeIf { role == ROLE_BUTTON || role == ROLE_CHECKBOX || role == ROLE_SWITCH }
         until = expires
         return false
     }
