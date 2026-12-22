@@ -129,6 +129,29 @@ class PackHost(unittest.TestCase):
             manifest.unlink()
 
         render(None)
+        tool = [sys.executable, "-I", builder / "manifest.py"]
+        version = [*tool, "--apk-version", config]
+        env = {k: v for k, v in os.environ.items() if k not in ("EXACT_VERSION", "EXACT_BUILD_NUMBER")}
+
+        def identity(key):
+            return subprocess.check_output([*tool, "--" + key, config], text=True).strip()
+
+        config.write_text(json.dumps({"id": "org.fallback", "name": "Fallback", "app": {"name": "A & B"}}))
+        self.assertEqual((identity("id"), identity("name")), ("org.fallback", "A & B"))
+        for host, code in [(None, "5"), ({"android": None}, "5"), ({}, "5"),
+                           ({"android": {"buildNumber": "23"}}, "23")]:
+            config.write_text(json.dumps({"app": {"version": "1.2", "buildNumber": "5"}, "host": host}))
+            render(None)
+            self.assertEqual(subprocess.check_output(version, env=env, text=True).strip(), f"{code}:1.2")
+        overrides = dict(env, EXACT_VERSION="2", EXACT_BUILD_NUMBER="9")
+        self.assertEqual(subprocess.check_output(version, env=overrides, text=True).strip(), "9:2")
+        for bad, field in [([], "app.json"), ({"host": False}, "host"), ({"host": {"android": []}}, "host.android")]:
+            config.write_text(json.dumps(bad))
+            for invoke in (command, version):
+                result = subprocess.run(invoke, capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(field + " must be an object", result.stderr)
+                self.assertFalse(manifest.exists())
         render("@style/Launch.DayNight")
         for invalid in ("", "@color/test", "@style/a b", "@android:style/Test", "../Launch", True):
             config.write_text(json.dumps({"host": {"android": {"launchTheme": invalid}}}))

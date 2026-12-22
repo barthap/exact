@@ -60,13 +60,12 @@ if [ "$origin_set" = "1" ]; then
     fi
 fi
 
+manifest_setting() {
+    python3 -I "$root/android/hybrid/manifest.py" "$1" "$app_dir/app.json"
+}
 if [ -f "$app_dir/app.json" ]; then
-    if [ -z "$pkg" ]; then
-        pkg=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("app",{}).get("id") or d.get("id") or "org.exact.app")' "$app_dir/app.json")
-    fi
-    if [ -z "$app_name" ]; then
-        app_name=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("app",{}).get("name") or d.get("name") or "Exact")' "$app_dir/app.json")
-    fi
+    if [ -z "$pkg" ]; then pkg=$(manifest_setting --id); fi
+    if [ -z "$app_name" ]; then app_name=$(manifest_setting --name); fi
 fi
 pkg=$(printf '%s' "${pkg:-org.exact.app}" | tr '-' '_')
 app_name="${app_name:-Exact}"
@@ -74,26 +73,7 @@ app_name="${app_name:-Exact}"
 # before the authored manifest, including Android's platform build number.
 apk_version=
 if [ -z "$play_input" ]; then
-    apk_version=$(python3 - "$app_dir/app.json" <<'PYEOF'
-import json, os, re, sys
-from pathlib import Path
-path = Path(sys.argv[1])
-config = json.loads(path.read_bytes()) if path.is_file() else {}
-app = config.get("app", {})
-android = config.get("host", {}).get("android", {})
-name = os.environ.get("EXACT_VERSION", app.get("version"))
-code = os.environ.get("EXACT_BUILD_NUMBER", android.get("buildNumber", app.get("buildNumber")))
-if name is None and code is None:
-    sys.exit(0)
-if name is not None and (not isinstance(name, str) or not re.fullmatch(r"[0-9]+(\.[0-9]+){0,2}", name)):
-    sys.exit("Set EXACT_VERSION or app.version to a numeric version with one to three parts.")
-if code is None:
-    code = "1"  # app.buildNumber default
-if not isinstance(code, str) or not re.fullmatch(r"[1-9][0-9]{0,9}", code) or int(code) > 2100000000:
-    sys.exit("Set EXACT_BUILD_NUMBER or host.android.buildNumber to an integer from 1 to 2100000000.")
-print(f"{code}:{name or ''}")
-PYEOF
-    ) || exit 1
+    apk_version=$(manifest_setting --apk-version)
 fi
 installed=0
 storage="$root/target/android"
