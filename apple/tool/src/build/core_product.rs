@@ -506,9 +506,7 @@ impl Selected {
         header: &mut String,
         registry: &mut String,
     ) {
-        if !images || !matches!(self.own, Some(Own::Core | Own::Tier2 | Own::DynamicCore)) {
-            return;
-        }
+        return_if!(!images || !matches!(self.own, Some(Own::Core | Own::Tier2 | Own::DynamicCore)));
         let prefix = CapturedInputs::session_prefix(selected_inputs, worker_engine);
         let symbol = format!("{prefix}image_sizes");
         *header += &format!(
@@ -721,6 +719,7 @@ fn recipe_for_plan(directory: &str, plan: &CoreArchivePlan, links: Option<&str>)
     catalogue_flags(&mut flags, catalogue, plan.images);
     // AppKit module packs need these callbacks even without a per-plan links file.
     flags.extend(cfgs([
+        (plan.app_http, "exact_app_http"),
         (plan.worlds, "exact_apple_world"),
         (actor, "exact_data_actor"),
         (plan.tier2, TIER2_TEXT),
@@ -883,6 +882,7 @@ pub struct CoreArchivePlan {
     pub paint_order: bool,
     /// Enable `ibex-carrier` when `app.ibc` ships beside `app.contract` (LLP 1208, P9).
     pub ibex_carrier: bool,
+    pub app_http: bool,
     pub data_actor: Option<String>,
     pub app_modules: bool,
     pub app_module_views: bool,

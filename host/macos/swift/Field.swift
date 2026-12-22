@@ -462,8 +462,8 @@ class SceneTextAreaView: NSTextView {
 
   func applyPlaceholder(_ text: String, colour: NSColor?) {
     guard !text.isEmpty else {
-      placeholderCache = nil
-      if let placeholderField, placeholderField.superview != nil {
+      if let placeholderField, placeholderCache != nil {
+        placeholderCache = nil
         placeholderField.removeFromSuperview()
         placeholderField.stringValue = ""
       }
@@ -477,8 +477,6 @@ class SceneTextAreaView: NSTextView {
       placeholderField.maximumNumberOfLines = 0
       self.placeholderField = placeholderField
     }
-    let attached = placeholderField.superview != nil
-    if !attached { addSubview(placeholderField) }
     let resolved =
       colour
       ?? ((superview != nil ? macViewIsDark(self) : (host?.isDarkAppearance ?? macViewIsDark(self)))
@@ -487,7 +485,7 @@ class SceneTextAreaView: NSTextView {
     let key = MacPlaceholderCache(
       alignment: alignment, lineBreakMode: .byWordWrapping, color: resolved, font: targetFont,
       text: MacLabelText(value: text))
-    if !attached || placeholderCache != key {
+    if placeholderCache != key {
       if !macSameUTF8(placeholderField.stringValue, text) {
         placeholderField.stringValue = text
       }
@@ -500,8 +498,9 @@ class SceneTextAreaView: NSTextView {
   }
 
   func syncPlaceholderVisibility() {
-    guard let placeholderField, placeholderField.superview != nil else { return }
+    guard let placeholderField, placeholderCache != nil else { return }
     let show = utf16TextLength == 0
+    if show && placeholderField.superview == nil { addSubview(placeholderField) }
     if placeholderField.isHidden != !show { placeholderField.isHidden = !show }
     guard show else { return }
     let padX = textContainerOrigin.x + (textContainer?.lineFragmentPadding ?? 5)
@@ -720,6 +719,25 @@ final class SceneTextAreaScroll: NSScrollView, MacBorderSurface {
 
   required init?(coder: NSCoder) {
     preconditionFailure("create SceneTextAreaScroll programmatically")
+  }
+
+  // TextKit reflows the document on resize, but can leave the insertion
+  // point outside the clip. Follow it only if the reader could see it.
+  override func setFrameSize(_ newSize: NSSize) {
+    guard newSize.width != frame.width || newSize.height < frame.height,
+      let window, let editor = documentView as? SceneTextAreaView,
+      window.firstResponder === editor, editor.selectedRange().length == 0
+    else { return super.setFrameSize(newSize) }
+    let caret = editor.selectedRange()
+    let rect = editor.firstRect(forCharacterRange: caret, actualRange: nil)
+    let local = editor.convert(window.convertFromScreen(rect), from: nil)
+    let visible = documentVisibleRect
+    super.setFrameSize(newSize)
+    if rect.height > 0, local.minY >= visible.minY, local.maxY <= visible.maxY,
+      editor.selectedRange() == caret
+    {
+      editor.scrollRangeToVisible(caret)
+    }
   }
 
   // A pending spelling check can outlive the editor. A temporary

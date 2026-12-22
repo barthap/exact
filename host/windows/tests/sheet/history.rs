@@ -1,6 +1,93 @@
 use super::*;
 
 #[test]
+fn seeded_blank_starts_without_a_path_and_round_trips_all_cells() {
+    let args = std::iter::empty;
+    assert!(table(args(), || Ok(DocumentChoice::Cancel))
+        .unwrap()
+        .is_none());
+    assert!(table(args(), || Err("Unavailable".into())).is_err());
+    let source = table(args(), || Ok(DocumentChoice::New)).unwrap().unwrap();
+    assert!(!source.csv);
+    let (mut app, wake) = open_snapshot(source);
+    assert_eq!(app.host.title(), Some("Sheet"));
+    assert_eq!(app.host.text("address").as_deref(), Some("A1"));
+    let empty = export(&mut app);
+    assert_eq!(empty.lines().count(), 20);
+    assert!(empty.lines().all(|row| row == "\t\t\t\t\t"));
+    let (face, shown) = app.input_face().unwrap();
+    let mut draft = exact_windows_editor::Document::new(face.field, shown, "").unwrap();
+    let edit = draft.replace(0..0, "Price\t4\t=B1*3").unwrap().unwrap();
+    app.deliver(app.targets().edit(edit), |f, _| Ok(f)).unwrap();
+    click(&mut app, "apply");
+    settle(&mut app, &wake);
+    assert_eq!(app.host.text("value-C1").as_deref(), Some("12"));
+    assert_eq!(app.host.title(), Some("Sheet — Unsaved changes"));
+    click(&mut app, "undo");
+    settle(&mut app, &wake);
+    assert_eq!(export(&mut app), empty);
+    assert_eq!(app.host.title(), Some("Sheet"));
+    click(&mut app, "redo");
+    settle(&mut app, &wake);
+    let saved = export(&mut app);
+    let mut reopened = open(&saved);
+    assert_eq!(reopened.host.text("value-C1").as_deref(), Some("12"));
+    assert_eq!(export(&mut reopened), saved);
+}
+
+#[test]
+fn seeded_blank_preserves_explicit_files_and_checks_the_picked_path_too() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("Trip.CSV");
+    std::fs::write(&path, "Day,Cost").unwrap();
+    let no_picker = || panic!("unexpected picker");
+    let opened = table([path.clone()].into_iter(), no_picker)
+        .unwrap()
+        .unwrap();
+    assert!(opened.csv);
+    assert_eq!(opened.text, "Day,Cost");
+    assert!(table([path.clone(), path.clone()].into_iter(), no_picker).is_err());
+    let pick = || Ok(DocumentChoice::Open(path.clone()));
+    assert_eq!(
+        table(std::iter::empty(), pick).unwrap().unwrap().text,
+        opened.text
+    );
+    std::fs::remove_file(&path).unwrap();
+    assert!(table(std::iter::empty(), pick).is_err());
+}
+
+#[test]
+fn seeded_hold_copy_during_navigation_or_save_during_an_edit() {
+    let (mut app, wake) = open_with_wake("2\t=A1*3");
+    let show = |frame, _| Ok(frame);
+    let (copy, copied) = mpsc::channel();
+    app.host
+        .on_copy(move |body| copy.send(body.to_owned()).unwrap());
+    for (key, expected) in [("ArrowRight", "6"), ("F5", "=A1*3")] {
+        let [down, up] = pointer(&app, "copy");
+        app.dispatch(down, show).unwrap();
+        app.dispatch(Input::Stroke(key, Held::default(), false), show)
+            .unwrap();
+        app.dispatch(up, show).unwrap();
+        assert!(copied.try_recv().is_err(), "{key}");
+        click(&mut app, "copy");
+        assert_eq!(copied.try_recv().unwrap(), expected);
+    }
+    let (save, saved) = mpsc::channel();
+    app.host
+        .on_text_export(move |_, body| save.send(body.to_owned()).unwrap());
+    let [down, up] = pointer(&app, "export");
+    app.dispatch(down, show).unwrap();
+    app.dispatch(Input::Stroke("Delete", Held::default(), false), show)
+        .unwrap();
+    settle(&mut app, &wake);
+    app.dispatch(up, show).unwrap();
+    assert!(saved.try_recv().is_err());
+    click(&mut app, "export");
+    assert_eq!(saved.try_recv().unwrap(), "2\t");
+}
+
+#[test]
 fn seeded_fill_translates_four_digit_references_on_both_axes() {
     let mut rows = vec!["\t\t\t"; 1024];
     rows[0] = "=b1000+$B1000+C$1024+$B$1024\t\t\t";
@@ -80,23 +167,31 @@ fn seeded_copy_counts_the_last_blank_at_the_byte_limit() {
 
 #[test]
 fn seeded_expand_to_four_digit_rows_checks_the_draft_and_preserves_undo() {
-    let (mut app, rx) = open_with_wake("start");
-    let (face, frame) = app.input_face().unwrap();
-    let mut field = exact_windows_editor::Document::new(face.field, frame, "").unwrap();
-    let data = format!("{}999\n", "100\n".repeat(1023));
-    for (text, fits) in [("1\n".repeat(1025), false), (data.clone(), true)] {
-        let change = field.replace(0..field.units(), &text).unwrap().unwrap();
+    for data in ["1\n".repeat(1025), "100\n".repeat(1024), "\n".repeat(4096)] {
+        let (mut app, rx) = open_with_wake("start\nend");
+        let (face, frame) = app.input_face().unwrap();
+        let mut field = exact_windows_editor::Document::new(face.field, frame, "").unwrap();
+        let change = field.replace(0..0, &data).unwrap().unwrap();
         app.deliver(app.targets().edit(change), |f, _| Ok(f))
             .unwrap();
-        assert_eq!(app.host.find("expand").is_some(), fits);
+        if data.starts_with('\n') {
+            click(&mut app, "A2");
+            assert!(app.host.find("expand").is_none(), "4,097 rows");
+            click(&mut app, "A1");
+        }
+        click(&mut app, "expand");
+        settle(&mut app, &rx);
+        let expected = if data.ends_with("\n\n") {
+            &data
+        } else {
+            data.trim_end()
+        };
+        assert_eq!(export(&mut app), expected);
+        click(&mut app, "undo");
+        settle(&mut app, &rx);
+        assert_eq!(export(&mut app), "start\nend");
+        assert_eq!(app.host.field_text(face.field.node), data);
     }
-    click(&mut app, "expand");
-    settle(&mut app, &rx);
-    assert_eq!(export(&mut app), data.trim_end());
-    click(&mut app, "undo");
-    settle(&mut app, &rx);
-    assert_eq!(export(&mut app), "start");
-    assert_eq!(app.host.field_text(face.field.node), data);
 }
 
 #[test]
@@ -147,7 +242,6 @@ fn seeded_large_drafts_check_cells_and_the_applied_prefix_before_recording() {
         format!("1\t{full}x"),
         format!("1\n{full}x"),
         "\t".repeat(4096),
-        "\n".repeat(4096),
     ] {
         replace(&mut app, &text);
         assert!(app.host.find("paste-limit").is_some());
@@ -552,9 +646,8 @@ fn seeded_grid_moves_from_launch_match_separate_presses() {
 #[test]
 fn seeded_grid_stops_when_the_second_move_changes_the_route() {
     let source = include_str!("../../../../apps/sheet/app.contract");
-    let offset = source
-        .find("              box display=\"flex\" width=52")
-        .unwrap();
+    let target = source.find(r#"testId="selection""#).unwrap();
+    let offset = source[..target].rfind('\n').unwrap() + 1;
     let selection = &source[offset..source.find("              if bottom > top:").unwrap()];
     let remounted = selection
         .lines()
