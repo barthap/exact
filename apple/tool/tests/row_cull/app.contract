@@ -12,5 +12,5 @@ component App:
         button "Add" press=add testId="add"
       list listStyle="none" scrollFollowEnd=true flex=1 min-height=0 testId="rows":
         for row in rows key=row:
-          column height=44 width="100%" background-color="#3060c0" press=pick(row) role="button" aria-label=`Row ${row}` testId=`row-${row}`:
+          button appearance="none" press=pick(row) height=44 width="100%" background-color="#3060c0" aria-label=`Row ${row}` testId=`row-${row}`:
             text `Row ${row}` color="#ffffff"
