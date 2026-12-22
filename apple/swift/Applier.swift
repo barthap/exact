@@ -206,6 +206,8 @@ final class SessionView: UIView {
     var usesBackGuards: Bool { (dialogFeatures & 2) != 0 }
     var usesNativeDialogInvokers: Bool { (dialogFeatures & 4) != 0 }
     let dialogWitness = argument("--dialog-command-witness")
+  #elseif DIALOG_COMMANDS
+    var usesDialogCommands: Bool { true }
   #endif
   #if AUTHORED_INERT && RESIDENT && !CANVAS
     var authoredInert: Bool?

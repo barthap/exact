@@ -364,19 +364,13 @@ extension SessionView {
       let n = snapshot.node(UInt32(control.tag)), !snapshot.inert(n.node),
       n.flags & SceneFlag.disabled == 0
     else { return }
-    let target = pressTarget(n.node, n.generation, in: snapshot)
     let completion = pressCompletionHook(self, n.node)
     #if DIALOG_COMMANDS
-      #if RESIDENT
-        let waitsForDialogCommands = usesDialogCommands
-      #else
-        let waitsForDialogCommands = true
-      #endif
-      if waitsForDialogCommands && acknowledgement != nil {
+      if usesDialogCommands && acknowledgement != nil {
         guard heldDialogPresses.count < 64 else {
           return refuse("finish presenting the dialog before pressing again")
         }
-        guard let shown = snapshot.shown(target) else { return }
+        guard let shown = snapshot.shown(n.node, generation: n.generation) else { return }
         heldDialogPresses.append { [weak self, weak control] in
           guard let self, let control, control.window != nil else { return }
           if let front = self.dialogues.owner(), front !== self.dialogues.hostController() {
@@ -394,18 +388,15 @@ extension SessionView {
         return
       }
     #endif
-    dispatchPress(n.node, target: target, snapshot: snapshot, completion: completion)
+    dispatchPress(n.node, generation: n.generation, snapshot: snapshot, completion: completion)
   }
 
-  private func pressTarget(_ node: UInt32, _ generation: UInt32, in snapshot: Snapshot)
-    -> ExactSceneTarget
-  {
-    ExactSceneTarget(revision: snapshot.header.revision, node: node, generation: generation)
-  }
-
-  func dispatchPress(_ node: UInt32, generation: UInt32, snapshot: Snapshot) {
-    let target = pressTarget(node, generation, in: snapshot)
-    dispatchPress(node, target: target, snapshot: snapshot)
+  func dispatchPress(
+    _ node: UInt32, generation: UInt32, snapshot: Snapshot, completion: ((Bool) -> Void)? = nil
+  ) {
+    let target = ExactSceneTarget(
+      revision: snapshot.header.revision, node: node, generation: generation)
+    dispatchPress(node, target: target, snapshot: snapshot, completion: completion)
   }
 
   private func dispatchPress(

@@ -872,8 +872,8 @@
         "dispatches-before-dialog-ack"
       ],
       "infrastructure": false,
-      "find": "      #endif\n      if waitsForDialogCommands && acknowledgement != nil {\n        guard heldDialogPresses.count < 64 else {\n",
-      "replace": "      #endif\n      if waitsForDialogCommands && acknowledgement != nil\n        && !seeded(\"dispatches-before-dialog-ack\")\n      {\n        guard heldDialogPresses.count < 64 else {\n"
+      "find": "      if usesDialogCommands && acknowledgement != nil {\n        guard heldDialogPresses.count < 64 else {\n",
+      "replace": "      if usesDialogCommands && acknowledgement != nil\n        && !seeded(\"dispatches-before-dialog-ack\")\n      {\n        guard heldDialogPresses.count < 64 else {\n"
     },
     {
       "file": "ApplierTake.swift",
@@ -881,8 +881,17 @@
         "press-without-generation"
       ],
       "infrastructure": false,
-      "find": "  {\n    ExactSceneTarget(revision: snapshot.header.revision, node: node, generation: generation)\n  }\n",
-      "replace": "  {\n    var target = ExactSceneTarget(\n      revision: snapshot.header.revision, node: node, generation: generation)\n    if seeded(\"press-without-generation\") { target.generation = 0 }\n    return target\n  }\n"
+      "find": "        guard let shown = snapshot.shown(n.node, generation: n.generation) else { return }\n",
+      "replace": "        let generation = seeded(\"press-without-generation\") ? 0 : n.generation\n        guard let shown = snapshot.shown(n.node, generation: generation) else { return }\n"
+    },
+    {
+      "file": "ApplierTake.swift",
+      "seeds": [
+        "press-without-generation"
+      ],
+      "infrastructure": false,
+      "find": "    let target = ExactSceneTarget(\n      revision: snapshot.header.revision, node: node, generation: generation)\n",
+      "replace": "    var target = ExactSceneTarget(\n      revision: snapshot.header.revision, node: node, generation: generation)\n    if seeded(\"press-without-generation\") { target.generation = 0 }\n"
     },
     {
       "file": "Button.swift",
