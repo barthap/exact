@@ -660,12 +660,15 @@ final class SessionView: UIView {{
   }}
 
   {scoped_repaint}
+  func placement(_ id: UInt32) -> (UIView, Int)? {{ nil }}
+  func refreshGradient(_ view: UIView) {{}}
 
   @objc func onActivate(_ sender: UIControl) {{
     activateCount += 1
   }}
 }}
 
+@MainActor func refreshScopedShadow(_ view: SessionView, _ id: UInt32) {{}}
 @MainActor func syncMotionApplyHook(_ view: SessionView, _ ids: Set<UInt32>) {{
   view.syncMotionApply(ids)
 }}

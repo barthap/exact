@@ -420,8 +420,7 @@ extension SessionView {
     #endif
     #if COLOUR_SCOPES
       // Preserve the scene moves before row rasterization adds its own work.
-      let reparented = appliesScopes ? movedChildren : nil
-      var created: [UInt32] = []
+      var scopeMounts = appliesScopes ? movedChildren : nil
       let trackViews = appliesScopes || trackReadouts || tracksFieldSwaps(self)
     #else
       let trackViews = trackReadouts || tracksFieldSwaps(self)
@@ -440,7 +439,7 @@ extension SessionView {
       guard trackViews, views[id] !== prev else { continue }
       finishFieldSwap(self, prev, id, &gates, &geometry, &replaced)
       #if COLOUR_SCOPES
-        if appliesScopes && views[id] != nil { created.append(id) }
+        if views[id] != nil { scopeMounts?.append(id) }
       #endif
       if trackReadouts, let route = chromeReadoutRoute(self, id, snapshot) {
         readoutRoutes.insert(route)
@@ -768,9 +767,10 @@ extension SessionView {
       contextChanged: whole || rootsChanged || !reordered.isEmpty || !inertNodes.isEmpty
         || titleCoverageChanged,
       revision: revision)
+    var motion = touched.union(gates)
     #if COLOUR_SCOPES
-      if let reparented {
-        presentColourScopes(revision, mounted: created + replaced + reparented + entryScope)
+      if let mounts = scopeMounts {
+        presentColourScopes(revision, mounted: mounts + replaced + entryScope, motion: &motion)
       }
     #endif
     #if APPEARANCE
@@ -797,7 +797,7 @@ extension SessionView {
     syncTabBarHostHook(self)
     flushPendingBeginRefreshingHook(self)
     applyTransformDeltaHook(self, revision)
-    syncMotionApplyHook(self, touched.union(gates))
+    syncMotionApplyHook(self, motion)
     reapplyMotionTransformsHook(self, revision)
     finishRowRasterApply(self, snapshot)
     #if REPORTS && SCROLL
@@ -1394,7 +1394,7 @@ private func retireScrollEdgeHook(_: some UIView, _: UInt32, _: UIView?, _: Bool
 @MainActor private func flushPendingBeginRefreshingHook(_: some UIView) {}
 private func refreshFaceHook(_: some UIView, _: UInt32) {}
 private func retireRefreshHook(_: some UIView, _: UInt32, _: UIView, _: Bool) {}
-private func syncMotionApplyHook(_: some UIView, _: Set<UInt32>) {}
+@inline(__always) func syncMotionApplyHook(_: some UIView, _: Set<UInt32>) {}
 @inline(__always) func reapplyMotionTransformsHook<T: UIView>(_: T, _: SceneRevision) {}
 private func prepareExitMotionHook(_: some UIView, _: UInt32) {}
 private func retireMotionHook(_: some UIView, _: UInt32) {}

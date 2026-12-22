@@ -234,6 +234,19 @@ pub(super) fn checks() -> String {
   drainTap()
   check(paintLayer.animation(forKey: pressFillKey)?.speed == 1,
     "the light scope did not start its release")
+  let swatchId: UInt32 = 823
+  let swatch = UIView(frame: control.bounds)
+  scope.addSubview(swatch)
+  session.views[swatchId] = swatch
+  snap.nodes[swatchId] = ExactSceneNode(node: swatchId, generation: 1, width: 80, height: 40)
+  snap.keyframeAnims[swatchId] = ExactSceneKeyframeAnim(node: swatchId, flags: 1)
+  snap.keyframeWires[swatchId] = Array(spinWire.utf8)
+  session.syncMotionApply([swatchId])
+  func firstColor() -> CGColor? {{
+    let animation = swatch.layer.animation(forKey: "exact.keyframe.0.backgroundColor")
+    return (animation as? CAKeyframeAnimation)?.values?.first as! CGColor?
+  }}
+  check(firstColor() == motion.packedCGColor(0xff0000ff), "the light animation did not start")
   func changeScope(_ style: UIUserInterfaceStyle) {{
     scope.overrideUserInterfaceStyle = style
     if #available(iOS 17, *) {{
@@ -242,7 +255,9 @@ pub(super) fn checks() -> String {
     }}
     check(control.traitCollection.userInterfaceStyle == style,
       "the control did not inherit the changed scope")
-    session.refreshScopedPaint(btnId, paintLayer, for: control)
+    var motionChanges = Set<UInt32>()
+    session.refreshScopedPaint([btnId, swatchId], motion: &motionChanges)
+    session.syncMotionApply(motionChanges)
   }}
   changeScope(.dark)
   check(paintLayer.paintedScheme == .dark,
@@ -258,6 +273,16 @@ pub(super) fn checks() -> String {
   check(paintLayer.backgroundColor == lightPress && heldInDark != lightPress,
     "the repaint lost the held fill")
   triggerEvent(control, .touchCancel)
+  session.layers[btnId] = nil
+  triggerEvent(control, .touchDown)
+  check(control.layer.backgroundColor == lightPress, "the direct press did not start")
+  changeScope(.dark)
+  check(control.layer.backgroundColor == heldInDark, "the direct press missed its new scope")
+  check(firstColor() == motion.packedCGColor(0x00ff00ff), "the animation missed its new scope")
+  triggerEvent(control, .touchCancel)
+  session.layers[btnId] = paintLayer
+  session.retireMotion(swatchId)
+  session.views[swatchId] = nil
   session.addSubview(control)
   scope.removeFromSuperview()
   paintLayer.traitOwner = nil

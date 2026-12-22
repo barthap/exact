@@ -20,6 +20,7 @@ extension SceneBox {
       let layer = host.layers[id] as? ScopedPaintLayer, layer.traitOwner === self
     else { return }
     host.refreshScopedPaint(id, layer, for: self)
+    syncMotionApplyHook(host, [id])
   }
 }
 
@@ -29,7 +30,22 @@ extension SessionView {
     guard layer.paintedScheme != owner.traitCollection.userInterfaceStyle else { return }
     worked("scope-paint", id)
     style(id)
-    if owner is UIControl { syncMotionApplyHook(self, [id]) }
+  }
+
+  func refreshScopedPaint(_ descendants: [UInt32], motion: inout Set<UInt32>) {
+    // A pressed view or a running keyframe can resolve a color without a paint layer.
+    motion.formUnion(descendants)
+    for id in descendants {
+      worked("scope-visit", id)
+      if let view = views[id] { refreshGradient(view) }
+      guard let layer = layers[id] as? ScopedPaintLayer, layer.traitOwner != nil else {
+        refreshScopedShadow(self, id)
+        continue
+      }
+      let owner = views[id] ?? placement(id)?.0 ?? self
+      if #available(iOS 17, *) { owner.updateTraitsIfNeeded() }
+      refreshScopedPaint(id, layer, for: owner)
+    }
   }
 
   func resetRecycledColourScope(_ id: UInt32, _ view: UIView) {
@@ -43,7 +59,7 @@ extension SessionView {
     return !revision.scopes.isEmpty || !installedColourScopes.isEmpty
   }
 
-  func presentColourScopes(_ revision: Revision, mounted: [UInt32]) {
+  func presentColourScopes(_ revision: Revision, mounted: [UInt32], motion: inout Set<UInt32>) {
     guard let snapshot else { return }
     func accent(_ scope: ExactSceneColourScope?) -> UIColor? {
       let tint: UIColor?
@@ -57,17 +73,13 @@ extension SessionView {
       }
       return tint
     }
-    var removed = Set(
-      revision.removals.filter { $0.table == SceneTable.colourscope.rawValue }
-        .map { UInt32(truncatingIfNeeded: $0.key) })
+    var removed = Set(revision.removedNodes(.colourscope))
     let authored = Set(revision.scopes.map { $0.node })
     if revision.header.whole != 0 {
       removed.formUnion(installedColourScopes.subtracting(authored))
     }
     installedColourScopes.subtract(removed)
-    installedColourScopes.subtract(
-      revision.removals.lazy.filter { $0.table == SceneTable.node.rawValue }
-        .map { UInt32(truncatingIfNeeded: $0.key) })
+    installedColourScopes.subtract(revision.removedNodes(.node))
     installedColourScopes.formUnion(authored)
     var appearanceChanges = mounted
     // A scope-only delta probes each changed scope row once. An affected scheme can
@@ -126,22 +138,10 @@ extension SessionView {
         if changed { routeScopeRoot(self, entry.visit)?.tintColor = accent(inherited) }
       }
     }
-    // UIKit resolves dynamic colours on views. A CALayer stores resolved CGColors.
-    for id in snapshot.subtree(appearanceChanges) {
-      worked("scope-visit", id)
-      if let view = views[id] { refreshGradient(view) }
-      guard let layer = layers[id] as? ScopedPaintLayer, layer.traitOwner != nil else {
-        refreshScopedShadow(self, id)
-        continue
-      }
-      let owner = views[id] ?? placement(id)?.0 ?? self
-      if #available(iOS 17, *) { owner.updateTraitsIfNeeded() }
-      refreshScopedPaint(id, layer, for: owner)
-    }
+    refreshScopedPaint(snapshot.subtree(appearanceChanges), motion: &motion)
     refreshScopedHatches(self, ids)
   }
 }
 
 @inline(__always) private func refreshScopedShadow<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func refreshScopedHatches<T: UIView>(_: T, _: Set<UInt32>) {}
-@inline(__always) private func syncMotionApplyHook(_: some UIView, _: Set<UInt32>) {}

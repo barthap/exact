@@ -921,17 +921,12 @@ extension MotionHost: AppleKeyframeTracks {
   }
 
   func isDarkScheme(for view: UIView?, on session: SessionView) -> Bool {
-    var cur = view
-    while let v = cur, v !== session {
-      if v.overrideUserInterfaceStyle != .unspecified {
-        return v.overrideUserInterfaceStyle == .dark
-      }
-      cur = v.superview
+    var owner = view ?? session
+    while owner.overrideUserInterfaceStyle == .unspecified {
+      if owner === session { return session.traitCollection.userInterfaceStyle == .dark }
+      owner = owner.superview ?? session
     }
-    if session.overrideUserInterfaceStyle != .unspecified {
-      return session.overrideUserInterfaceStyle == .dark
-    }
-    return session.traitCollection.userInterfaceStyle == .dark
+    return owner.overrideUserInterfaceStyle == .dark
   }
 
   func packedCGColor(_ n: UInt32) -> CGColor {
