@@ -40,7 +40,7 @@ internal fun SceneState.switchFace(view: ExactCanvasView, node: SceneNode): Butt
         }
 
         override fun bind(node: SceneNode): Boolean {
-            if (node.role != ROLE_SWITCH || node.isScrollable || node.inert ||
+            if (node.role != ROLE_SWITCH || node.isScrollable ||
                 !node.isPressable || node.isPointerNone || view.isDarkMode != dark
             ) return false
             val row = node.children.singleOrNull()?.let { nodes[it] } ?: node

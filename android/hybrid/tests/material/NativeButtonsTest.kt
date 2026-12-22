@@ -408,6 +408,13 @@ class NativeButtonsTest {
         val info = canvas.accessibilityNodeProvider.createAccessibilityNodeInfo(button.id)!!
         check(info.className == Switch::class.java.name)
         check(info.isCheckable && info.isChecked && info.childCount == 0)
+        button.inert = true
+        update()
+        check(switches().single() === widget && !widget.isFocusable && track.nativeControl)
+        check(canvas.accessibilityNodeProvider.createAccessibilityNodeInfo(button.id) == null)
+        button.inert = false
+        update()
+        check(switches().single() === widget && widget.requestFocusFromTouch())
         key(KeyEvent.ACTION_DOWN)
         page.removeView(canvas)
         update()

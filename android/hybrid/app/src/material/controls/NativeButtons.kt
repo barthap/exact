@@ -130,10 +130,13 @@ internal class NativeButtons(
             }
         }
 
-        fun place() {
+        fun place(active: Boolean) {
+            if (node.inert && widget.isFocusable) invalidatePress(canvasOnly = true)
+            widget.isFocusable = active && !node.inert
             val w = (node.shownWidth * density).roundToInt()
             val h = (node.shownHeight * density).roundToInt()
-            view.ax.exposedPosition(node.id, position)
+            // The canvas still draws the row when a modal removes it from accessibility.
+            if (node.inert) position.set(widget.left, widget.top) else view.ax.exposedPosition(node.id, position)
             val x = position.x
             val y = position.y
             if (widget.isLayoutRequested || w != widget.width || h != widget.height) {
@@ -164,9 +167,13 @@ internal class NativeButtons(
         while (prior.hasNext()) {
             val (id, child) = prior.next()
             val node = scene.nodes[id]
-            if (id in visible && node === child.node && node.generation == child.generation &&
+            if (node === child.node && node.generation == child.generation &&
+                (id in visible || node.inert && !node.isCovered && view.isAttachedToWindow) &&
                 (!rebind || child.face.bind(node))
-            ) continue
+            ) {
+                child.place(active)
+                continue
+            }
             if (held === child) interrupt()
             prior.remove()
             child.face.release()
@@ -174,18 +181,15 @@ internal class NativeButtons(
             scene.markEnclosingRowDirty(id)
         }
         for (id in visible) {
+            if (id in children) continue
             val node = scene.nodes[id] ?: continue
-            var child = children[id]
-            if (child == null) {
-                val face = createFace(node) ?: continue
-                if (!face.bind(node)) continue
-                child = Mounted(node, face)
-                children[id] = child
-                scene.markEnclosingRowDirty(id)
-                view.addView(child.widget)
-            }
-            child.widget.isFocusable = active
-            child.place()
+            val face = createFace(node) ?: continue
+            if (!face.bind(node)) continue
+            val child = Mounted(node, face)
+            children[id] = child
+            scene.markEnclosingRowDirty(id)
+            view.addView(child.widget)
+            child.place(active)
         }
     }
 
