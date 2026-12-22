@@ -254,6 +254,20 @@ pub(super) fn checks() -> String {
   drainTap()
   check(paintLayer.animation(forKey: pressFillKey)?.speed == 1,
     "an unrelated publication kept the button pressed")
+
+  // The input runs behind a layout. Its own publication then opens a sheet.
+  paintLayer.backgroundColor = oldFill
+  session.acknowledgement = nextPublication()
+  triggerEvent(control, .touchDown)
+  triggerEvent(control, .touchUpInside)
+  motion.pressCompletion(btnId)?(false)
+  drainTap()
+  check(paintLayer.animation(forKey: pressFillKey)?.speed == 0,
+    "the fill resumed before the layout ahead of the input finished")
+  session.acknowledgement = nextPublication()
+  drainTap()
+  check(paintLayer.animation(forKey: pressFillKey)?.speed == 1,
+    "the fill waited for the sheet after waiting for its preceding layout")
   session.acknowledgement = nil
 
   paintLayer.backgroundColor = oldFill

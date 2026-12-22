@@ -581,7 +581,10 @@ final class MotionHost: NSObject {
   }
 
   func pressCompletion(_ id: UInt32) -> ((Bool) -> Void)? {
-    pressStates[id]?.fillRelease?.complete
+    guard let release = pressStates[id]?.fillRelease else { return nil }
+    return { [weak session] settled in
+      release.complete(behind: settled ? nil : session?.acknowledgement)
+    }
   }
 
   @objc private func handlePressDown(_ control: UIControl) {

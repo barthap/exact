@@ -274,8 +274,16 @@ extension MotionHost: AppleKeyframeTracks {
   }
 
   final class FillRelease: NSObject, CAAnimationDelegate {
-    var settled = false
-    func complete(_ settled: Bool) { self.settled = settled }
+    private var completed = false
+    private weak var precedingFrame: CFRunLoopObserver?
+
+    func complete(behind frame: CFRunLoopObserver?) {
+      completed = true
+      precedingFrame = frame
+    }
+
+    // Only the layout blocking this input can delay release. Its sheet can hold the next frame.
+    func waits(for frame: CFRunLoopObserver) -> Bool { !completed || precedingFrame === frame }
   }
 
   // A scroll view can deliver down and up together. Keep a quick tap visible for
@@ -337,13 +345,12 @@ extension MotionHost: AppleKeyframeTracks {
           afterFrameCommit { [weak layer, weak session, frame = session.acknowledgement] in
             // Recheck a held frame without waking the main queue.
             guard let layer, let session, owns(layer) else { return }
-            if let frame, session.acknowledgement === frame {
+            if let frame, session.acknowledgement === frame, pending.waits(for: frame) {
               return resume(layer, session, waitedForLayout: waitedForLayout)
             }
             DispatchQueue.main.async { [weak layer, weak session] in
               guard let layer, let session, owns(layer), Self.reconcileFill(layer) else { return }
-              // A sheet can hold its own frame open after the tap has already taken effect.
-              if !pending.settled, !waitedForLayout, session.acknowledgement != nil {
+              if !waitedForLayout, let frame = session.acknowledgement, pending.waits(for: frame) {
                 return resume(layer, session, waitedForLayout: true)
               }
               anim.delegate = nil
