@@ -4,10 +4,9 @@
 //! delegating text input, accessibility, scroll physics, and networking to native Android
 //! platform primitives. Every mutable state hangs off [`Session`] (P12).
 
-#[cfg(exact_native)]
-use exact_engine_api::InsetViewport;
 use exact_engine_api::{
-    Engine, Event, FailureKind, KeptAnswers, Reply, SafeAreaInsets, ScrollMotion, Verdict, Viewport,
+    Engine, Event, FailureKind, InsetViewport, KeptAnswers, Reply, SafeAreaInsets, ScrollMotion,
+    Verdict, Viewport, WindowInsets,
 };
 use exact_loader::Loader;
 #[cfg(exact_native)]
@@ -239,8 +238,12 @@ enum ShownAction {
     Callback,
 }
 
-fn scheme_preferences(preferences: u32, dark: bool) -> u32 {
-    (preferences & !16) | (u32::from(dark) << 4)
+fn apply_scheme(engine: &mut ActiveEngine, insets: SafeAreaInsets, dark: bool) -> Verdict {
+    let window = WindowInsets {
+        system_dark: Some(dark),
+        ..Default::default()
+    };
+    engine.resize_with_window_insets(engine.viewport_sample().viewport(), insets, window)
 }
 
 /// Optional inputs owned or borrowed by one attempt to open a session.
@@ -377,16 +380,13 @@ impl Session {
         } else {
             SafeAreaInsets::default()
         };
-        if dark || insets != SafeAreaInsets::default() {
-            let mut sample = engine.viewport_sample();
-            sample.safe_area = insets;
-            sample.preferences = scheme_preferences(sample.preferences, dark);
-            if !matches!(
-                engine.resize_with_sample(sample),
+        if (dark || insets != SafeAreaInsets::default())
+            && !matches!(
+                apply_scheme(&mut engine, insets, dark),
                 Verdict::Accepted | Verdict::Idle
-            ) {
-                return Err("the window refused its initial viewport".into());
-            }
+            )
+        {
+            return Err("the window refused its initial viewport".into());
         }
         match kept.filter(|b| !b.is_empty()) {
             Some(bytes) => engine.open_kept(url, bytes),
@@ -539,9 +539,8 @@ impl Session {
         if self.dark == dark {
             return false;
         }
-        let mut sample = self.engine.viewport_sample();
-        sample.preferences = scheme_preferences(sample.preferences, dark);
-        let verdict = self.engine.resize_with_sample(sample);
+        let insets = self.engine.viewport_sample().safe_area;
+        let verdict = apply_scheme(&mut self.engine, insets, dark);
         self.pump_loader(now_ms);
         if !matches!(verdict, Verdict::Accepted | Verdict::Idle) {
             return false;
