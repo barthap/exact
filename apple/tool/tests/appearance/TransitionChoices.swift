@@ -91,12 +91,18 @@ extension SessionView {
     check(
       layer.animation(forKey: "exact.opacity") == nil, "a reversal during the delay kept a clock")
     let paint = CALayer()
+    paint.speed = 0
+    paint.timeOffset = 10
     let background = BackgroundTransition()
     background.configure(row.opacity_timing)
-    for color in [UIColor.black, .white, .black] {
+    func fill(_ color: UIColor) {
       paint.backgroundColor = color.cgColor
       background.painted(paint, reduced: false)
     }
+    fill(.black)
+    fill(.white)
+    check(paint.animation(forKey: BackgroundTransition.key) != nil, "missing delayed color")
+    fill(.black)
     check(
       paint.animation(forKey: BackgroundTransition.key) == nil, "an unseen color kept a clock")
     update(1, 0, 0)
