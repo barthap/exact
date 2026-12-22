@@ -36,7 +36,7 @@ jobs:
         echo "JAVA_HOME=$JAVA_HOME_21_X64" >>"$GITHUB_ENV"
         echo "$JAVA_HOME_21_X64/bin" >>"$GITHUB_PATH"
 
-    - name: Sign both readers
+    - name: Boot a phone, sign both readers and press their buttons
       shell: bash
       run: |
         df -h "$RUNNER_TEMP"
@@ -50,14 +50,8 @@ jobs:
         rustup target add aarch64-linux-android
         cargo fetch --quiet --locked
         unset CARGO_TARGET_DIR
-        python3 -I -B "$RUNNER_TEMP/test-kit/build.py" "$ANDROID_HOME" "$RUNNER_TEMP/readers" "$RUNNER_TEMP/proof"
-        test -z "$(git status --porcelain -uall)"
-
-    - name: Press the button in each installed app
-      shell: bash
-      run: |
-        df -h "$RUNNER_TEMP"
         python3 -I -B "$RUNNER_TEMP/test-kit/boot.py" "$ANDROID_HOME" "$RUNNER_TEMP/readers" "$RUNNER_TEMP/proof"
+        test -z "$(git status --porcelain -uall)"
 
     - name: Keep the taps, screens and file hashes
       if: ${{ !cancelled() }}

@@ -1,9 +1,9 @@
 """Boot the stock Google APIs image with Android's ARM translation."""
-import grp
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import subprocess
 import sys
@@ -14,26 +14,60 @@ BUILD_PROP = "beaeee04d595c9775faab0dc9797c0e507b9f56168529da7f388e829338401fc"
 
 
 def boot_command(sdk):
-    emulator = [str(sdk / "emulator/emulator"), "-avd", "Reader", "-port", "5554",
-                "-no-window", "-no-audio", "-no-snapshot", "-no-boot-anim", "-no-metrics",
-                "-accel", "on", "-gpu", "swiftshader"]
     user = os.getuid()
     assert user and user == os.geteuid()
     kvm = Path("/dev/kvm")
-    assert stat.S_ISCHR(kvm.stat().st_mode)
-    if not os.access(kvm, os.R_OK | os.W_OK):
-        assert grp.getgrgid(kvm.stat().st_gid).gr_name == "kvm"
-        # Run only this process with the device's existing group, as the same user.
-        names = ("HOME", "USER", "PATH", "LANG", "ANDROID_HOME", "ANDROID_AVD_HOME")
-        env = [f"{k}={os.environ[k]}" for k in names]
-        emulator = ["sudo", "-n", "-u", f"#{user}", "-g", "kvm", "--", "env", "-i", *env, *emulator]
-    return emulator
+    accel = "off"
+    if os.access(kvm, os.R_OK | os.W_OK):
+        assert stat.S_ISCHR(kvm.stat().st_mode)
+        accel = "on"
+    return [str(sdk / "emulator/emulator"), "-avd", "Reader", "-port", "5554",
+            "-no-window", "-no-audio", "-no-snapshot", "-no-boot-anim", "-no-metrics",
+            "-accel", accel, "-cores", "2" if accel == "on" else "1", "-gpu", "swiftshader"]
+
+
+def boot_errors(log):
+    for raw in log:
+        line = raw.decode(errors="replace").strip()
+        if (re.search(r"\b(error|panic|fatal)\b", line, re.I)
+                and not re.search(r"key|token|secret|password|auth|cert|bearer|cookie|://", line, re.I)):
+            yield line[:256]
+
+
+def wait_for_boot(device, phone, log, progress):
+    start = time.monotonic()
+    last = None
+    while True:
+        elapsed = time.monotonic() - start
+        if (code := phone.poll()) is not None or elapsed > 45 * 60:
+            with log.open("rb") as stream:
+                errors = list(boot_errors(stream))[-8:]
+            record = dict(status="exited" if code is not None else "timed out",
+                          exit=code, seconds=elapsed, errors=errors)
+            print(json.dumps(record), file=progress, flush=True)
+            raise RuntimeError(record)
+        try:
+            device.adb("wait-for-device", timeout=10)
+            ready = device.adb("shell", "getprop", "sys.boot_completed", timeout=10).strip() == b"1"
+            state = "booted" if ready else "booting"
+        except subprocess.TimeoutExpired:
+            state = "waiting for adb"
+        except subprocess.CalledProcessError as error:
+            state = f"adb exited with code {error.returncode}"
+        if last != state:
+            record = dict(status=state, seconds=time.monotonic() - start)
+            print(json.dumps(record), flush=True)
+            print(json.dumps(record), file=progress, flush=True)
+            last = state
+        if state == "booted":
+            return
+        time.sleep(2)
 
 
 def main(sdk, work, proof):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from device import Device
-    home = work / "avds"
+    home = work.with_name("reader-avds")
     home.mkdir()
     os.environ.update(ANDROID_HOME=str(sdk), ANDROID_AVD_HOME=str(home))
     cmd = boot_command(sdk)
@@ -46,40 +80,33 @@ def main(sdk, work, proof):
                     "-d", "pixel_2", "-p", home / "Reader.avd"], input=b"no\n", check=True)
     d = Device(sdk)
     subprocess.run([d.path, "start-server"], check=True)
-    with (work / "boot.log").open("w+b") as log, subprocess.Popen(
-            cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log) as phone:
-        try:
-            deadline = time.monotonic() + 480
-            while True:
-                assert phone.poll() is None and time.monotonic() < deadline, "Phone did not boot"
-                try:
-                    d.adb("wait-for-device", timeout=5)
-                except subprocess.TimeoutExpired:
-                    continue
-                if d.shell("getprop", "sys.boot_completed") == "1":
-                    break
-                time.sleep(2)
-
-            keys = ["ro.build.version.sdk", "ro.product.cpu.abilist",
-                    "ro.dalvik.vm.native.bridge", "ro.build.fingerprint"]
-            api, abis, bridge, fingerprint = [d.shell("getprop", k) for k in keys]
-            assert api == "30" and "arm64-v8a" in abis.split(",") and bridge.endswith(".so")
-            (proof / "device.json").write_text(json.dumps(dict(
-                api=api, abis=abis, bridge=bridge, build=fingerprint, prop=BUILD_PROP)))
-            d.shell("input", "keyevent", "KEYCODE_WAKEUP")
-            d.shell("wm", "dismiss-keyguard")
-            for name in ("stale", "read"):
-                d.read(name, work, proof)
-        finally:
-            if phone.poll() is None:
-                subprocess.run([d.path, "-s", "emulator-5554", "emu", "kill"], timeout=20)
-                try:
-                    phone.wait(30)
-                except subprocess.TimeoutExpired:
-                    phone.kill()
-            if phone.poll():
-                log.seek(0)
-                print(log.read()[-2048:].decode(errors="replace"))
+    log = home / "boot.log"
+    names = ("HOME", "USER", "PATH", "LANG", "ANDROID_HOME", "ANDROID_AVD_HOME")
+    env = {k: os.environ[k] for k in names}
+    with (proof / "boot.jsonl").open("x") as progress, log.open("xb") as stream:
+        print(json.dumps(dict(status="starting", emulator=cmd[1:])), file=progress, flush=True)
+        with subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=stream, stderr=stream) as phone:
+            try:
+                wait_for_boot(d, phone, log, progress)
+                keys = ["ro.build.version.sdk", "ro.product.cpu.abilist",
+                        "ro.dalvik.vm.native.bridge", "ro.build.fingerprint"]
+                api, abis, bridge, fingerprint = [d.shell("getprop", k) for k in keys]
+                assert api == "30" and "arm64-v8a" in abis.split(",") and bridge.endswith(".so")
+                (proof / "device.json").write_text(json.dumps(dict(
+                    api=api, abis=abis, bridge=bridge, build=fingerprint, prop=BUILD_PROP)))
+                d.shell("input", "keyevent", "KEYCODE_WAKEUP")
+                d.shell("wm", "dismiss-keyguard")
+                subprocess.run([sys.executable, "-I", "-B", Path(__file__).with_name("build.py"),
+                                sdk, work, proof], check=True)
+                for name in ("stale", "read"):
+                    d.read(name, work, proof)
+            finally:
+                if phone.poll() is None:
+                    try:
+                        d.adb("emu", "kill", timeout=20)
+                        phone.wait(30)
+                    except (subprocess.TimeoutExpired, subprocess.CalledProcessError):
+                        phone.kill()
 
 
 if __name__ == "__main__":
