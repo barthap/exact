@@ -39,7 +39,7 @@ final class MacDatePicker: NSDatePicker {
     generation = node.generation
     setAccessibilityLabel(label)
     setAccessibilityIdentifier(testId ?? "")
-    isEnabled = !disabled && !value.emptyRange
+    isEnabled = !disabled && !value.emptyRange && node.flags & SceneFlag.fieldReadonly == 0
     if minDate != value.lower || maxDate != value.upper {
       minDate = nil
       maxDate = value.upper
