@@ -21,9 +21,13 @@ def boot_command(sdk):
     if os.access(kvm, os.R_OK | os.W_OK):
         assert stat.S_ISCHR(kvm.stat().st_mode)
         accel = "on"
+    names = ("HOME", "USER", "PATH", "LANG", "ANDROID_HOME", "ANDROID_AVD_HOME")
+    env = {k: os.environ[k] for k in names}
+    if accel == "off":
+        env["ANDROID_I_WANT_MY_TCG"] = "yes"
     return [str(sdk / "emulator/emulator"), "-avd", "Reader", "-port", "5554",
             "-no-window", "-no-audio", "-no-snapshot", "-no-boot-anim", "-no-metrics",
-            "-accel", accel, "-cores", "2" if accel == "on" else "1", "-gpu", "swiftshader"]
+            "-accel", accel, "-cores", "2" if accel == "on" else "1", "-gpu", "swiftshader"], env
 
 
 def boot_errors(log):
@@ -70,7 +74,7 @@ def main(sdk, work, proof):
     home = work.with_name("reader-avds")
     home.mkdir()
     os.environ.update(ANDROID_HOME=str(sdk), ANDROID_AVD_HOME=str(home))
-    cmd = boot_command(sdk)
+    cmd, env = boot_command(sdk)
     tools = sdk / "cmdline-tools/latest/bin"
     subprocess.run([tools / "sdkmanager", f"--sdk_root={sdk}", "--install", IMAGE, "emulator"],
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True)
@@ -81,8 +85,6 @@ def main(sdk, work, proof):
     d = Device(sdk)
     subprocess.run([d.path, "start-server"], check=True)
     log = home / "boot.log"
-    names = ("HOME", "USER", "PATH", "LANG", "ANDROID_HOME", "ANDROID_AVD_HOME")
-    env = {k: os.environ[k] for k in names}
     with (proof / "boot.jsonl").open("x") as progress, log.open("xb") as stream:
         print(json.dumps(dict(status="starting", emulator=cmd[1:])), file=progress, flush=True)
         with subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=stream, stderr=stream) as phone:
