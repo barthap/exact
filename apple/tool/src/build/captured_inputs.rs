@@ -318,6 +318,9 @@ impl super::swift_hooks::SwiftHooks {
         sources.swift(keyboard, "swift/KeyboardHost");
         sources.swift(self.textarea, "swift/TextArea");
         sources.swift(self.growing_textarea, "swift/GrowingTextArea");
+        if self.growing_textarea && self.typography {
+            sources.group("fonts", &["EditorLines", "StyledGrowingTextArea"]);
+        }
         sources.swift(self.field_selection, "swift/TextAreaSelection");
         sources.swift(self.padded_fields, "swift/InsetTextField");
         sources.swift(self.search_field, "swift/SearchField");

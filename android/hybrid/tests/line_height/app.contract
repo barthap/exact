@@ -5,6 +5,9 @@ component App:
   state draft = "going going going going going going going going going going going going going going going going going going going going"
   action edit(v: string):
     draft = v
+  state empty = ""
+  state trailing = "H\n"
+  state filled = "H\nH"
   view:
     column font-family="Poppins" font-size=13 width=46:
       textarea aria-label="Natural draft" field-sizing="content" value=pair input=editPair font-size=14 padding=0 border-width=0
@@ -23,3 +26,21 @@ component App:
       text "going going going going going going going going going going going" line-height="20.25px" font-family="Zero"
       text "One two three four" width=110 font-size=32 line-height="48px"
       text "One two three four" width=110 font-size=32
+      text width=62 font-size=32 white-space="nowrap" text-overflow="ellipsis" overflow="hidden":
+        text "HHHHHH" font-family="Zero"
+        text "H" font-size=48
+      text width=62 font-size=32 line-clamp=1 text-overflow="ellipsis" overflow="hidden":
+        text "HHHHHH" font-family="Zero"
+        text "H" font-size=48
+      textarea aria-label="Empty 13" field-sizing="content" bind=empty font-size=13 width=120 padding=0 border-width=0
+      textarea aria-label="Trailing 13" field-sizing="content" bind=trailing font-size=13 width=120 padding=0 border-width=0
+      textarea aria-label="Filled 13" field-sizing="content" bind=filled font-size=13 width=120 padding=0 border-width=0
+      textarea aria-label="Empty 16" field-sizing="content" bind=empty font-size=16 width=120 padding=0 border-width=0
+      textarea aria-label="Trailing 16" field-sizing="content" bind=trailing font-size=16 width=120 padding=0 border-width=0
+      textarea aria-label="Filled 16" field-sizing="content" bind=filled font-size=16 width=120 padding=0 border-width=0
+      textarea aria-label="Empty 32" field-sizing="content" bind=empty font-size=32 width=120 padding=0 border-width=0
+      textarea aria-label="Trailing 32" field-sizing="content" bind=trailing font-size=32 width=120 padding=0 border-width=0
+      textarea aria-label="Filled 32" field-sizing="content" bind=filled font-size=32 width=120 padding=0 border-width=0
+      textarea aria-label="Empty 48" field-sizing="content" bind=empty font-size=48 width=120 padding=0 border-width=0
+      textarea aria-label="Trailing 48" field-sizing="content" bind=trailing font-size=48 width=120 padding=0 border-width=0
+      textarea aria-label="Filled 48" field-sizing="content" bind=filled font-size=48 width=120 padding=0 border-width=0

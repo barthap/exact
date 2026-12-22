@@ -207,14 +207,14 @@ fn seeded_sources(
     );
     seed(
         "restyled",
-        "GrowingTextArea.swift",
+        "StyledGrowingTextArea.swift",
         "guard markedTextRange == nil else { return }",
         "guard $active || markedTextRange == nil else { return }",
         "restyled marked textarea text",
     );
     seed(
         "missed-style",
-        "GrowingTextArea.swift",
+        "StyledGrowingTextArea.swift",
         "if line != next {",
         "if line != next, !$active || next == nil {",
         "the next style pass missed the new line height",
@@ -594,6 +594,8 @@ fn textarea_shared_protocol_ime_readonly_and_w1_seeds_on_simulator_1245_s2() {
     ]
     .map(|file| swift.join(file))
     .to_vec();
+    sources.push(manifest.join("../fonts/EditorLines.swift"));
+    sources.push(manifest.join("../fonts/StyledGrowingTextArea.swift"));
     sources.push(manifest.join("tests/s2_textarea/Normalization.swift"));
     sources.push(manifest.join("../selection/TextReplacement.swift"));
     sources.push(manifest.join("../selection/MarkdownEdit.swift"));

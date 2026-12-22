@@ -15,9 +15,26 @@ fn emit(growing_textarea: bool, markdown: bool) -> String {
 
 #[test]
 fn only_content_sizing_selects_the_growing_editor() {
-    for enabled in [false, true] {
-        let hooks = emit(enabled, false);
-        assert_eq!(hooks.contains("GrowingTextArea.self"), enabled);
+    for growing_textarea in [false, true] {
+        for typography in [false, true] {
+            let mut hooks = SwiftHooks {
+                field: true,
+                textarea: true,
+                growing_textarea,
+                typography,
+                ..SwiftHooks::default()
+            };
+            let mut sources = Vec::new();
+            hooks.select_editors(false, false, &mut sources);
+            let mut registry = String::new();
+            hooks.emit(&mut registry);
+            let styled = growing_textarea && typography;
+            assert_eq!(registry.contains("GrowingTextArea.self"), growing_textarea);
+            assert_eq!(registry.contains("StyledGrowingTextArea.self"), styled);
+            for file in ["EditorLines.swift", "StyledGrowingTextArea.swift"] {
+                assert_eq!(sources.iter().any(|p| p.ends_with(file)), styled);
+            }
+        }
     }
 }
 

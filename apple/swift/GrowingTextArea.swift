@@ -1,57 +1,6 @@
 import UIKit
 
 class GrowingTextArea: SceneTextArea {
-  #if TYPOGRAPHY
-    private struct Line: Equatable {
-      let font: UIFont
-      let height: CGFloat
-      let normal: Bool
-      let alignment: NSTextAlignment
-    }
-    private var line: Line?
-
-    override func textInputApplyStyle(
-      font: UIFont, adjustsFont: Bool, color: UIColor, alignment: NSTextAlignment?
-    ) {
-      super.textInputApplyStyle(
-        font: font, adjustsFont: adjustsFont, color: color, alignment: alignment)
-      guard markedTextRange == nil else { return }
-      let id = UInt32(clamping: tag)
-      let scene = textInputHost?.snapshot
-      let hints: ExactSceneFieldHints? = scene?.row(id, .fieldhints)
-      let row: ExactSceneTextStyle? = hints?.content_sizing == 1 ? scene?.row(id, .textstyle) : nil
-      let next = row.flatMap { r in
-        let natural = r.line_height_set == 0
-        let height = natural ? normalLineHeight(font) : CGFloat(r.line_height)
-        return height.map {
-          Line(font: font, height: $0, normal: natural, alignment: textAlignment)
-        }
-      }
-      if line != next {
-        line = next
-        applyEditorLineMetrics(self, font, next?.height, normal: next?.normal == true)
-        let value = placeholderLabel.text ?? ""
-        if next == nil { placeholderLabel.attributedText = nil }
-        textInputSetPlaceholder(value, colour: placeholderLabel.textColor)
-      }
-    }
-
-    override var text: String! {
-      didSet {
-        if let line, let font, markedTextRange == nil {
-          applyEditorLineMetrics(self, font, line.height, normal: line.normal)
-        }
-      }
-    }
-
-    override func textInputSetPlaceholder(_ value: String, colour: UIColor?) {
-      super.textInputSetPlaceholder(value, colour: colour)
-      guard let line else { return }
-      placeholderLabel.attributedText = NSAttributedString(
-        string: value, attributes: lineAttributes(line.font, line.height, line.alignment))
-    }
-  #endif
-
   override func layoutSubviews() {
     super.layoutSubviews()
     let hints: ExactSceneFieldHints? = textInputHost?.snapshot?.row(

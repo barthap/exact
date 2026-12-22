@@ -25,7 +25,7 @@ class LineHeightTest : Instrumentation() {
         for (density in listOf(1f, 1.5f, 2f, 2.625f, 2.75f, 2.875f, 3f, 3.5f, 4f)) {
             normalLines(density, fonts, failures)
             for (registry in listOf(fonts, null)) {
-                val measurer = TextMeasurer(density, registry)
+                val measurer = PlanTextMeasurer(density, registry, null)
                 if (registry != null) {
                     val out = FloatArray(3)
                     for (height in listOf(0f, 48f, 40f)) {
@@ -36,8 +36,10 @@ class LineHeightTest : Instrumentation() {
                 }
                 val draw = CanvasPrimitives(density, measurer, ExactVectorRenderer(context.assets), ExactThemeState())
                 val scene = measure(plan, measurer)
-                val nodes = scene.nodes.values.filter { it.kind == KIND_TEXT || it.kind == KIND_FIELD }
-                check(nodes.size == 16)
+                val nodes = scene.nodes.values.filter { it.kind == KIND_FIELD || it.kind == KIND_TEXT && it.width > 0 }
+                check(nodes.size == 30)
+                var ellipses = 0
+                var caretLines = 0
                 for (node in nodes) {
                     val paint = measurer.drawPaintFor(node, if (node.hasTextColor) node.textColor else Color.BLACK)
                     val metrics = paint.fontMetricsInt
@@ -46,6 +48,37 @@ class LineHeightTest : Instrumentation() {
                     check((gap > 0) == (registry != null && node.fontFamily == 8))
                     val frame = (node.height * density).roundToInt()
                     val width = node.width * density
+                    if (node.children.isNotEmpty() && node.kind == KIND_TEXT) {
+                        check(node.singleLine && node.ellipsize)
+                        draw.drawParagraph(Canvas(), scene, node, width, Color.BLACK)
+                        val layout = checkNotNull(node.cachedLayout)
+                        val visible = measurer.paintFor(32f, 400, 9, false, false, 0f).fontMetricsInt
+                        check(layout.getEllipsisCount(0) > 0)
+                        if (registry != null && (frame != layout.height || frame != visible.descent - visible.ascent ||
+                            layout.getLineBaseline(0) != -visible.ascent)) {
+                            failures.add("ellipsis $density id ${node.id} frame $frame layout ${layout.height}/${layout.getLineBaseline(0)}")
+                        }
+                        ellipses++
+                        continue
+                    }
+                    if (node.kind == KIND_FIELD && node.lineHeight == 0f && node.fontSize != 14f) {
+                        if (registry != null) {
+                            val layout = editorLayout(node, paint, density, width.roundToInt(), frame, failures)
+                            val (_, height, baseline) = normalMetrics.single { it.first.toFloat() == node.fontSize }
+                            val last = node.text.count { it == '\n' }
+                            val caret = layout.getLineForOffset(node.text.length)
+                            val top = (last * height * density).roundToInt()
+                            val expected = ((last * height + baseline) * density).roundToInt()
+                            if (frame != ((last + 1) * height * density).roundToInt() || layout.height != frame ||
+                                caret != last || layout.getLineTop(caret) != top || layout.getLineBottom(caret) != frame ||
+                                layout.getLineBaseline(caret) != expected) {
+                                failures.add("caret $density size ${node.fontSize} length ${node.text.length} " +
+                                    "frame $frame layout ${layout.height} baseline ${layout.getLineBaseline(caret)}/$expected")
+                            }
+                        }
+                        caretLines++
+                        continue
+                    }
                     val normal = gap > 0 && node.lineHeight == 0f
                     val pitch = when {
                         node.lineHeight > 0f -> (node.lineHeight * density).roundToInt()
@@ -83,17 +116,20 @@ class LineHeightTest : Instrumentation() {
                             "lines=${layout.lineCount} pitch=$advance frame=$frame expected=$expected layout=${layout.height}")
                     }
                 }
+                check(ellipses == 2 && caretLines == 12)
             }
         }
         val code = if (failures.isEmpty()) Activity.RESULT_OK else Activity.RESULT_CANCELED
         finish(code, Bundle().apply { putString("result", failures.joinToString("\n").ifEmpty { "passed" }) })
     }
 
+    private val normalMetrics = listOf(Triple(13, 20, 14), Triple(16, 25, 18), Triple(32, 48, 35), Triple(48, 72, 52))
+
     private fun normalLines(density: Float, fonts: ExactFontRegistry, failures: MutableList<String>) {
         val measurer = PlanTextMeasurer(density, fonts, null)
         val draw = CanvasPrimitives(density, measurer, ExactVectorRenderer(context.assets), ExactThemeState())
         val out = FloatArray(3)
-        for ((size, pitch, baseline) in listOf(Triple(13, 20, 14), Triple(16, 25, 18), Triple(32, 48, 35), Triple(48, 72, 52))) {
+        for ((size, pitch, baseline) in normalMetrics) {
             val width = (size * density).roundToInt()
             for (limit in listOf(0, 2)) {
                 val node = SceneNode(1).apply {

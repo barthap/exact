@@ -8,7 +8,9 @@ of wrapped labels and content-sized textareas at nine densities.
 At 13, 16, 32 and 48 dp, compare the measured line box with the drawn
 baseline of each Poppins glyph. Put its gap-free copy beside it in both
 orders. Wrap the runs together and on separate lines, then check that a
-run hidden by a one-line clamp cannot change the visible line’s height.
+run hidden by a one-line clamp or a nowrap ellipsis cannot change the
+visible line’s height. Compare the frame, final baseline and caret line
+bounds of an empty editor, a trailing newline and two populated lines.
 
 For nonnegative spacing, the frame must grow only as far as the layout
 requires. At 420 and 460 dpi the last word of the twenty-line Poppins label
@@ -34,7 +36,7 @@ cp "$POPPINS_ZERO" "$out/assets/app_assets/Zero-Regular.ttf"
 echo '{"stacks":{"8":["Poppins"],"9":["Zero"]}}' > "$out/assets/font-stacks.json"
 cargo run --profile host-dev -p contract --bin contract -- build "$probe/app.contract" -o "$out/assets/height.plan"
 RUSTFLAGS="--cfg exact_native --cfg exact_scene_admission --cfg exact_android_canvas --cfg exact_field_sizing --cfg exact_typography" \
-    cargo build -p exact-android --target aarch64-linux-android --profile host-dev
+    cargo build -p exact-android --features inline-text --target aarch64-linux-android --profile host-dev
 cp target/aarch64-linux-android/host-dev/libexact_android.so "$out/lib/arm64-v8a/"
 set --
 for file in "$host"/*.kt; do

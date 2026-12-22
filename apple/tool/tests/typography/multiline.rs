@@ -572,6 +572,34 @@ struct MultilineLineHeightMain {
       check(measured.height == Float(pitch) && measured.baseline == Float(first),
         "mixed line measured \(measured.height) at \(measured.baseline)")
     }
+    let visible = UIFont.systemFont(ofSize: 32)
+    for clamp: UInt32 in [0, 1] {
+      var p = ExactSceneMeasureParagraph()
+      p.clamp = clamp
+      p.whitespace = clamp == 0 ? SceneKernelWhiteSpace.nowrap.rawValue : SceneKernelWhiteSpace.normal.rawValue
+      p.overflow = SceneKernelTextOverflow.ellipsis.rawValue
+      let runs = [ExactSceneMeasureRun(text_count: 6),
+        ExactSceneMeasureRun(style: ExactSceneResolvedStyle(family: 1), text_offset: 6, text_count: 1)]
+      let measured = runs.withUnsafeBufferPointer { buffer in
+        Array("HHHHHHH".utf8).withUnsafeBufferPointer { bytes in
+          TextMeasurementResources().measure(buffer, p, bytes, 62) { $0.family == 0 ? visible : font }
+        }
+      }
+      let truncated = TypographyLabel()
+      truncated.font = visible
+      truncated.numberOfLines = 1
+      truncated.lineBreakMode = .byTruncatingTail
+      let text = NSMutableAttributedString(string: "HHHHHH",
+        attributes: lineAttributes(visible, nil, .left, .byTruncatingTail))
+      text.append(NSAttributedString(string: "H", attributes: lineAttributes(font, nil, .left, .byTruncatingTail)))
+      truncated.attributedText = text
+      truncated.bounds = CGRect(x: 0, y: 0, width: 62, height: CGFloat(measured.height))
+      let bottom = inkBottom(truncated, scale)
+      let expectedInk = inkBottom(truncated, scale, baseline: visible.ascender)
+      check(measured.height == Float(ceil(visible.lineHeight * scale) / scale)
+        && measured.baseline == Float(visible.ascender) && abs(bottom - expectedInk) <= 1 / scale,
+        "tail truncation clamp \(clamp) measured \(measured.height) at \(measured.baseline), ink \(bottom)")
+    }
     label.font = font
     let resources = TextMeasurementResources()
     for (text, clamp, lines) in [("H", 0, 1), ("H H H", 0, 3), ("H H H", 2, 2)] {
@@ -1025,7 +1053,8 @@ fn multiline_line_height_measurement_matches_rendered_label() {
     let selection =
         fs::read_to_string(repo_root().join("apple/swift/TextSelectionLayout.swift")).unwrap();
     let lines = fs::read_to_string(repo_root().join("apple/fonts/NormalLines.swift")).unwrap();
-    let typo_src = format!("{typo_src}\n{box_src}\n{selection}\n{lines}");
+    let editor = fs::read_to_string(repo_root().join("apple/fonts/EditorLines.swift")).unwrap();
+    let typo_src = format!("{typo_src}\n{box_src}\n{selection}\n{lines}\n{editor}");
     fs::write(&typo_path, &typo_src).unwrap();
     fs::write(&ts_path, &ts_src).unwrap();
     fs::write(&harness_path, HARNESS).unwrap();
@@ -1063,6 +1092,21 @@ fn multiline_line_height_measurement_matches_rendered_label() {
             "CGFloat.zero",
             "FAIL: padded text needs the full last line",
         ),
+        (
+            "context.translateBy(x: 0, y: offset)",
+            "_ = offset",
+            "FAIL: baseline ink",
+        ),
+        (
+            "floor((height + font.ascender.rounded() + font.descender.rounded()) / 2)",
+            "(height + font.ascender + font.descender) / 2",
+            "FAIL: explicit line",
+        ),
+        (
+            "layout.visibleEnd = hidden.location",
+            "layout.visibleEnd = Int.max",
+            "FAIL: tail truncation",
+        ),
     ] {
         let seed = typo_src.replace(find, replace);
         assert_ne!(seed, typo_src);
@@ -1075,32 +1119,6 @@ fn multiline_line_height_measurement_matches_rendered_label() {
         let failure = run(&changed).expect_err("text box regression").to_string();
         assert!(failure.contains(failure_text), "{failure}");
     }
-    let shifted = typo_src.replace("context.translateBy(x: 0, y: offset)", "_ = offset");
-    assert_ne!(shifted, typo_src);
-    fs::write(&typo_path, shifted).unwrap();
-    let unaligned = tmp.path().join("unaligned");
-    compile_swift(
-        &[&tm_path, &tmt_path, &typo_path, &ts_path, &harness_path],
-        &unaligned,
-    );
-    let failure = run(&unaligned).expect_err("unadjusted descent").to_string();
-    assert!(failure.contains("FAIL: baseline ink"), "{failure}");
-
-    let split_leading = typo_src.replace(
-        "floor((height + font.ascender.rounded() + font.descender.rounded()) / 2)",
-        "(height + font.ascender + font.descender) / 2",
-    );
-    assert_ne!(split_leading, typo_src);
-    let fractional = tmp.path().join("fractional");
-    fs::write(&typo_path, split_leading).unwrap();
-    compile_swift(
-        &[&tm_path, &tmt_path, &typo_path, &ts_path, &harness_path],
-        &fractional,
-    );
-    let failure = run(&fractional)
-        .expect_err("fractional half-leading must shift the first baseline")
-        .to_string();
-    assert!(failure.contains("FAIL: explicit line"), "{failure}");
     fs::write(&typo_path, &typo_src).unwrap();
 
     let admission = "else if (0..<text.length).allSatisfy";
@@ -1130,6 +1148,11 @@ fn multiline_line_height_measurement_matches_rendered_label() {
             "",
             "retained the last paragraph",
         ),
+        (
+            "offer == 0 && offer.sign == .plus",
+            "offer == 0",
+            "FAIL: min-content",
+        ),
     ] {
         let changed = tm_src.replace(find, replace);
         assert_ne!(changed, tm_src);
@@ -1143,86 +1166,44 @@ fn multiline_line_height_measurement_matches_rendered_label() {
         assert!(message.contains(expected), "{message}");
     }
 
-    let folded = tm_src.replace("offer == 0 && offer.sign == .plus", "offer == 0");
-    assert_ne!(folded, tm_src);
-    let unbounded = tmp.path().join("unbounded");
-    fs::write(&tm_path, folded).unwrap();
-    compile_swift(
-        &[&tm_path, &tmt_path, &typo_path, &ts_path, &harness_path],
-        &unbounded,
-    );
-    let failure = run(&unbounded)
-        .expect_err("an unconstrained min-content offer must keep the paragraph on one line")
-        .to_string();
-    assert!(failure.contains("FAIL: min-content"), "{failure}");
     fs::write(&tm_path, &tm_src).unwrap();
 
-    let rounded_boxes = tmt_src.replace("return Float(value) }", "return Float(ceil(value)) }");
-    assert_ne!(rounded_boxes, tmt_src);
-    let boxes = tmp.path().join("rounded_boxes");
-    fs::write(&tmt_path, rounded_boxes).unwrap();
-    compile_swift(
-        &[&tm_path, &tmt_path, &typo_path, &ts_path, &harness_path],
-        &boxes,
-    );
-    let failure = run(&boxes)
-        .expect_err("rounding individual line boxes must move the last row")
-        .to_string();
-    assert!(failure.contains("FAIL: fractional rows"), "{failure}");
-
-    let whole_points = tmt_src.replace("ceil(value * scale) / scale", "ceil(value)");
-    assert_ne!(whole_points, tmt_src);
-    let rounded = tmp.path().join("whole_points");
-    fs::write(&tmt_path, whole_points).unwrap();
-    compile_swift(
-        &[&tm_path, &tmt_path, &typo_path, &ts_path, &harness_path],
-        &rounded,
-    );
-    let failure = run(&rounded)
-        .expect_err("rounding to points must change the natural height")
-        .to_string();
-    assert!(failure.contains("FAIL: natural height"), "{failure}");
-
-    let no_breaks = tmt_src.replace("hyphenate: hyphenate)", "hyphenate: false)");
-    assert_ne!(no_breaks, tmt_src);
-    let without_breaks = tmp.path().join("without_breaks");
-    fs::write(&tmt_path, no_breaks).unwrap();
-    compile_swift(
-        &[&tm_path, &tmt_path, &typo_path, &ts_path, &harness_path],
-        &without_breaks,
-    );
-    let failure = run(&without_breaks)
-        .expect_err("measurement must hyphenate")
-        .to_string();
-    assert!(failure.contains("FAIL: native height"), "{failure}");
-
-    // W1 seed: restoring positive baselineOffset in measurement attributes must fail.
-    let seed_anchor = "if useBounds, height != nil { built[.baselineOffset] = 0 }";
-    let seeded_tmt = tmt_src.replacen(seed_anchor, "", 1);
-    assert_ne!(
-        seeded_tmt, tmt_src,
-        "W1 TextMeasureTypography baselineOffset seed anchor must exist"
-    );
-    let seeded_tmt_path = tmp.path().join("TextMeasureTypographySeed.swift");
-    let seeded_bin = tmp.path().join("multiline_measure_seed");
-    fs::write(&seeded_tmt_path, &seeded_tmt).unwrap();
-    compile_swift(
-        &[
-            &tm_path,
-            &seeded_tmt_path,
-            &typo_path,
-            &ts_path,
-            &harness_path,
-        ],
-        &seeded_bin,
-    );
-    let failure = run(&seeded_bin)
-        .expect_err("the old measurement must miscount lines")
-        .to_string();
-    assert!(
-        failure.contains("exit status: 2") && failure.contains("FAIL: height mismatch"),
-        "unexpected failure with the old measurement: {failure}"
-    );
+    for (find, replace, expected) in [
+        (
+            "return Float(value) }",
+            "return Float(ceil(value)) }",
+            "fractional rows",
+        ),
+        (
+            "ceil(value * scale) / scale",
+            "ceil(value)",
+            "natural height",
+        ),
+        (
+            "hyphenate: hyphenate)",
+            "hyphenate: false)",
+            "native height",
+        ),
+        (
+            "if useBounds, height != nil { built[.baselineOffset] = 0 }",
+            "",
+            "height mismatch",
+        ),
+    ] {
+        let changed = tmt_src.replace(find, replace);
+        assert_ne!(changed, tmt_src);
+        fs::write(&tmt_path, changed).unwrap();
+        let bin = tmp.path().join("changed_measurement");
+        compile_swift(
+            &[&tm_path, &tmt_path, &typo_path, &ts_path, &harness_path],
+            &bin,
+        );
+        let failure = run(&bin).expect_err("changed measurement").to_string();
+        assert!(
+            failure.contains("exit status: 2") && failure.contains(&format!("FAIL: {expected}")),
+            "{failure}"
+        );
+    }
 }
 
 #[test]
