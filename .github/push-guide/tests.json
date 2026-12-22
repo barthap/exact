@@ -1,13 +1,13 @@
 {
   "before": {
-    "pin": "016915d8018b4920a1382642b9df67d8d28a6eff",
-    "tree": "8eaf2ab8dd75062dba43538b8338e2ebe7970734",
-    "parent": "8e97e51c57889be376bcaa0cc9b94c3118530c5d"
+    "pin": "de622c4917a2ccffc09f580fdbfa7af8020fff2d",
+    "tree": "0d01acd61880749c29995de11b68c0f68700b6be",
+    "parent": "b11aea4679fb9e1efd9f77ac1b2c1d43f3c9ed5a"
   },
   "after": {
-    "pin": "016915d8018b4920a1382642b9df67d8d28a6eff",
-    "tree": "8eaf2ab8dd75062dba43538b8338e2ebe7970734",
-    "parent": "8e97e51c57889be376bcaa0cc9b94c3118530c5d"
+    "pin": "3d016cda594438abf25e8474e8f7ce8343a22394",
+    "tree": "09f5052bdbf5d43106ce24a342f2e18ee11eb22b",
+    "parent": "b11aea4679fb9e1efd9f77ac1b2c1d43f3c9ed5a"
   },
   "tests": {
     "fit": [
@@ -18,8 +18,8 @@
     ],
     "other": [
       [
-        "navigation",
-        "modal_sheet_bounds::modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resize"
+        "wave2_host_fixes",
+        "style_rounded_corner_clipping_on_scene_scroll_and_box_with_w1_seed"
       ],
       [
         "navigation",
@@ -27,11 +27,11 @@
       ],
       [
         "navigation",
-        "pushed_list_opens_at_the_top_below_the_bar"
+        "modal_sheet_bounds::modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resize"
       ],
       [
         "navigation",
-        "late_scroll::a_retained_tab_follows_its_current_scroller_on_reselection"
+        "pushed_list_opens_at_the_top_below_the_bar"
       ],
       [
         "navigation_phase",
@@ -39,29 +39,13 @@
       ],
       [
         "navigation_phase",
-        "viewport_work::duo_scroll_policies_follow_the_controller_guide"
-      ],
-      [
-        "navigation_phase",
         "painted_repairs::painted_sheet::a_painted_stack_stays_inside_its_sheet"
-      ],
-      [
-        "navigation_phase",
-        "viewport_work::viewport_cover_reads_follow_placed_outlets"
-      ],
-      [
-        "navigation_phase",
-        "viewport_work::system_bars_follow_the_visible_route_and_presentation"
-      ],
-      [
-        "navigation_phase",
-        "painted_repairs::painted_back_transition::one_push_and_back_visit_exactly_two_screens"
       ]
     ]
   },
   "runtime": {
     "version": "26.5",
-    "build": "23F77",
+    "build": null,
     "variants": [
       "arm64",
       "universal"

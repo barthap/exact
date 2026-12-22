@@ -138,14 +138,15 @@ def check_detail(passed, delta, log):
     assert delta[:3] == [0,0,0] and delta[3] > 0
 
 def cargo(target, name, *flags):
+    ignored = [] if target == "wave2_host_fixes" else ["--ignored"]
     return ["cargo", "test", "--locked", "--offline", "-p", "exact-apple-tool", "--test", target,
-            "--", "--ignored", "--exact", name, "--test-threads=1", *flags]
+            "--", *ignored, "--exact", name, "--test-threads=1", *flags]
 
 def walks():
     return {f for f in (SDK/"target/skelios/evidence").glob("phase-*.json")
             if re.fullmatch(r"phase-\d+\.json", f.name)}
 
-def judge(target, name, fit, should_pass):
+def judge(target, name, fit, required):
     listing = run("list", *cargo(target, name, "--list")).decode()
     entries = [s for s in listing.splitlines() if s.endswith(": test")]
     if entries != [name + ": test"]:
@@ -154,7 +155,7 @@ def judge(target, name, fit, should_pass):
     earlier = walks()
     captured = {}
     try:
-        run("test", *cargo(target, name, "--nocapture"), expect=(0,) if should_pass else (101,))
+        run("test", *cargo(target, name, "--nocapture"), expect=(0,) if required else (0, 101))
     finally:
         for f in sorted(walks() - earlier):
             assert f.resolve() == f and f.stat().st_size < (64<<20)
@@ -165,11 +166,18 @@ def judge(target, name, fit, should_pass):
 
     text, err = [gzip.decompress((OUT/f"test.{stream}.gz").read_bytes()).decode()
                  for stream in ("stdout","stderr")]
-    one_test(name, text, should_pass)
+    code = json.loads((OUT/"test.json").read_bytes())["code"]
+    assert code == 0 or (fit and not required and code == 101)
+    one_test(name, text, code == 0)
     if fit:
         walk, = captured
         delta = page(json.loads(walk.read_bytes()))
-        check_detail(should_pass, delta, err)
+        check_detail(code == 0, delta, err)
+        runtime = json.loads((TEMP/"results/setup/selected.json").read_bytes())["runtime"]
+        expected = f"Simulator iOS {runtime['version']} ({runtime['build']})"
+        if expected not in err:
+            raise RuntimeError(f"The test did not report {expected}.")
+    return "Passed" if code == 0 else f"List {delta[3]:g} pt too tall"
 
 def checkout(spec):
     expected = [spec[k] for k in ("pin","tree","parent")]
@@ -207,13 +215,15 @@ def main(which):
     logs, errors = OUT, []
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as table:
         print(f"\n### {suite.title()} at {spec[which]['pin'][:8]}\n\n| Test | Result |\n| --- | --- |", file=table)
-        for target, name in spec["tests"][suite]:
+        tests = [(*entry, True) for entry in spec["tests"][suite]]
+        if which == "after":
+            tests.extend((*entry, False) for entry in spec["tests"]["other"])
+        for target, name, fit in tests:
             OUT = logs/name.split("::")[-1]
             OUT.mkdir()
             print(f"Checking {name}", flush=True)
             try:
-                judge(target, name, suite=="fit", which=="after")
-                outcome = "Bounds mismatch as expected" if which=="before" else "Passed"
+                outcome = judge(target, name, fit, which=="after")
             except Exception:
                 (OUT/"error.txt").write_text(traceback.format_exc())
                 outcome = "Could not verify"

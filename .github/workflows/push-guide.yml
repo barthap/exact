@@ -1,8 +1,8 @@
-name: Measure the first tap before the layout fix
+name: Check the first press after the title changes
 'on':
   push:
     branches:
-    - checks/time-the-same-phone-056e3a
+    - checks/where-the-title-leaves-the-list-056e3a
     paths:
     - .github/workflows/push-guide.yml
     - .github/push-guide/**
@@ -10,29 +10,38 @@ permissions: {}
 jobs:
   page:
     if: github.repository == 'expo/exact'
-    name: Open the original list
+    name: Show the navigation bar and collapse a title
     runs-on: xcode-27
     timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        suite:
+        - fit
     env:
-      SUITE: fit
+      SUITE: ${{ matrix.suite }}
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      BEFORE: de622c4917a2ccffc09f580fdbfa7af8020fff2d
+      AFTER: 3d016cda594438abf25e8474e8f7ce8343a22394
       RUSTUP_TOOLCHAIN: 1.100.1
       CARGO_PROFILE_TEST_DEBUG: '0'
       CARGO_INCREMENTAL: '0'
       CARGO_TERM_COLOR: never
       EXACT_FEEDBACK: '0'
-      RELEASE: 016915d8018b4920a1382642b9df67d8d28a6eff
-      JUDGE_BASE: 7baf8799cba7e7d0a1dcc57a9a7bb86db7618172
+      RELEASE: b11aea4679fb9e1efd9f77ac1b2c1d43f3c9ed5a
+      JUDGE_BASE: 723cdb6028e356a078eee426d1cab4e5b9833b48
     steps:
-    - name: Get the original release and the test
+    - name: Get the two releases and the tests
       run: |
         set -euo pipefail
         test "$RUNNER_ENVIRONMENT" = github-hosted
         git clone --quiet --single-branch --no-tags --no-checkout --filter=blob:none https://github.com/expo/exact.git .
-        git fetch --quiet origin "$RELEASE" "$GITHUB_SHA"
+        git fetch --quiet origin "$BEFORE" "$AFTER" "$GITHUB_SHA"
         test "$(git show -s --format=%P "$GITHUB_SHA")" = "$JUDGE_BASE"
+        test "$(git show -s --format=%P "$AFTER")" = "$RELEASE"
+        test "$(git show -s --format=%P "$BEFORE")" = "$RELEASE"
         git diff --quiet "$JUDGE_BASE" "$GITHUB_SHA" -- . ':(exclude).github/push-guide/' ':(exclude).github/workflows/push-guide.yml'
-        git checkout --quiet --detach "$RELEASE"
+        git checkout --quiet --detach "$AFTER"
         tests="$RUNNER_TEMP/push"
         mkdir "$tests"
         for file in check.py tests.json; do
@@ -47,29 +56,31 @@ jobs:
       if: ${{ !cancelled() && steps.setup.outcome != 'skipped' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
-        name: setup-before
+        name: ${{ matrix.suite }}-setup
         path: ${{ runner.temp }}/results/setup
         if-no-files-found: error
         retention-days: 7
-    - name: Check the failure before the fix
+    - name: Check where the list ends on main
       id: before
-      if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      if: ${{ !cancelled() && steps.setup.outcome == 'success' && matrix.suite == 'fit' }}
       run: python3 -I -B "$RUNNER_TEMP/push/check.py" before
-    - name: Save the Mac and simulator state
-      if: failure() && steps.before.outcome == 'failure'
-      timeout-minutes: 1
-      run: |-
-        {
-          uptime
-          df -h /
-          vm_stat
-          xcrun simctl list -j
-        } >"$RUNNER_TEMP/results/before/runner.txt" 2>&1
     - name: Save the before results
       if: ${{ !cancelled() && steps.before.outcome != 'skipped' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
-        name: first-tap
+        name: ${{ matrix.suite }}-before
         path: ${{ runner.temp }}/results/before
+        if-no-files-found: error
+        retention-days: 7
+    - name: Schedule layout when the safe area changes
+      id: after
+      if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      run: python3 -I -B "$RUNNER_TEMP/push/check.py" after
+    - name: Save the after results
+      if: ${{ !cancelled() && steps.after.outcome != 'skipped' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: ${{ matrix.suite }}-after
+        path: ${{ runner.temp }}/results/after
         if-no-files-found: error
         retention-days: 7
