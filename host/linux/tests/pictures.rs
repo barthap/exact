@@ -264,6 +264,23 @@ fn current_color_follows_each_image_through_a_change_of_ink() {
 }
 
 #[test]
+fn a_symbol_uses_the_current_ink_and_preserves_clear_pixels() {
+    let (mut host, drawn) = boot(
+        r##"component App
+  view
+    image "symbol:home" width=8 height=4 color="light-dark(#222222, #eeeeee)" -exact-tint-color="currentColor" aria-label="Home"
+"##,
+    );
+    let mut pixels = [GREY; 8];
+    pixels[1] = CLEAR;
+    drawn.borrow_mut().next = Some(picture(pixels));
+    assert_eq!(at(&mut host, 0, 0), 0x22_2222);
+    assert_eq!(at(&mut host, 2, 0), 0xff_ffff);
+    host.set_dark(true);
+    assert_eq!(at(&mut host, 0, 0), 0xee_eeee);
+}
+
+#[test]
 fn clipped_picture_keeps_its_source_coordinates() {
     let image = picture([
         BLACK, GREY, CLEAR, 0xff000080, GREY, CLEAR, BLACK, 0x008800ff,

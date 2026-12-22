@@ -704,6 +704,7 @@ fn node<'scene, const HARDWARE: bool>(
         let clip = grid.clip(from.clip);
         let tint = meta
             .and_then(|m| m.tint)
+            .filter(|_| source.is_some_and(|s| s.starts_with("symbol:")))
             .map(|[light, dark]| if palette.dark { dark } else { light });
         out.frame.blit(picture, dest, mask, clip, alpha, tint);
     }
