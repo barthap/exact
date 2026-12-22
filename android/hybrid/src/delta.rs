@@ -711,6 +711,8 @@ impl Session {
         push_ids(&mut buf, renewed);
 
         push_u32(&mut buf, node_entries.len() as u32);
+        #[cfg(exact_native)]
+        let mut backdrops = Vec::new();
         let mut valued_entries: Vec<(u32, u32)> = Vec::new();
         for &(id, mask) in node_entries {
             let Some(item) = self.snapshot.item(id) else {
@@ -912,7 +914,7 @@ impl Session {
                     borders = channels.borders;
                 }
                 #[cfg(exact_native)]
-                material::apply_paint_fallbacks(
+                let blur = material::apply_paint_fallbacks(
                     &self.snapshot,
                     id,
                     n,
@@ -943,6 +945,10 @@ impl Session {
                         &mut widths[2],
                         &mut borders[2],
                     );
+                }
+                #[cfg(exact_native)]
+                if blur > 0.0 && (1..255).contains(&(bg & 0xff)) {
+                    backdrops.push((id, blur.to_bits()));
                 }
                 push_u32(&mut buf, rgba_to_argb(bg));
                 push_floats(&mut buf, widths);
@@ -1206,14 +1212,9 @@ impl Session {
             }
             crate::entries_delta::encode_entries_tail(&mut buf, &entry_rows);
         }
-        if !valued_entries.is_empty() {
-            push_u32(&mut buf, AX_VALUE_TAIL_MAGIC);
-            push_u32(&mut buf, valued_entries.len() as u32);
-            for (id, val) in valued_entries {
-                push_u32(&mut buf, id);
-                push_u32(&mut buf, val);
-            }
-        }
+        push_pairs(&mut buf, AX_VALUE_TAIL_MAGIC, &valued_entries);
+        #[cfg(exact_native)]
+        push_pairs(&mut buf, u32::from_le_bytes(*b"BLUR"), &backdrops);
         #[cfg(all(feature = "tier2-text", exact_tier2_text))]
         crate::tier2_text::encode_glyph_lines_tail(
             &mut buf,
@@ -1356,6 +1357,17 @@ fn push_u16(buf: &mut Vec<u8>, v: u16) {
 #[inline]
 fn push_u32(buf: &mut Vec<u8>, v: u32) {
     buf.extend_from_slice(&v.to_le_bytes());
+}
+
+fn push_pairs(buf: &mut Vec<u8>, magic: u32, entries: &[(u32, u32)]) {
+    if !entries.is_empty() {
+        push_u32(buf, magic);
+        push_u32(buf, entries.len() as u32);
+        for &(id, value) in entries {
+            push_u32(buf, id);
+            push_u32(buf, value);
+        }
+    }
 }
 
 fn push_ids(buf: &mut Vec<u8>, ids: &[u32]) {

@@ -3,6 +3,7 @@ package exact.android
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
@@ -204,8 +205,14 @@ internal class CanvasPrimitives(
     fun drawBackground(canvas: Canvas, scene: SceneState, node: SceneNode, wPx: Float, hPx: Float, hasRadius: Boolean) {
         if (!EXACT_GRADIENTS_ENABLED || (node.bgColor != 0 && !scene.gradients.isOpaque(node.id))) {
             val paint = if (hasRadius) fillPaint else rectFillPaint
-            paint.color = node.bgColor
-            drawFill(canvas, paint, node, wPx, hPx, hasRadius)
+            val glass = node.backdrop
+            val effect = scene.backdropEffect
+            val painted = glass != null && effect != null && canvas.isHardwareAccelerated &&
+                glass.draw(canvas, effect, density, wPx, hPx, if (hasRadius) roundPath(node, wPx, hPx) else null, node.bgColor)
+            if (!painted) {
+                paint.color = if (glass == null) node.bgColor else node.bgColor or Color.BLACK
+                drawFill(canvas, paint, node, wPx, hPx, hasRadius)
+            }
         }
         if (EXACT_GRADIENTS_ENABLED) {
             val gradient = scene.gradients.paintFor(node.id, wPx, hPx) ?: return

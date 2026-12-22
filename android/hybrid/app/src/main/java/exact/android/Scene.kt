@@ -134,6 +134,8 @@ class SceneNode(var id: Int) : ChildOrder() {
     var width: Float = 0f
     var height: Float = 0f
 
+    internal var backdrop: MaterialBackdrop? = null
+    internal var paintStamp = 0L
     var bgColor: Int = 0
     var borderTop: Float = 0f
     var borderRight: Float = 0f
@@ -266,6 +268,8 @@ class SceneNode(var id: Int) : ChildOrder() {
         id = newId
         generation = 0; kind = KIND_BOX; role = 0; flags = 0; parentId = 0
         x = 0f; y = 0f; width = 0f; height = 0f
+        backdrop = null
+        paintStamp = 0L
         bgColor = 0; borderTop = 0f; borderRight = 0f; borderBottom = 0f; borderLeft = 0f
         borderColorTop = 0; borderColorRight = 0; borderColorBottom = 0; borderColorLeft = 0
         radiusTL = 0f; radiusTR = 0f; radiusBR = 0f; radiusBL = 0f
@@ -298,6 +302,7 @@ class SceneState : PlacementOwner() {
     internal val layoutMotion = LayoutMotion(this)
     internal val transforms = ExactTransforms()
     internal val gradients = ExactGradients()
+    internal var backdropEffect: java.lang.reflect.Method? = null
     var revision: Long = 0L
     var generation: Int = 0
     var roots: IntArray = SceneNode.EMPTY_INTS
@@ -708,6 +713,9 @@ class SceneState : PlacementOwner() {
             }
 
             if ((mask and MASK_PAINT) != 0) {
+                if (node.backdrop != null) dirtyVisual.add(id)
+                node.backdrop = null
+                node.paintStamp = stamp
                 node.bgColor = buf.int
                 node.borderTop = buf.float
                 node.borderRight = buf.float
@@ -1208,6 +1216,7 @@ class SceneState : PlacementOwner() {
         check(decodedValuedCount == (expectedValuedIds?.size ?: 0)) {
             "missing AXVL tail for ${expectedValuedIds?.size ?: 0} valued nodes"
         }
+        readBackdrops(buf)
         tier2.applyTail(buf, this) { nid -> markEnclosingRowDirty(nid) }
         videoTailHook?.invoke(buf)
         vectorTailHook?.invoke(buf) { nid -> markEnclosingRowDirty(nid) }

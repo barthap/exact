@@ -26,7 +26,7 @@ import kotlin.math.roundToInt
  */
 class ExactCanvasView(
     context: Context,
-    private val scene: SceneState,
+    internal val scene: SceneState,
     private val measurer: TextMeasurer,
     private val images: ImageStore,
     private val vectors: ExactVectorRenderer,

@@ -230,6 +230,31 @@ object GradientCanvasTest {
 
     private fun testTranslucentCompositeAndOcclusion() {
         val scene = SceneState()
+        val tint = 0xccb4c9d3.toInt()
+        val panel = TestBoxSpec(1, 36f, 20f, tint, 8f, 8f, 8f, 8f)
+        fun frame(revision: Long, tail: ByteArray) =
+            buildDeltaFrame(revision, revision == 1L, intArrayOf(1), listOf(panel), tail = tail)
+        val blur = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(0x52554c42).putInt(1).putInt(1).putFloat(20f).array()
+        scene.applyDelta(frame(1, blur))
+        val fallback = renderBox(scene, 1)
+        requireEquals(0xffb4c9d3.toInt(), fallback.getPixel(18, 10), "software glass stays solid")
+        requireEquals(0, fallback.getPixel(0, 0), "software glass keeps rounded corners")
+        val node = scene.nodes.getValue(1)
+        node.renderDirty = false
+        scene.applyDelta(frame(2, byteArrayOf()))
+        requireTrue(node.renderDirty) { "clearing blur must invalidate the display list" }
+        requireEquals(tint, renderBox(scene, 1).getPixel(18, 10), "ordinary alpha fill with same tint")
+        val duplicate = ByteBuffer.wrap(blur + blur.copyOfRange(8, 16)).order(ByteOrder.LITTLE_ENDIAN)
+        duplicate.putInt(4, 2)
+        val invalid = ByteBuffer.wrap(blur.copyOf()).order(ByteOrder.LITTLE_ENDIAN).putFloat(12, Float.NaN)
+        for (tail in listOf(blur.copyOf(12), duplicate.array(), invalid.array())) {
+            requireThrows("invalid blur") { SceneState().applyDelta(frame(1, tail)) }
+        }
+        requireThrows("stale blur") {
+            scene.applyDelta(buildDeltaFrame(3, false, intArrayOf(1), emptyList(), tail = blur))
+        }
+
         // Scrim `to top, rgba(0,0,0,0.8) 0%, transparent 50%` over solid white `background-color`
         val tail = encodeExgrTail(
             whole = true,

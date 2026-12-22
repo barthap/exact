@@ -579,7 +579,8 @@ fn resolve_effective_accent_surface_argb(
         if (bg_argb >> 24) == 0 {
             let rgba = snap
                 .row::<Material>(id)
-                .and_then(|(mat, _)| crate::material::material_background_rgba(mat, id_dark))
+                .and_then(|(mat, _)| crate::material::material_fill(mat, id_dark))
+                .map(|(fill, _)| fill)
                 .or_else(|| {
                     snap.row::<ButtonFace>(id).and_then(|(face, _)| {
                         crate::material::button_face_background_rgba(face, id_dark)
