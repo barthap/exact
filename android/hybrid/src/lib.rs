@@ -516,6 +516,12 @@ impl Session {
         if self.dark == dark {
             return false;
         }
+        let mut sample = self.engine.viewport_sample();
+        sample.preferences = (sample.preferences & !16) | (u32::from(dark) << 4);
+        let verdict = self.engine.resize_with_sample(sample);
+        if !matches!(verdict, Verdict::Accepted | Verdict::Idle) {
+            return false;
+        }
         self.dark = dark;
         if !self.roots.is_empty() {
             self.pending_theme_refresh = true;

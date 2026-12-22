@@ -1104,6 +1104,40 @@ fn sibling_paint_order_tracks_rank_changes_and_keeps_labels_in_source_order() {
     }
 }
 
+#[cfg(exact_native)]
+#[test]
+fn viewport_scheme_matches_the_first_dark_frame_and_later_changes() {
+    let plan = compile_plan(
+        r#"type Sample = { prefersColorScheme: string, safeAreaTop: number }
+component App:
+  resource vp = exactViewport() as shape Sample
+  view:
+    text `${vp.prefersColorScheme}:${vp.safeAreaTop}` testId="appearance"
+"#,
+    );
+    let mut session = Session::boot(
+        &plan,
+        1,
+        exact_engine_api::DEFAULT_VIEWPORT,
+        SafeAreaInsets {
+            top: 24.,
+            ..Default::default()
+        },
+        FixedMeasure,
+    )
+    .unwrap();
+    let mut view = wire::Mirror::default();
+    for (dark, expected) in [(true, "dark:24"), (false, "light:24"), (true, "dark:24")] {
+        assert!(session.set_dark(dark));
+        view.apply(&session.take_and_acknowledge_delta().expect("scheme change"));
+        assert_eq!(
+            view.nodes[&view.by_test_id("appearance").unwrap()].text,
+            expected
+        );
+        assert!(!session.set_dark(dark));
+    }
+}
+
 #[cfg(all(
     exact_native,
     exact_android_canvas,
