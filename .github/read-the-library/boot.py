@@ -27,7 +27,7 @@ def boot_command(sdk):
         env["ANDROID_I_WANT_MY_TCG"] = "yes"
     return [str(sdk / "emulator/emulator"), "-avd", "Reader", "-port", "5554",
             "-no-window", "-no-audio", "-no-snapshot", "-no-boot-anim", "-no-metrics",
-            "-accel", accel, "-cores", "2" if accel == "on" else "1", "-gpu", "swiftshader"], env
+            "-accel", accel, "-cores", "2" if accel == "on" else "1", "-gpu", "swiftshader"], env, accel == "off"
 
 
 def boot_errors(log):
@@ -74,7 +74,7 @@ def main(sdk, work, proof):
     home = work.with_name("reader-avds")
     home.mkdir()
     os.environ.update(ANDROID_HOME=str(sdk), ANDROID_AVD_HOME=str(home))
-    cmd, env = boot_command(sdk)
+    cmd, env, software = boot_command(sdk)
     tools = sdk / "cmdline-tools/latest/bin"
     subprocess.run([tools / "sdkmanager", f"--sdk_root={sdk}", "--install", IMAGE, "emulator"],
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True)
@@ -82,10 +82,14 @@ def main(sdk, work, proof):
     assert sha256(prop.read_bytes()).hexdigest() == BUILD_PROP
     subprocess.run([tools / "avdmanager", "create", "avd", "-n", "Reader", "-k", IMAGE,
                     "-d", "pixel_2", "-p", home / "Reader.avd"], input=b"no\n", check=True)
-    d = Device(sdk)
-    subprocess.run([d.path, "start-server"], check=True)
     log = home / "boot.log"
-    with (proof / "boot.jsonl").open("x") as progress, log.open("xb") as stream:
+    with (
+        (proof / "boot.jsonl").open("x") as progress,
+        (proof / "commands.jsonl").open("x") as trace,
+        log.open("xb") as stream,
+    ):
+        d = Device(sdk, trace, software=software)
+        subprocess.run([d.path, "start-server"], check=True)
         print(json.dumps(dict(status="starting", emulator=cmd[1:])), file=progress, flush=True)
         with subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=stream, stderr=stream) as phone:
             try:
@@ -96,8 +100,6 @@ def main(sdk, work, proof):
                 assert api == "30" and "arm64-v8a" in abis.split(",") and bridge.endswith(".so")
                 (proof / "device.json").write_text(json.dumps(dict(
                     api=api, abis=abis, bridge=bridge, build=fingerprint, prop=BUILD_PROP)))
-                d.shell("input", "keyevent", "KEYCODE_WAKEUP")
-                d.shell("wm", "dismiss-keyguard")
                 subprocess.run([sys.executable, "-I", "-B", Path(__file__).with_name("build.py"),
                                 sdk, work, proof], check=True)
                 for name in ("stale", "read"):

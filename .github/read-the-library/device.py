@@ -16,11 +16,24 @@ EXPECTED = {
 
 
 class Device:
-    def __init__(self, sdk):
+    def __init__(self, sdk, trace, *, software):
         self.path = sdk / "platform-tools/adb"
+        self.timeout = 300 if software else 90
+        self.trace = trace
 
-    def adb(self, *args, timeout=90):
-        return subprocess.check_output([self.path, "-s", SERIAL, *args], timeout=timeout)
+    def adb(self, *args, timeout=None):
+        verb = args[1] if args[0] in {"shell", "exec-out", "emu"} else args[0]
+        limit = self.timeout if timeout is None else timeout
+        print(json.dumps(dict(start=verb, timeout=limit)), file=self.trace, flush=True)
+        start = time.monotonic()
+        ok = False
+        try:
+            output = subprocess.check_output([self.path, "-s", SERIAL, *args], timeout=limit)
+            ok = True
+            return output
+        finally:
+            seconds = time.monotonic() - start
+            print(json.dumps(dict(end=verb, seconds=seconds, ok=ok)), file=self.trace, flush=True)
 
     def shell(self, *args):
         return self.adb("shell", *args).decode().strip()
@@ -41,7 +54,7 @@ class Device:
 
     def capture(self, package, label, dest):
         start = time.monotonic()
-        while time.monotonic() - start < 90:
+        while time.monotonic() - start < self.timeout:
             first = self.views(package)
             if first:
                 image = self.adb("exec-out", "screencap", "-p")
@@ -85,6 +98,8 @@ class Device:
                 dest = proof / f"{name}-{launch}"
                 dest.mkdir()
                 self.shell("am", "force-stop", package)
+                self.shell("input", "keyevent", "KEYCODE_WAKEUP")
+                self.shell("wm", "dismiss-keyguard")
                 screen = package + "/" + receipt["activity"]
                 opened = self.shell("am", "start", "-W", "-n", screen)
                 print(name, launch, opened, flush=True)
