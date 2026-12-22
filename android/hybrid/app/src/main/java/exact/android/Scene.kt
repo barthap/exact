@@ -299,7 +299,7 @@ class SceneState : PlacementOwner() {
     var revision: Long = 0L
     var generation: Int = 0
     var roots: IntArray = SceneNode.EMPTY_INTS
-    val nodes = HashMap<Int, SceneNode>(512)
+    val nodes: HashMap<Int, SceneNode> = SceneNodes(512)
     val imageNodesByUrl = HashMap<String, MutableSet<Int>>(128)
     internal var tabBar = 0
     val editableIds = HashSet<Int>(8)
@@ -809,7 +809,7 @@ class SceneState : PlacementOwner() {
                         ((oldFlags xor node.flags) and (FLAG_COVERED or FLAG_DIALOG_ROOT or FLAG_AX_HIDDEN or FLAG_SCROLLS or INLINE_AX_FLAGS)) != 0 ||
                         opacityChanged ||
                         ((oldBg ushr 24) >= OPAQUE_ALPHA_THRESHOLD) != ((node.bgColor ushr 24) >= OPAQUE_ALPHA_THRESHOLD) ||
-                        (EXACT_NATIVE_VIEWS_ENABLED && (oldRTL != node.radiusTL || oldRTR != node.radiusTR || oldRBR != node.radiusBR || oldRBL != node.radiusBL)) ||
+                        ((EXACT_NATIVE_VIEWS_ENABLED || ROUNDED_CLIPS && node.clipEnabled) && (oldRTL != node.radiusTL || oldRTR != node.radiusTR || oldRBR != node.radiusBR || oldRBL != node.radiusBL)) ||
                         oldX != node.x ||
                         oldY != node.y ||
                         oldW != node.width ||
