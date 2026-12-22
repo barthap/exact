@@ -670,7 +670,8 @@ extension SessionView {
       }
       applyScrollIndicators(view, n)
       worked("gates", id)
-      let enabled = !inputInert(id) && n.flags & SceneFlag.disabled == 0
+      let readOnly = isSystemPicker(self, view) ? SceneFlag.fieldReadonly : 0
+      let enabled = !inputInert(id) && n.flags & (SceneFlag.disabled | readOnly) == 0
       #if FIELD_CHANGE && (CAPTURED_SHOWN || CANVAS_FIELD_EVENTS)
         if !enabled { cancelFieldChange(id) }
       #endif
@@ -927,9 +928,9 @@ extension SessionView {
     }
     applyButtonHint(view, n, s)
     presentAccess(view, id, inert: inert)
-    if isSystemPicker(self, view) {
-      view.isAccessibilityElement = true
-      view.accessibilityTraits.insert(.button)
+    if isSystemPicker(self, view), let picker = view as? UIControl {
+      picker.isAccessibilityElement = true
+      picker.accessibilityTraits.formUnion(picker.isEnabled ? .button : [.button, .notEnabled])
     }
   }
   private func presentationTier(_ n: ExactSceneNode, _ snapshot: Snapshot) -> SceneTier {
