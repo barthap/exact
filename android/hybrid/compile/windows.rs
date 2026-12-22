@@ -17,6 +17,8 @@ pub(crate) struct Features {
     images: bool,
     image_sizes: bool,
     paragraphs: bool,
+    inline_controls: bool,
+    decoration: bool,
     gradients: bool,
     tier2: bool,
     colours: bool,
@@ -42,12 +44,16 @@ impl Features {
         let tier2 = link::plan_needs_tier2_text(plan);
         let colours = link::plan_uses_colour_roles(plan);
         let material = link::material_sp(plan);
+        let decoration = link::plan_uses_text_decoration(plan);
         let mut flags = vec!["--cfg=exact_android_canvas", "--cfg=exact_native"];
         if !colours {
             flags.push("--cfg=exact_no_scene_colours");
         }
         if tier2 || images || material.is_some() || link::plan_uses_android_typography(plan) {
             flags.push("--cfg=exact_typography");
+        }
+        if decoration {
+            flags.push("--cfg=exact_text_decoration");
         }
         if tier2 {
             flags.push("--cfg=exact_tier2_text");
@@ -68,6 +74,8 @@ impl Features {
             tier2,
             gradients: link::plan_uses_gradient(plan),
             paragraphs: link::plan_uses_paragraphs(plan),
+            inline_controls: link::plan_uses_inline_controls(plan),
+            decoration,
             colours,
             material,
             link_flags: flags,
@@ -109,6 +117,17 @@ impl Features {
         if self.paragraphs {
             sources.retain(|p| !p.ends_with("ParagraphStub.kt"));
             sources.push(src.join("paragraph/Paragraph.kt"));
+        }
+        if self.inline_controls {
+            sources.retain(|p| {
+                !p.ends_with("InlineControlsStub.kt") && !p.ends_with("VirtualHitTestStub.kt")
+            });
+            sources.push(src.join("paragraph/InlineControls.kt"));
+            sources.push(src.join("geometry/VirtualHitTest.kt"));
+        }
+        if self.decoration {
+            sources.retain(|p| !p.ends_with("TextDecorationStub.kt"));
+            sources.push(src.join("text/TextDecoration.kt"));
         }
         if let Some(samples) = &self.material {
             sources.retain(|p| !p.ends_with("WindowFont.kt"));
