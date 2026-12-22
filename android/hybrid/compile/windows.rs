@@ -19,7 +19,9 @@ pub(crate) struct Features {
     paragraphs: bool,
     inline_controls: bool,
     decoration: bool,
+    rounded_clips: bool,
     gradients: bool,
+    child_order: bool,
     tier2: bool,
     colours: bool,
     material: Option<String>,
@@ -73,6 +75,8 @@ impl Features {
             image_sizes,
             tier2,
             gradients: link::plan_uses_gradient(plan),
+            rounded_clips: link::plan_uses_android_rounded_clips(plan),
+            child_order: crate::needs_child_order(plan),
             paragraphs: link::plan_uses_paragraphs(plan),
             inline_controls: link::plan_uses_inline_controls(plan),
             decoration,
@@ -106,6 +110,14 @@ impl Features {
         } else if src.join("Tier2HostStub.kt").is_file() {
             sources.retain(|p| !p.ends_with("Tier2Shaper.kt"));
         }
+        if self.rounded_clips {
+            sources.retain(|p| !p.ends_with("RoundedClipsStub.kt"));
+            sources.push(src.join("scroll/RoundedClips.kt"));
+        }
+        if self.child_order {
+            sources.retain(|p| !p.ends_with("ChildOrderStub.kt"));
+            sources.push(src.join("order/ChildOrder.kt"));
+        }
         if self.gradients {
             sources.retain(|p| !p.ends_with("ExactGradientsStub.kt"));
             sources.push(src.join("gradients/ExactGradients.kt"));
@@ -119,10 +131,11 @@ impl Features {
             sources.push(src.join("paragraph/Paragraph.kt"));
         }
         if self.inline_controls {
-            sources.retain(|p| {
-                !p.ends_with("InlineControlsStub.kt") && !p.ends_with("VirtualHitTestStub.kt")
-            });
+            sources.retain(|p| !p.ends_with("InlineControlsStub.kt"));
             sources.push(src.join("paragraph/InlineControls.kt"));
+        }
+        if self.inline_controls || self.rounded_clips {
+            sources.retain(|p| !p.ends_with("VirtualHitTestStub.kt"));
             sources.push(src.join("geometry/VirtualHitTest.kt"));
         }
         if self.decoration {
@@ -159,6 +172,7 @@ impl Features {
 
 pub(crate) fn check_host_api<'a>(
     entries: impl Iterator<Item = Result<crate::verify::Entry<'a>>>,
+    exports: &str,
     min_sdk: u32,
     from_jars: bool,
 ) -> Result<()> {
@@ -182,6 +196,7 @@ pub(crate) fn check_host_api<'a>(
     for &(_, bytes) in &dex {
         crate::game::collect_dex_classes(bytes, &mut classes)?;
     }
+    crate::plan::check_child_order(&classes, exports)?;
     check_host_dex(&classes, &dex, min_sdk, from_jars)
 }
 
@@ -328,6 +343,9 @@ pub(crate) fn compile_rust(
     }
     if features.colours {
         flags.push("--cfg=exact_dynamic_colours");
+    }
+    if features.child_order {
+        flags.push("--cfg=exact_android_child_order");
     }
     if features.gradients {
         flags.push("--cfg=exact_gradients");
