@@ -266,9 +266,9 @@ impl Session {
             {
                 *entry |= MASK_PAINT;
             }
-            // Each calendar button caption combines the ISO value and current bounds.
-            #[cfg(all(exact_native, exact_date_input))]
-            if _item.node.kind == Kind::Date as u32 && bit & (MASK_TEXT_STR | MASK_META_STR) != 0 {
+            // Picker captions replace the raw value on the reader. Send both together.
+            if crate::fields::picker(_item.node.kind) && bit & (MASK_TEXT_STR | MASK_META_STR) != 0
+            {
                 *entry |= MASK_META_STR | MASK_TEXT_STR;
             }
         };
@@ -764,6 +764,13 @@ impl Session {
                 #[cfg(not(all(exact_native, exact_dialogs)))]
                 let is_dialog_root = false;
                 let covered = self.cover_roots.contains(&id) || ax & state::DISPLAYNONE != 0;
+                // Keep the options as data in the reader. The popup owns their text and actions.
+                #[cfg(all(exact_native, exact_select_control))]
+                let covered = covered
+                    || self
+                        .snapshot
+                        .item(parent)
+                        .is_some_and(|p| p.node.kind == Kind::Select as u32);
                 let valued = ax & state::VALUED != 0;
                 let mut wire_flags = (n.flags & (NODE_WIRE_FLAGS_MASK & !FLAG_FIELD_BARE))
                     | if bare { FLAG_FIELD_BARE } else { 0 }
@@ -797,8 +804,7 @@ impl Session {
                     k if k == Kind::Text as u32 => 1,
                     k if k == Kind::Pressable as u32 => 2,
                     k if k == Kind::Button as u32 => 3,
-                    #[cfg(all(exact_native, exact_date_input))]
-                    k if k == Kind::Date as u32 => 3,
+                    k if crate::fields::picker(k) => 3,
                     k if k == Kind::Field as u32 => 4,
                     k if k == Kind::Scroll as u32 => 5,
                     #[cfg(exact_canvas_images)]
