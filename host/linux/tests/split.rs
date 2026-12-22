@@ -64,3 +64,20 @@ fn unsplit_hello_keeps_its_storage() {
     assert!(std::mem::size_of_val(d.host.companion()) <= 104);
     assert!(std::mem::size_of_val(&d.host) <= 7064);
 }
+
+#[test]
+fn navigation_reports_only_the_selected_tabs_panes_as_interactive() {
+    let source = include_str!("support/presented.contract")
+        .replace("routes nav:", r#"type Placement = { id: string, interactive: bool }
+type Layout = { entries: Placement[] }
+routes nav:"#)
+        .replace("  state count", r#"  resource layout = exactSurface("exact.navigation") as shape Layout
+  state count"#)
+        .replace("                text `Selected", r#"                let live = layout.entries.some(e => e.id==`${visit.id}` && e.interactive)
+                text (live ? "available" : "covered") testId=`${visit.name}:${count}:${live ? "shown" : "covered"}`
+                text `Selected"#);
+    panes::check_selected_tabs(&source, |d, active, hidden, count| {
+        assert!(d.host.find(&format!("{active}:{count}:shown")).is_some());
+        assert!(d.host.find(&format!("{hidden}:{count}:shown")).is_none());
+    });
+}

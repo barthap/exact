@@ -1,12 +1,10 @@
-type Placement = { id: string, interactive: bool }
-type Layout = { entries: Placement[] }
 routes nav:
   tab main "/" split width=232 minWidth=720:
     detail "/detail"
   tab second "/second"
+  notfound Missing
 component App:
   state count = 0
-  resource layout = exactSurface("exact.navigation") as shape Layout
   state visited = false
   action switchTab:
     visited = true
@@ -24,7 +22,9 @@ component App:
               if visit.name=="main":
                 button "Open" press=open testId="open" width=100 height=44
               else:
-                let live = layout.entries.some(e => e.id==`${visit.id}` && e.interactive)
                 button "Choose" press=choose testId=`choose:${visit.name}` width=100 height=44
-                text `Selected ${count}. This pane is ${live ? "available" : "covered"}.` testId=`${visit.name}:${count}:${live ? "shown" : "covered"}`
+                text `Selected ${count}` testId=`result:${visit.name}`
       button "Switch tab" position="absolute" bottom=0 right=0 press=switchTab testId="switch" width=100 height=44
+component Missing:
+  view:
+    text "Missing"

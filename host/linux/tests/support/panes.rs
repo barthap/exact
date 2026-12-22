@@ -215,7 +215,11 @@ fn split_menu_survives_a_fold_but_dismisses_with_its_visit() {
 
 #[test]
 fn only_the_selected_tabs_panes_take_input() {
-    let mut d = Driver::launch(include_str!("presented.contract"), "/", 1024);
+    check_selected_tabs(include_str!("presented.contract"), |_, _, _, _| {});
+}
+
+pub(super) fn check_selected_tabs(source: &str, check: impl Fn(&Driver, &str, &str, usize)) {
+    let mut d = Driver::launch(source, "/", 1024);
     d.tap("open");
     let detail = d.host.find("choose:detail").unwrap();
     let mut count = 0;
@@ -227,8 +231,21 @@ fn only_the_selected_tabs_panes_take_input() {
             d.tap(&format!("choose:{active}"));
             count += 1;
             d.present_pending();
-            assert!(d.host.find(&format!("{active}:{count}:shown")).is_some());
-            assert!(d.host.find(&format!("{hidden}:{count}:shown")).is_none());
+            let shown = |name: &str| {
+                let node = d.host.find(&format!("choose:{name}"));
+                d.host
+                    .presented()
+                    .unwrap()
+                    .controls
+                    .iter()
+                    .any(|c| Some(c.node) == node)
+            };
+            assert!(shown(active) && !shown(hidden));
+            assert_eq!(
+                d.host.text(&format!("result:{active}")),
+                Some(format!("Selected {count}"))
+            );
+            check(&d, active, hidden, count);
             d.tap("switch");
         }
         assert_eq!(d.host.find("choose:detail"), Some(detail));
