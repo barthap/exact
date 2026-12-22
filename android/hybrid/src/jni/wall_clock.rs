@@ -25,6 +25,7 @@ pub unsafe extern "C" fn Java_exact_android_WallClockNative_create(
     right: JFloat,
     bottom: JFloat,
     left: JFloat,
+    dark: JBoolean,
     measurer: JObject,
     waker: JObject,
     epoch_ms: JDouble,
@@ -56,6 +57,7 @@ pub unsafe extern "C" fn Java_exact_android_WallClockNative_create(
             height,
             font,
             super::safe_area(top, right, bottom, left),
+            dark,
             measurer,
             waker,
         );
@@ -70,6 +72,7 @@ pub unsafe extern "C" fn Java_exact_android_WallClockNative_create(
         height,
         font,
         super::safe_area(top, right, bottom, left),
+        dark,
         measurer,
     )
 }

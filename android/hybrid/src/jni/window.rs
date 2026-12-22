@@ -9,7 +9,7 @@ use super::{
     JObject, JObjectArray, JString, JavaVM, ScopedEnv, FN_GET_JAVA_VM, JNI_OK,
 };
 use crate::Session;
-use exact_engine_api::{SafeAreaInsets, Viewport};
+use exact_engine_api::SafeAreaInsets;
 use std::ptr;
 
 struct JniCallback {
@@ -251,6 +251,7 @@ pub unsafe extern "C" fn Java_exact_android_Native_createInApp(
     inset_right: JFloat,
     inset_bottom: JFloat,
     inset_left: JFloat,
+    dark: JBoolean,
     measurer: JObject,
     wake_obj: JObject,
 ) -> JLong {
@@ -270,6 +271,7 @@ pub unsafe extern "C" fn Java_exact_android_Native_createInApp(
         height,
         font,
         super::safe_area(inset_top, inset_right, inset_bottom, inset_left),
+        dark,
         measurer,
         wake_obj,
     )
@@ -296,6 +298,7 @@ pub unsafe extern "C" fn Java_exact_android_IbexNative_createInAppWithIbc(
     inset_right: JFloat,
     inset_bottom: JFloat,
     inset_left: JFloat,
+    dark: JBoolean,
     measurer: JObject,
     wake_obj: JObject,
 ) -> JLong {
@@ -315,6 +318,7 @@ pub unsafe extern "C" fn Java_exact_android_IbexNative_createInAppWithIbc(
         height,
         font,
         super::safe_area(inset_top, inset_right, inset_bottom, inset_left),
+        dark,
         measurer,
         wake_obj,
     )
@@ -336,6 +340,7 @@ pub(super) unsafe fn create_in_app_with_kept_and_ibc_inner(
     height: JFloat,
     font: super::JWindowFont,
     insets: SafeAreaInsets,
+    dark: JBoolean,
     measurer: JObject,
     wake_obj: JObject,
 ) -> JLong {
@@ -360,7 +365,8 @@ pub(super) unsafe fn create_in_app_with_kept_and_ibc_inner(
     let Some(kept) = read_byte_array(env, kept_bytes) else {
         return 0;
     };
-    let Some((inputs, font, measure)) = super::boot_inputs(env, &kept, ibc_bytes, font, measurer)
+    let Some((inputs, viewport, measure)) =
+        super::boot_inputs(env, &kept, ibc_bytes, (width, height, font), dark, measurer)
     else {
         return 0;
     };
@@ -370,11 +376,6 @@ pub(super) unsafe fn create_in_app_with_kept_and_ibc_inner(
         ..inputs
     };
     let wake_box = JniCallback::new(env, wake_obj, b"onAuthFenceWake\0", b"()V\0");
-    let viewport = Viewport {
-        width,
-        height,
-        font,
-    };
     let wake_fn = move || {
         if let Some(ref w) = wake_box {
             w.wake();

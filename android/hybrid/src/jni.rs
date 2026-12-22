@@ -573,6 +573,7 @@ pub unsafe extern "C" fn Java_exact_android_Native_createWithKept(
     inset_right: JFloat,
     inset_bottom: JFloat,
     inset_left: JFloat,
+    dark: JBoolean,
     measurer: JObject,
 ) -> JLong {
     create_with_kept_and_ibc_inner(
@@ -586,6 +587,7 @@ pub unsafe extern "C" fn Java_exact_android_Native_createWithKept(
         height,
         font,
         safe_area(inset_top, inset_right, inset_bottom, inset_left),
+        dark,
         measurer,
     )
 }
@@ -606,6 +608,7 @@ pub unsafe extern "C" fn Java_exact_android_IbexNative_createWithKeptAndIbc(
     inset_right: JFloat,
     inset_bottom: JFloat,
     inset_left: JFloat,
+    dark: JBoolean,
     measurer: JObject,
 ) -> JLong {
     create_with_kept_and_ibc_inner(
@@ -619,6 +622,7 @@ pub unsafe extern "C" fn Java_exact_android_IbexNative_createWithKeptAndIbc(
         height,
         font,
         safe_area(inset_top, inset_right, inset_bottom, inset_left),
+        dark,
         measurer,
     )
 }
@@ -636,9 +640,10 @@ unsafe fn boot_inputs(
     env: JNIEnv,
     kept: &[u8],
     ibc: Option<JByteArray>,
-    font: JWindowFont,
+    (width, height, font): (JFloat, JFloat, JWindowFont),
+    dark: JBoolean,
     measurer: JObject,
-) -> Option<(crate::BootInputs<'_>, JFloat, JniMeasure)> {
+) -> Option<(crate::BootInputs<'_>, Viewport, JniMeasure)> {
     let code = read_byte_array(env, ibc.unwrap_or(ptr::null_mut()))?;
     if ibc.is_some() && code.is_empty() {
         throw_refusal(env, "empty app.ibc bytecode");
@@ -649,13 +654,19 @@ unsafe fn boot_inputs(
     #[cfg(exact_material_type)]
     let font = material.points();
     let inputs = crate::BootInputs {
+        dark: dark != 0,
         kept: (!kept.is_empty()).then_some(kept),
         ibc: ibc.map(|_| code),
         #[cfg(exact_material_type)]
         material: Some(material),
         ..Default::default()
     };
-    Some((inputs, font, JniMeasure::new(env, measurer)?))
+    let viewport = Viewport {
+        width,
+        height,
+        font,
+    };
+    Some((inputs, viewport, JniMeasure::new(env, measurer)?))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -669,6 +680,7 @@ unsafe fn create_with_kept_and_ibc_inner(
     height: JFloat,
     font: JWindowFont,
     insets: SafeAreaInsets,
+    dark: JBoolean,
     measurer: JObject,
 ) -> JLong {
     let Some(plan) = read_byte_array(env, plan_bytes) else {
@@ -677,18 +689,15 @@ unsafe fn create_with_kept_and_ibc_inner(
     let Some(kept) = read_byte_array(env, kept_bytes) else {
         return 0;
     };
-    let Some((inputs, font, measure)) = boot_inputs(env, &kept, ibc_bytes, font, measurer) else {
+    let Some((inputs, viewport, measure)) =
+        boot_inputs(env, &kept, ibc_bytes, (width, height, font), dark, measurer)
+    else {
         return 0;
     };
     #[cfg(exact_wall_clock)]
     let inputs = crate::BootInputs {
         wall_clock,
         ..inputs
-    };
-    let viewport = Viewport {
-        width,
-        height,
-        font,
     };
     #[cfg(all(feature = "tier2-text", exact_tier2_text))]
     let booted = {

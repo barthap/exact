@@ -403,26 +403,6 @@ impl Session {
         if let Some(bytes) = saved_nav.filter(|b| !b.is_empty()) {
             let _ = engine.restore_nav_snapshot(bytes);
         }
-        let mut out = Self::from_engine(
-            engine,
-            dark,
-            #[cfg(any(exact_wall_clock, not(exact_core_product)))]
-            wall_clock,
-        );
-        #[cfg(feature = "ibex-carrier")]
-        {
-            out.ibex = carrier;
-        }
-        out.pump_loader(0);
-        Ok(out)
-    }
-
-    fn from_engine(
-        #[allow(unused_mut)] mut engine: core_engine::CoreEngine,
-        dark: bool,
-        #[cfg(any(exact_wall_clock, not(exact_core_product)))]
-        wall_clock: exact_core_plan::host_facts::HostFacts,
-    ) -> Self {
         #[cfg(exact_native)]
         let shown_identity = exact_engine_api::ShownInputs::shown_identity(&mut engine);
         #[cfg(all(exact_native, exact_dialogs))]
@@ -442,7 +422,7 @@ impl Session {
             }
             d
         };
-        Self {
+        let mut session = Self {
             engine,
             #[cfg(exact_native)]
             shown_identity,
@@ -498,7 +478,7 @@ impl Session {
             #[cfg(exact_vectors)]
             live_vectors: BTreeSet::new(),
             #[cfg(feature = "ibex-carrier")]
-            ibex: None,
+            ibex: carrier,
             #[cfg(exact_local_calls)]
             local_calls: Default::default(),
             #[cfg(all(exact_native, exact_transforms))]
@@ -528,7 +508,9 @@ impl Session {
             seed_force_full_delta: false,
             seed_eager_ack: false,
             seed_skip_encoder_reset_on_refuse: false,
-        }
+        };
+        session.pump_loader(0);
+        Ok(session)
     }
 
     pub fn last_error(&self) -> &str {
