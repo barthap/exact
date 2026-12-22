@@ -96,11 +96,6 @@ extension SessionView {
     }
     beginHatchBorrow(self)
     defer { endHatchBorrow(self) }
-    #if RESIDENT
-      let opening = nextOpenFrame
-      nextOpenFrame = nil
-      opening?.attempts += 1
-    #endif
     fieldCompletionDidRun(session)
     _ = pumpIbexCarrier(self)
     rearmWakeIfClock()
@@ -112,11 +107,18 @@ extension SessionView {
     #if FIELD
       let queuedEdits = fieldEditsQueued(session)
     #endif
+    let error = taken == nil ? sessionError() : ""
+    // A revision in flight blocks another take. Its commands still belong to the outer frame.
+    if taken == nil && unappliedFrame && error.isEmpty { return }
+    if taken != nil { unappliedFrame = true }
+    #if RESIDENT
+      let opening = nextOpenFrame
+      nextOpenFrame = nil
+      opening?.attempts += 1
+    #endif
     takeSequence &+= 1
     let sequence = takeSequence
-    let error = taken == nil ? sessionError() : ""
     #if CAPTURED_SHOWN
-      if taken != nil { unappliedFrame = true }
       if !error.isEmpty { projectionError = error }
       // Only this prefix can settle here. UIKit can drain more inputs during apply.
       var drained = settledRuns
@@ -146,8 +148,6 @@ extension SessionView {
       guard sequence == takeSequence else { return }
       if error.isEmpty {
         #if CAPTURED_SHOWN
-          // A blocked revision also returns no rows. A repaired projection has no revision in flight.
-          guard !unappliedFrame else { return }
           if let projectionError, failure?.text == projectionError {
             failure?.removeFromSuperview()
             failure = nil
@@ -156,7 +156,7 @@ extension SessionView {
         #endif
         settleFoldDisplay(self)
         syncTestIdentifiers(session)
-        guard hatchSessionAlive(self, session) else { return }
+        guard hatchSessionAlive(self, session), sequence == takeSequence else { return }
         // Equal padding can change which safe edge it pays for without moving a row.
         refreshUnpublishedPadding(self)
         drainWorldCommands()
@@ -374,8 +374,9 @@ extension SessionView {
       }
     }
     CFRunLoopAddObserver(CFRunLoopGetMain(), acknowledgement, .commonModes)
+    unappliedFrame = false
     #if CAPTURED_SHOWN
-      (settledRuns, unappliedFrame, projectionError) = (drained, false, nil)
+      (settledRuns, projectionError) = (drained, nil)
     #endif
   }
 

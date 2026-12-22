@@ -147,6 +147,7 @@ final class SessionView: UIView {
   var snapshot: Snapshot? = Snapshot()
   var acknowledgement: CFRunLoopObserver?
   var takeSequence: UInt64 = 0
+  var unappliedFrame = false
   var takeError = ""
   var fieldSettlements = 0
   var views: [UInt32: UIView] = [:]

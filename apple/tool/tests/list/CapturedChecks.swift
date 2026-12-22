@@ -430,7 +430,6 @@ private func runCallbacks(holding frame: CFRunLoopObserver) async {
     }
   }
 
-  // The list fixture supplies the two synchronous native hooks used by take().
   private let rejectApply = TaskLocal<SessionView?>(wrappedValue: nil)
   private let onCommand = TaskLocal<(@MainActor @Sendable (SessionView) -> Void)?>(
     wrappedValue: nil)
@@ -466,6 +465,7 @@ private func runCallbacks(holding frame: CFRunLoopObserver) async {
       let before = try state(host)
       var result: [Bool] = []
       var drained = false
+      var acceptedCommands = 0
       let publish: @MainActor @Sendable () -> Void = {
         host.deliverPress(button) { result.append($0) }
         drained =
@@ -473,12 +473,17 @@ private func runCallbacks(holding frame: CFRunLoopObserver) async {
           && exact_session_resize(
             raw, Float(host.viewport.width - 1), Float(host.viewport.height), host.font)
           && !exact_session_has_posted_run(raw, 1)
-        if drained { onCommand.withValue(nil) { host.take() } }
+        if drained {
+          onCommand.withValue({ if $0 === host { acceptedCommands += 1 } }) { host.take() }
+        }
       }
       if refused {
         // Refuse the incremental frame and its whole retry. A blocked take also returns no rows.
         rejectApply.withValue(host, operation: publish)
-        host.take()
+        onCommand.withValue({ if $0 === host { acceptedCommands += 1 } }) { host.take() }
+        if acceptedCommands != 0 {
+          failures.append("blocked takes accepted \(acceptedCommands) commands")
+        }
       } else {
         // A native command can publish a new frame before the empty take returns.
         onCommand.withValue({ if $0 === host { publish() } }) { host.take() }

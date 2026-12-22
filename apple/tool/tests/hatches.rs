@@ -487,8 +487,8 @@ void exact_identifier_cursor_free(struct ExactIdentifierCursor *cursor) {
         ),
         (
             "take_empty_id_guard",
-            "        syncTestIdentifiers(session)\n        guard hatchSessionAlive(self, session) else { return }\n",
-            "        syncTestIdentifiers(session)\n",
+            "        syncTestIdentifiers(session)\n        guard hatchSessionAlive(self, session), sequence == takeSequence else { return }\n",
+            "        syncTestIdentifiers(session)\n        guard sequence == takeSequence else { return }\n",
             "empty take disposal in syncTestIdentifiers must skip drainWorldCommands",
         ),
         (

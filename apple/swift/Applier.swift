@@ -197,6 +197,7 @@ final class SessionView: UIView {
     #endif
   #endif
   var takeSequence: UInt64 = 0
+  var unappliedFrame = false
   var acknowledgement: CFRunLoopObserver?
   #if DIALOG_COMMANDS
     var heldDialogPresses: [() -> Void] = []
@@ -215,7 +216,6 @@ final class SessionView: UIView {
   #endif
   #if CAPTURED_SHOWN
     var postedRuns = 0, settledRuns = 0
-    var unappliedFrame = false
     var projectionError: String?
   #elseif FIELD
     var postedRuns = 0
@@ -718,7 +718,7 @@ final class SessionView: UIView {
     guard beginHatchDispose(self) else { return }
     radioGroups.dispose()
     acknowledgement.map(CFRunLoopObserverInvalidate)
-    (acknowledgement, snapshot) = (nil, nil)
+    (acknowledgement, snapshot, unappliedFrame) = (nil, nil, false)
     settleBarSelection(self, false)
     fieldCompletionAcknowledged(false)
     #if DIALOG_COMMANDS
@@ -789,7 +789,7 @@ final class SessionView: UIView {
       composingFields.removeAll()
     #endif
     #if CAPTURED_SHOWN
-      (postedRuns, settledRuns, unappliedFrame, projectionError) = (0, 0, false, nil)
+      (postedRuns, settledRuns, projectionError) = (0, 0, nil)
     #elseif FIELD
       postedRuns = 0
     #endif

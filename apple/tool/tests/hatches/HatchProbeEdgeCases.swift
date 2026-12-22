@@ -195,16 +195,15 @@ final class PromptHatchModule: ExactModule, ExactHatchProvider {
 }
 
 final class DisposeOnFrameModule: ExactModule, ExactHatchProvider {
-  var onFrameDispose: SessionView?
+  var onFrame: (() -> Void)?
   func updateHatch(_ name: String, view: UIView, data: [String: String]) {
     events.append("DF:update:\(name):\(view.tag)")
   }
   func frameHatch(_ name: String, view: UIView, previous: CGRect) {
     events.append("DF:frame:\(name):\(view.tag):\(Int(previous.width))->\(Int(view.bounds.width))")
-    if let host = onFrameDispose {
-      onFrameDispose = nil
-      host.dispose()
-    }
+    let callback = onFrame
+    onFrame = nil
+    callback?()
   }
   func endHatch(_ name: String, view: UIView) {
     events.append("DF:end:\(name):\(view.tag)")
@@ -291,7 +290,7 @@ func runTestIdentifierCursorProbes() {
     if let mod = AppModuleHost.attached(to: s)?.module(DisposeOnFrameModule.self)
       as? DisposeOnFrameModule
     {
-      mod.onFrameDispose = s
+      mod.onFrame = { [weak s] in s?.dispose() }
     }
     identifierPendingDeltas = [(1, 11, initialRead ? "tab-home-init" : "tab-home-v2")]
     beginHatchBorrow(s)
@@ -341,7 +340,7 @@ func runTestIdentifierCursorProbes() {
     if let mod = AppModuleHost.attached(to: s)?.module(DisposeOnFrameModule.self)
       as? DisposeOnFrameModule
     {
-      mod.onFrameDispose = s
+      mod.onFrame = { [weak s] in s?.dispose() }
     }
     identifierPendingDeltas = [(1, 11, "tab-take-v2")]
     nextTakeRevision = UnsafeMutableRawPointer(bitPattern: 0x7100)
@@ -400,8 +399,9 @@ func runTestIdentifierCursorProbes() {
     )
   }
 
-  // 5. Production ApplierTake.swift empty turn: disposal in syncTestIdentifiers must skip drainWorldCommands.
-  do {
+  // Rebuilding a tab for a new identifier calls the module before the outer take returns.
+  enum Reentry { case dispose, take, refuse }
+  for action in [Reentry.dispose, .take, .refuse] {
     identifierFreeCount = 0
     let s = SessionView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     let ptr = UnsafeMutableRawPointer(bitPattern: 0x6012)!
@@ -421,16 +421,32 @@ func runTestIdentifierCursorProbes() {
     if let mod = AppModuleHost.attached(to: s)?.module(DisposeOnFrameModule.self)
       as? DisposeOnFrameModule
     {
-      mod.onFrameDispose = s
+      mod.onFrame = { [weak s] in
+        guard let s else { return }
+        if action == .dispose { return s.dispose() }
+        s.takeError = action == .refuse ? "identifier refusal" : ""
+        s.take()
+      }
     }
     identifierPendingDeltas = [(1, 11, "tab-empty-v2")]
     nextTakeRevision = nil
     s.take()
     let ev = HatchProbeMain.takeEvents()
-    check(
-      !ev.contains("world:drain"),
-      "empty take disposal in syncTestIdentifiers must skip drainWorldCommands: \(ev)"
-    )
+    if action == .dispose {
+      check(
+        !ev.contains("world:drain"),
+        "empty take disposal in syncTestIdentifiers must skip drainWorldCommands: \(ev)"
+      )
+    } else {
+      check(ev.contains("refuse:identifier refusal") == (action == .refuse), "nested result: \(ev)")
+      check(
+        ev.filter { $0 == "world:drain" }.count == (action == .take ? 1 : 0)
+          && s.fieldSettlements == 1,
+        "superseded identifier update drained commands or settled stale edits: \(ev)"
+      )
+      s.dispose()
+      check(HatchProbeMain.takeEvents().contains("DF:destroy"), "nested identifier owner retired")
+    }
     check(identifierFreeCount == 1, "empty take disposal cursor freed once")
   }
 }
