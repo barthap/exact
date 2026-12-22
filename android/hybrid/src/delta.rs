@@ -758,13 +758,6 @@ impl Session {
                 #[cfg(not(all(exact_native, exact_dialogs)))]
                 let is_dialog_root = false;
                 let covered = self.cover_roots.contains(&id) || ax & state::DISPLAYNONE != 0;
-                // Keep the options as data in the reader. The popup owns their text and actions.
-                #[cfg(all(exact_native, exact_select_control))]
-                let covered = covered
-                    || self
-                        .snapshot
-                        .item(parent)
-                        .is_some_and(|p| p.node.kind == Kind::Select as u32);
                 let valued = ax & state::VALUED != 0;
                 let mut wire_flags = (n.flags & (NODE_WIRE_FLAGS_MASK & !FLAG_FIELD_BARE))
                     | if bare { FLAG_FIELD_BARE } else { 0 }
@@ -834,7 +827,14 @@ impl Session {
                 let windowed = cfg!(exact_list_reveals)
                     && feedback.is_some()
                     && self.engine.list_rows(id).is_some();
-                let geometry = u8::from(covered || authored_inert)
+                // Option rows are hidden on the canvas but retain their authored state in the popup.
+                let option = cfg!(all(exact_native, exact_select_control))
+                    && covered
+                    && self
+                        .snapshot
+                        .item(parent)
+                        .is_some_and(|p| p.node.kind == Kind::Select as u32);
+                let geometry = u8::from(authored_inert || (covered && !option))
                     | (u8::from(windowed) << 7)
                     | (u8::from(across) << 1)
                     | (u8::from(n.flags & flag::AUTOFOCUS != 0) << 4);
