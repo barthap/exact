@@ -5,6 +5,7 @@ package exact.android
 import android.widget.EditText
 
 internal const val EXACT_FIELD_SIZING_ENABLED: Boolean = false
+internal const val NATIVE_CARET_METRICS: Boolean = false
 internal typealias GrowingEditText = ExactFieldHost.ExactEditText
 
 internal inline fun syncGrowingField(
@@ -13,5 +14,7 @@ internal inline fun syncGrowingField(
     @Suppress("UNUSED_PARAMETER") density: Float,
 ) {}
 
-internal inline fun textareaLineLimit(edit: EditText, innerHeight: Int): Int =
+internal inline fun textareaLineLimit(
+    edit: EditText, innerHeight: Int, @Suppress("UNUSED_PARAMETER") value: CharSequence?,
+): Int =
     if (innerHeight < 2 * edit.lineHeight) 1 else Int.MAX_VALUE

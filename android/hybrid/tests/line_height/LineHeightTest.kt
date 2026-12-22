@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.text.Layout
 import android.text.StaticLayout
@@ -80,13 +81,18 @@ class LineHeightTest : Instrumentation() {
                         val (_, height, baseline) = if (node.fontSize == 14f) Triple(14, 21, 15)
                             else normalMetrics.single { it.first.toFloat() == node.fontSize }
                         val baselines = List(layout.lineCount) { layout.getLineBaseline(it) }
-                        val expected = List(lines) { ((height * it + baseline) * density).roundToInt() }
+                        val expected = MutableList(lines) { ((height * it + baseline) * density).roundToInt() }
                         val last = layout.getLineForOffset(node.text.length)
-                        if (frame != (height * lines * density).roundToInt() || frame != layout.height ||
+                        val expectedHeight = if (field && (node.text.isEmpty() || node.text.endsWith('\n'))) {
+                            val (bottom, lastBaseline) = caretLine(node.text, paint, density)
+                            expected[lines - 1] = lastBaseline
+                            bottom
+                        } else (height * lines * density).roundToInt()
+                        if (frame != expectedHeight || frame != layout.height ||
                             baselines != expected || last != lines - 1 || layout.getLineBottom(last) != frame ||
                             layout.getLineTop(last) != (last * height * density).roundToInt()) {
                             failures.add("density=$density size=${node.fontSize} length=${node.text.length} " +
-                                "height=$frame layout=${layout.height} baselines=$baselines expected=$expected")
+                                "height=$frame expected=$expectedHeight layout=${layout.height} baselines=$baselines expected=$expected")
                         }
                         continue
                     }
@@ -289,6 +295,17 @@ class LineHeightTest : Instrumentation() {
         }
     }
 
+    private fun caretLine(value: CharSequence, paint: TextPaint, density: Float): Pair<Int, Int> {
+        val (_, pitch, baseline) = normalMetrics.single { it.first * density == paint.textSize }
+        val row = value.count { it == '\n' }
+        if (Build.VERSION.SDK_INT < 35 && (value.isEmpty() || value.last() == '\n')) {
+            val top = (row * pitch * density).roundToInt()
+            val metrics = paint.fontMetricsInt
+            return top + metrics.descent - metrics.ascent to top - metrics.ascent
+        }
+        return ((row + 1) * pitch * density).roundToInt() to ((row * pitch + baseline) * density).roundToInt()
+    }
+
     private fun editorLayout(
         node: SceneNode, paint: TextPaint, density: Float, width: Int, height: Int, failures: MutableList<String>,
     ): Layout {
@@ -299,9 +316,12 @@ class LineHeightTest : Instrumentation() {
         edit.setPadding(0, 0, 0, 0)
         edit.setTextSize(TypedValue.COMPLEX_UNIT_PX, paint.textSize)
         edit.typeface = paint.typeface
-        edit.setText(node.text)
         syncGrowingField(node, edit, density)
         check(edit.contentSized)
+        if (node.text.endsWith('\n')) {
+            check(textareaLineLimit(edit, height, node.text) == Int.MAX_VALUE)
+        }
+        edit.setText(node.text)
         fun place(frame: Int): Layout {
             edit.maxLines = textareaLineLimit(edit, frame)
             edit.measure(
@@ -312,18 +332,18 @@ class LineHeightTest : Instrumentation() {
             return checkNotNull(edit.layout)
         }
         if (node.text.isEmpty() && paint.fontMetrics.leading > 0f) {
-            val (_, pitch, baseline) = normalMetrics.single { it.first.toFloat() == node.fontSize }
             val initial = place(height)
-            if (initial.height != height || initial.getLineBaseline(0) != (baseline * density).roundToInt()) {
+            val (_, first) = caretLine(node.text, paint, density)
+            if (initial.height != height || initial.getLineBaseline(0) != first) {
                 failures.add("empty $density size ${node.fontSize} frame $height layout ${initial.height}")
             }
             val value = checkNotNull(edit.text)
             for (insert in listOf("H", "\n", "\n", "H")) {
                 value.append(insert)
                 val row = value.count { it == '\n' }
-                val frame = ((row + 1) * pitch * density).roundToInt()
+                val (frame, baseline) = caretLine(value, paint, density)
                 val layout = place(frame)
-                if (layout.height != frame || layout.getLineBaseline(row) != ((row * pitch + baseline) * density).roundToInt()) {
+                if (layout.height != frame || layout.getLineBaseline(row) != baseline || edit.allowVerticalScroll) {
                     failures.add("edit $density size ${node.fontSize} length ${value.length} frame $frame layout ${layout.height}")
                 }
             }

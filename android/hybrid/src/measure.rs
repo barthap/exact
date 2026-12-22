@@ -270,6 +270,25 @@ impl<M: AndroidMeasure> CachedMeasure<M> {
 }
 
 impl<M: AndroidMeasure> StyledPlatform for CachedMeasure<M> {
+    #[cfg(exact_field_sizing)]
+    fn measure_field(&self, r: &Measurement<'_>) -> Metrics {
+        // The layout driver reserves the final empty paragraph with a zero-width space.
+        // Tag it in the Android cache and JNI call so labels keep their own line metrics.
+        const RESERVED_CARET: f32 = -1.0;
+        let [run] = r.runs else {
+            return self.measure(r);
+        };
+        if run.style.line_height.is_some()
+            || !(run.text == "\u{200b}" || run.text.ends_with("\n\u{200b}"))
+        {
+            return self.measure(r);
+        }
+        let mut style = run.style;
+        style.line_height = Some(RESERVED_CARET);
+        let runs = [exact_scene::text::TextRun::new(run.text.as_ref(), style)];
+        self.measure(&Measurement { runs: &runs, ..*r })
+    }
+
     fn measure(&self, r: &Measurement<'_>) -> Metrics {
         // A clamp limits the displayed lines but leaves min-content breakable.
         let p = &r.paragraph;

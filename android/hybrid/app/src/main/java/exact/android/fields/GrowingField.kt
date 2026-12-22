@@ -13,6 +13,7 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 internal const val EXACT_FIELD_SIZING_ENABLED: Boolean = true
+internal val NATIVE_CARET_METRICS = Build.VERSION.SDK_INT < 35
 internal const val CONTENT_SIZING_BIT: Int = 1 shl 19
 
 internal val SceneNode.growsWithContent: Boolean
@@ -158,17 +159,19 @@ internal class GrowingEditText(context: Context) : ExactFieldHost.ExactEditText(
     var savedFallbackLineSpacing: Boolean = true
     var savedElegantTextHeight: Boolean = false
     var lineHeightSpan: LineHeightSpan? = null
+    var caretMetrics: Paint.FontMetricsInt? = null
+    var nativeCaretHeight: Int = 0
     var lineHintPx: Int = 0
     var lineHintText: String? = null
 
     // Android skips paragraph spans on the final empty line. DynamicLayout uses
     // the editor's minimum metrics for that line, including after a live edit.
     private fun alignCaretLine(span: LineHeightSpan, value: CharSequence): Boolean {
-        if (Build.VERSION.SDK_INT < 35 || span !is NormalLine) return false
+        val target = caretMetrics ?: return false
+        if (span !is NormalLine) return false
         if (value.isNotEmpty() && value.last() != '\n') return false
         val metrics = minimumFontMetrics ?: return false
         val top = layout?.let { it.getLineTop(it.lineCount - 1) } ?: 0
-        val target = Paint.FontMetricsInt()
         span.place(top, target)
         if (metrics.ascent == target.ascent.toFloat() && metrics.descent == target.descent.toFloat()) return false
         metrics.ascent = target.ascent.toFloat()
@@ -189,7 +192,9 @@ internal class GrowingEditText(context: Context) : ExactFieldHost.ExactEditText(
         val span = lineHeightSpan
         if (span != null) {
             (text as? Spannable)?.removeSpan(span)
-            if (Build.VERSION.SDK_INT >= 35 && span is NormalLine) minimumFontMetrics = null
+            if (caretMetrics != null) minimumFontMetrics = null
+            caretMetrics = null
+            nativeCaretHeight = 0
             lineHeightSpan = null
             lineHintPx = 0
         }
@@ -356,7 +361,8 @@ internal fun syncGrowingField(
         growing.appliedLineHeight = node.lineHeight
         growing.appliedFontSize = fSize
         growing.appliedTypeface = face
-        val natural = growing.paint.fontMetricsInt.let { it.descent - it.ascent }
+        val native = growing.paint.fontMetricsInt
+        val natural = native.descent - native.ascent
         val metrics = if (node.lineHeight > 0f) null else growing.paint.fontMetrics
         val normal = metrics?.run {
             normalLine(ascent, descent, leading, density)
@@ -365,7 +371,14 @@ internal fun syncGrowingField(
         growing.linePitchPx = if (pitch > 0f) pitch else natural.toFloat()
         val tightPx = resolveTightLineHeightPx(node.lineHeight, density, natural)
         growing.clearLineHeightSpan()
-        if (Build.VERSION.SDK_INT >= 35 && normal != null) growing.minimumFontMetrics = metrics
+        if (normal != null) {
+            if (NATIVE_CARET_METRICS) {
+                growing.nativeCaretHeight = natural
+            } else {
+                growing.minimumFontMetrics = metrics
+                growing.caretMetrics = native
+            }
+        }
         growing.lineHeightSpan = normal ?: if (tightPx > 0) LineHeightSpan.Standard(tightPx) else null
         val extra = if (tightPx > 0) 0f else computeLineSpacingAddPx(node.lineHeight, density, natural)
         growing.setLineSpacing(extra, 1f)
@@ -375,8 +388,12 @@ internal fun syncGrowingField(
     growing.refreshScrollState()
 }
 
-internal fun textareaLineLimit(edit: GrowingEditText, innerHeight: Int): Int {
+internal fun textareaLineLimit(edit: GrowingEditText, innerHeight: Int, value: CharSequence? = edit.text): Int {
     val pitch = if (edit.contentSized) edit.linePitchPx else edit.lineHeight.toFloat()
+    // Insets can arrive before the new value reaches EditText.
+    if (edit.nativeCaretHeight > 0 && value?.endsWith('\n') == true &&
+        innerHeight + 1 >= pitch.roundToInt() + edit.nativeCaretHeight
+    ) return Int.MAX_VALUE
     return growingLineLimit(innerHeight, pitch, edit.contentSized)
 }
 

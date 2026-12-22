@@ -14,6 +14,9 @@ import android.text.style.UpdateLayout
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
+// Android measure_field tags a reserved empty line in the JNI line height.
+private const val RESERVED_CARET = -1f
+
 object Native {
     @Volatile
     private var loaded = false
@@ -333,7 +336,8 @@ open class TextMeasurer(
         val entry = measuredPaint(fontSize, fontWeight, fontFamily, italic, tabularNums, spacingDp)
         val paint = entry.paint
         val width = if (maxWidth.isFinite() && maxWidth <= 1e6f) ceil(maxWidth.coerceAtLeast(0f) * density).toInt() else Int.MAX_VALUE
-        if (text.indexOf('\n') < 0) {
+        val emptyCaret = NATIVE_CARET_METRICS && lineHeight == RESERVED_CARET && paint.normal != null
+        if (!emptyCaret && text.indexOf('\n') < 0) {
             val natural = plainLineWidth(text, shortLine, paint::measureText) { chars, n ->
                 paint.getRunAdvance(chars, 0, n, 0, n, false, n)
             }
@@ -364,7 +368,9 @@ open class TextMeasurer(
                 text is Spannable -> text
                 else -> SpannableString(text)
             }
-            styled.setSpan(normal, 0, styled.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+            // Stop before the reserved space when the editor skips its span.
+            val end = if (NATIVE_CARET_METRICS && lineHeight == RESERVED_CARET) styled.length - 1 else styled.length
+            if (end > 0) styled.setSpan(normal, 0, end, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
             styled
         }
         fun build(): StaticLayout {

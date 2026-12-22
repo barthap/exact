@@ -11,16 +11,17 @@ orders. Wrap the runs together and on separate lines, then check that a
 run hidden by a one-line clamp or a nowrap ellipsis cannot change the
 visible line’s height. Compare the frame, final baseline and caret line
 bounds of an empty editor, a trailing newline and two populated lines.
-Type through two newlines and clear the editor to check that the caret
-keeps its height as the text changes.
+Type through two newlines and clear the editor. The last empty line uses
+native ascent and descent on API 29–34 and includes the gap from API 35.
+In both cases the frame must fit the editor without scrolling.
 
 For nonnegative spacing, the frame must grow only as far as the layout
 requires. At 420 and 460 dpi the last word of the twenty-line Poppins label
 must fit, allowing antialiasing below half coverage. Tight labels must match
 Android’s layout with the original negative spacing, pixel for pixel.
 
-Run from the repository root on an arm64 emulator with Android 15 or later
-for the empty line checks (LLP 1245.001 D3). Set `POPPINS` to Poppins
+Run from the repository root on arm64 emulators on both sides of the
+API 35 boundary (LLP 1245.001 D3). Set `POPPINS` to Poppins
 Regular with a line gap of 100 units per 1,000 and `POPPINS_ZERO` to a copy
 with both `hhea.lineGap` and `OS/2.sTypoLineGap` set to zero. Set `ANDROID_HOME`,
 `KOTLIN_HOME` and `CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER` to the SDK,

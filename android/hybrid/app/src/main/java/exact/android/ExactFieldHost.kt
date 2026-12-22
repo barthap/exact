@@ -371,7 +371,7 @@ internal class ExactFieldHost(
             syncVisualStyle(binding, node, axHidden, darkMode, density)
             syncTraitsAndPolicy(binding, node, forceApply = isNewBinding)
             if (EXACT_FIELD_SIZING_ENABLED) syncGrowingField(node, binding.view, density)
-            if (SINGLE_LINE_INPUTS || binding.isMultiline) syncFieldInsets(binding, node.fieldHints, density)
+            if (SINGLE_LINE_INPUTS || binding.isMultiline) syncFieldInsets(binding, node, density)
             reconcileEngineText(binding, node.text)
 
             if (isNewBinding) {
@@ -984,7 +984,8 @@ internal class ExactFieldHost(
         }
     }
 
-    private fun syncFieldInsets(binding: FieldBinding, field: FieldHints?, density: Float) {
+    private fun syncFieldInsets(binding: FieldBinding, node: SceneNode, density: Float) {
+        val field = node.fieldHints
         val edit = binding.view
         if (SINGLE_LINE_INPUTS && !binding.isMultiline) edit.syncOutline(binding)
         val left = ((field?.left ?: 0f) * density).roundToInt()
@@ -999,7 +1000,7 @@ internal class ExactFieldHost(
         }
         if (!edit.isLayoutRequested || (SINGLE_LINE_INPUTS && !binding.isMultiline)) return
         // Let EditText use extended padding to hide a partial second line.
-        val limit = textareaLineLimit(edit, binding.heightPx - top - bottom)
+        val limit = textareaLineLimit(edit, binding.heightPx - top - bottom, node.text)
         if (edit.maxLines != limit) edit.maxLines = limit
     }
 
