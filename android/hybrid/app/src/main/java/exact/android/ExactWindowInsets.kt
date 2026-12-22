@@ -112,14 +112,13 @@ internal class ExactWindowInsets(
 }
 
 @Suppress("DEPRECATION")
-internal fun Window.applyEdgeToEdge(background: Int) {
+internal fun Window.applyEdgeToEdge() {
     if (Build.VERSION.SDK_INT >= 30) setDecorFitsSystemWindows(false)
     if (Build.VERSION.SDK_INT < 35) {
         statusBarColor = Color.TRANSPARENT
         navigationBarColor = Color.TRANSPARENT
     }
     if (Build.VERSION.SDK_INT >= 29) isNavigationBarContrastEnforced = false
-    decorView.setBackgroundColor(background)
 }
 
 @Suppress("DEPRECATION")

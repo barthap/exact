@@ -138,7 +138,8 @@ class ExactActivity : WakeActivity() {
             resources.configuration.fontScale,
             resources.configuration.locales.toLanguageTags(),
         )
-        window.applyEdgeToEdge(themeState.surfaceArgb(darkMode))
+        window.applyEdgeToEdge()
+        updateLaunchBackground()
 
         val density = resources.displayMetrics.density
         fonts = ExactFontRegistry(assets)
@@ -447,7 +448,7 @@ class ExactActivity : WakeActivity() {
             }
         }
         setContentView(rootLayout)
-        if (LAUNCH_THEME && savedInstanceState == null) prepareLaunch { windowBgCleared }
+        if (LAUNCH_THEME) prepareLaunch { windowBgCleared }
         canvasView.requestFocus()
 
         foldBridge = ExactFoldBridge(this) { geom ->
@@ -834,6 +835,12 @@ class ExactActivity : WakeActivity() {
         }
     }
 
+    private fun updateLaunchBackground() {
+        if (!LAUNCH_THEME && !windowBgCleared) {
+            window.decorView.setBackgroundColor(themeState.surfaceArgb(darkMode))
+        }
+    }
+
     private fun applyThemeUpdate(nextDark: Boolean, paletteChanged: Boolean) {
         val darkChanged = nextDark != darkMode
         if (!darkChanged && !paletteChanged) return
@@ -842,9 +849,7 @@ class ExactActivity : WakeActivity() {
             if (darkChanged) canvasView.isDarkMode = nextDark
             canvasView.invalidate()
         }
-        if (!windowBgCleared) {
-            window.decorView.setBackgroundColor(themeState.surfaceArgb(nextDark))
-        }
+        updateLaunchBackground()
         if (::dialogHost.isInitialized) {
             dialogHost.onThemeChanged(nextDark)
         }
