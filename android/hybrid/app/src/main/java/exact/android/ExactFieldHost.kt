@@ -393,7 +393,7 @@ internal class ExactFieldHost(
                 syncGeometry(binding, absX, absY, node.width, node.height, density)
             }
             syncTraitsAndPolicy(binding, node, forceApply = isNewBinding)
-            syncVisualStyle(binding, node, axHidden, darkMode, density)
+            syncVisualStyle(binding, node, axHidden, node.fieldDark(darkMode), density)
             reconcileEngineText(binding, node.text)
 
             if (isNewBinding) {

@@ -7,10 +7,16 @@ internal fun testGrowingFieldSizing() {
     editor.hasFieldHints = true
     editor.fieldHints = input
     requireHybridEquals(ExactDynamicPalette.baseline()[0], editor.selectionColor(theme), "light field")
+    requireHybridEquals(false, editor.fieldDark(true), "light field in a dark window")
     editor.fieldHints = input or (1 shl 20)
+    requireHybridEquals(true, editor.fieldDark(false), "dark field in a light window")
+    requireHybridEquals(0xFF1E293B.toInt(), ExactFieldHost.resolveFieldBackground(editor, editor.fieldDark(false)), "scoped fallback fill")
+    requireHybridEquals(0x4dd0bcff, selectionHighlight(0x4d000080, editor.selectionColor(theme)), "preserve platform highlight opacity")
     requireHybridEquals(ExactDynamicPalette.baseline()[12], editor.selectionColor(theme), "scoped dark field")
     requireHybridEquals(input, editor.imeTraits, "scheme changes leave IME and secure traits intact")
     editor.hasFieldHints = false
+    requireHybridEquals(true, editor.fieldDark(true), "no field hints in a dark window")
+    requireHybridEquals(false, editor.fieldDark(false), "no field hints in a light window")
     requireHybridEquals(0, editor.selectionColor(theme), "missing hints preserve native drawables")
 
     val faces = mutableListOf<Long>()
