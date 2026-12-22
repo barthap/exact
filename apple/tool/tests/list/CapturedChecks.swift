@@ -19,6 +19,7 @@ func capturedInputChecks(_ container: UIView, frame: CGRect) async {
         try await checkPressTiming(timing, in: container, frame: frame, failures: &failures)
       }
       try await checkEmptyPress(in: container, frame: frame, failures: &failures)
+      try await checkNestedTakes(in: container, frame: frame, failures: &failures)
       try await checkClock(
         in: container, frame: frame, failures: &failures, observations: &observations)
       try await checkLiveClock(
@@ -260,7 +261,8 @@ private func runCallbacks(holding frame: CFRunLoopObserver) async {
 
 #if CLOCK
   private enum PressTiming: String, CaseIterable {
-    case afterApply, duringApply, whileHeld, wake, scroll, staleGeneration, callbackTake, idle, pair
+    case afterApply, duringApply, whileHeld, wake, scroll, callbackTake, idle, pair
+    case staleGeneration, staleMenu
   }
 
   private final class RemovalProbe: UIView {
@@ -293,11 +295,22 @@ private func runCallbacks(holding frame: CFRunLoopObserver) async {
     }
     var released: [Bool] = []
     func tap(_ shown: ShownTarget) { host.deliverPress(shown) { released.append($0) } }
-    let stale = timing == .staleGeneration
+    let stale = timing == .staleGeneration || timing == .staleMenu
     if stale { first.target.generation &+= 1 }
     let before = try state(host)
-    tap(first)
-    if timing == .pair { tap(first) }
+    if timing == .staleMenu {
+      var queued = false
+      let menu: UInt64 = 1
+      guard
+        exact_session_native(
+          raw, &first.target, first.authority.raw, SceneNativeEvent.contextmenu.rawValue, menu,
+          nil, 0, &queued), queued
+      else { throw NSError(domain: "stale menu did not queue", code: 1) }
+      host.runPosted(shown: true, menu: menu) { released.append($0) }
+    } else {
+      tap(first)
+      if timing == .pair { tap(first) }
+    }
     guard exact_session_has_posted_run(raw, timing == .pair ? 2 : 1) else {
       throw NSError(domain: "first tap did not queue", code: 1)
     }
@@ -369,8 +382,14 @@ private func runCallbacks(holding frame: CFRunLoopObserver) async {
     }
     await runCallbacks(holding: held)
     let presses = try state(host).presses - before.presses
-    let expected = timing == .pair ? [true, true, false] : [true, false]
-    if presses != (stale ? 0 : expected.count) || released != (stale ? [true] : expected)
+    let expected: [Bool]
+    switch timing {
+    case .staleGeneration: expected = [true]
+    case .staleMenu: expected = [false]
+    case .pair: expected = [true, true, false]
+    default: expected = [true, false]
+    }
+    if presses != (stale ? 0 : expected.count) || released != expected
       || host.acknowledgement !== held || host.postedRuns != 0 || host.settledRuns != 0
     {
       failures.append("\(timing.rawValue) delivered \(presses) presses and released \(released)")
@@ -407,6 +426,75 @@ private func runCallbacks(holding frame: CFRunLoopObserver) async {
     try await settle(host)
     if result != [true] || host.settledRuns != 0 {
       failures.append("empty press released \(result)")
+    }
+  }
+
+  // The list fixture supplies the two synchronous native hooks used by take().
+  private let rejectApply = TaskLocal<SessionView?>(wrappedValue: nil)
+  private let onCommand = TaskLocal<(@MainActor @Sendable (SessionView) -> Void)?>(
+    wrappedValue: nil)
+
+  @MainActor
+  func withHatchApply<T>(_ host: SessionView, _ body: () throws -> [T]) throws -> [T] {
+    if rejectApply.get() === host {
+      host.take()
+      throw NSError(domain: "fixture refused the revision", code: 1)
+    }
+    return try body()
+  }
+
+  @MainActor
+  func completeModuleCommands(_ host: SessionView, _ accepted: Bool) {
+    if accepted { onCommand.get()?(host) }
+  }
+
+  @MainActor
+  private func checkNestedTakes(in container: UIView, frame: CGRect, failures: inout [String])
+    async throws
+  {
+    for refused in [true, false] {
+      let host = testHost(in: container, frame: frame)
+      defer {
+        host.dispose()
+        host.removeFromSuperview()
+      }
+      try await settle(host)
+      guard let raw = host.session,
+        let button = try host.snapshot?.shown(target(host, kind: "press"))
+      else { throw NSError(domain: "missing button for nested take", code: 1) }
+      let before = try state(host)
+      var result: [Bool] = []
+      var drained = false
+      let publish: @MainActor @Sendable () -> Void = {
+        host.deliverPress(button) { result.append($0) }
+        drained =
+          exact_session_has_posted_run(raw, 1)
+          && exact_session_resize(
+            raw, Float(host.viewport.width - 1), Float(host.viewport.height), host.font)
+          && !exact_session_has_posted_run(raw, 1)
+        if drained { onCommand.withValue(nil) { host.take() } }
+      }
+      if refused {
+        // Refuse the incremental frame and its whole retry. A blocked take also returns no rows.
+        rejectApply.withValue(host, operation: publish)
+        host.take()
+      } else {
+        // A native command can publish a new frame before the empty take returns.
+        onCommand.withValue({ if $0 === host { publish() } }) { host.take() }
+      }
+      if let frame = host.acknowledgement {
+        await runCallbacks(holding: frame)
+      } else {
+        try await settle(host)
+      }
+      let after = try state(host)
+      if !drained || after.presses != before.presses + 1 || result != [!refused]
+        || (host.failure != nil) != refused || (after.revision == before.revision) != refused
+        || host.views.values.contains(where: { $0 is UITextField }) != refused
+        || host.postedRuns != 0 || host.settledRuns != 0
+      {
+        failures.append("nested take with refusal \(refused) released \(result)")
+      }
     }
   }
 
