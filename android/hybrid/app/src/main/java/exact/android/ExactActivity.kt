@@ -62,7 +62,6 @@ class ExactActivity : PageActivity() {
 
     private lateinit var rootLayout: FrameLayout
     private var controls: ExactControls? = null
-    internal fun sheetFrame() = controls?.sheet() ?: FrameLayout(this)
     private lateinit var canvasView: ExactCanvasView
     private lateinit var fieldHost: ExactFieldHost
     private lateinit var videoHost: ExactVideoHost
@@ -404,6 +403,7 @@ class ExactActivity : PageActivity() {
             onPress = ::dispatchPressOnOwner,
             onScrollReport = ::dispatchScrollReportOnOwner,
             onGestureCommit = ::dispatchGestureCommitOnOwner,
+            onCreateSheetFrame = { controls?.sheet() ?: FrameLayout(this) },
             onCreateSheetFieldHost = ::createFieldHost,
             onCreateSheetNativeViewHost = if (EXACT_NATIVE_VIEWS_ENABLED) {
                 nativeViewHost?.let { host ->
@@ -449,7 +449,7 @@ class ExactActivity : PageActivity() {
                 canvasView.setVideoTransformListener { videoHost.sync() }
             }
         }
-        controls = mountControls(rootLayout, scene, canvasView, ::dispatchPressOnOwner)
+        if (NATIVE_CONTROLS) controls = mountControls(rootLayout, scene, canvasView, ::dispatchPressOnOwner)
         setContentView(controls ?: rootLayout)
         canvasView.requestFocus()
 

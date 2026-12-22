@@ -4,34 +4,6 @@ import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
 import java.nio.ByteBuffer
 
-const val ROLE_NONE = 0
-const val ROLE_TEXT = 1
-const val ROLE_HEADING = 2
-const val ROLE_BUTTON = 3
-const val ROLE_TEXTBOX = 4
-const val ROLE_LIST = 5
-const val ROLE_IMAGE = 6
-const val ROLE_ALERT = 7
-const val ROLE_CHECKBOX = 15
-const val ROLE_COMBOBOX = 18
-const val ROLE_LINK = 39
-const val ROLE_LISTBOX = 40
-const val ROLE_LOG = 42
-const val ROLE_MENU = 47
-const val ROLE_MENUITEM = 49
-const val ROLE_MENUITEM_CHECKBOX = 50
-const val ROLE_MENUITEM_RADIO = 51
-const val ROLE_OPTION = 55
-const val ROLE_PROGRESSBAR = 57
-const val ROLE_RADIO = 58
-const val ROLE_SEARCHBOX = 66
-const val ROLE_SLIDER = 70
-const val ROLE_SPINBUTTON = 71
-const val ROLE_STATUS = 72
-const val ROLE_SWITCH = 77
-const val ROLE_TAB = 78
-const val ROLE_TABLIST = 80
-
 class ReorderSlotMeta(
     val rowNode: Int,
     val logicalIndex: Int,
