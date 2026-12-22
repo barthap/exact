@@ -187,21 +187,14 @@ final class TransformHost {
       removedIds.append(UInt32(truncatingIfNeeded: r.key))
     }
     guard !upserts.isEmpty || !removedIds.isEmpty else { return }
-    if removedIds.isEmpty {
-      var allPixel = true
-      for row in upserts {
-        if row.tx_pct != 0 || row.ty_pct != 0 || row.scale != 1 || row.angle != 0
-          || row.continuous != 0
-          || row.touch_action != 0 || row.transitions != 0 || policies[row.node] != nil
-        {
-          allPixel = false
-          break
-        }
-      }
-      if allPixel {
-        applyPixelOnlyDelta(upserts, on: session)
-        return
-      }
+    if removedIds.isEmpty,
+      upserts.allSatisfy({ row in
+        row.tx_pct == 0 && row.ty_pct == 0 && row.scale == 1 && row.angle == 0
+          && row.continuous == 0 && row.touch_action == 0 && row.transitions == 0
+          && policies[row.node] == nil
+      })
+    {
+      return applyPixelOnlyDelta(upserts, on: session)
     }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
@@ -342,7 +335,6 @@ private final class PresentationPolicy {
   private var backdrop: CALayer? {
     willSet {
       guard let backdrop, backdrop !== newValue else { return }
-      previous[ObjectIdentifier(backdrop)] = nil
       for key in keys[5...8] { backdrop.removeAnimation(forKey: "exact." + key) }
     }
   }
@@ -415,27 +407,26 @@ private final class PresentationPolicy {
       previous.removeAll()
       layers = next
     }
+    let reduced = row.transitions != 0 && UIAccessibility.isReduceMotionEnabled
     if !transformsOnly, let background, let target = layers.last {
-      background.painted(target, reduced: UIAccessibility.isReduceMotionEnabled)
+      background.painted(target, reduced: reduced)
     }
     if row.transitions == 64 && row.continuous == 0 { return }
     if !transformsOnly && row.transitions & 2 != 0 {
       fadingShadows = outerShadowLayers(host, row.node)
     }
-    // The material fills the box in local coordinates. Its parent already carries the fade and transform.
+    let outgoing = backdrop
     if !transformsOnly, row.transitions & 24 != 0 {
       backdrop = materialBackdropLayer(host, row.node)
-      if let backdrop { next.append(backdrop) }
     }
-    for layer in next {
-      if row.continuous != 0, layer !== backdrop { layer.cornerCurve = .continuous }
+    for layer in layers {
+      if row.continuous != 0 { layer.cornerCurve = .continuous }
       guard row.transitions != 0 else { continue }
       let id = ObjectIdentifier(layer)
       var values = previous[id] ?? [:]
       let now = layer.convertTime(CACurrentMediaTime(), from: nil)
       func update(
-        _ key: String, _ value: CGFloat, _ timing: ExactSceneTransitionTiming, layout: Bool = false,
-        anchor: (key: String, fraction: CGFloat)? = nil
+        _ key: String, _ value: CGFloat, _ timing: ExactSceneTransitionTiming, layout: Bool = false
       ) {
         let old = values.updateValue(value, forKey: key)
         let name = "exact." + key
@@ -443,10 +434,9 @@ private final class PresentationPolicy {
         let mirrors = key == "opacity" && layer === layers.last ? fadingShadows : []
         func cancel() {
           layer.removeAnimation(forKey: name)
-          if let anchor { layer.removeAnimation(forKey: "exact." + anchor.key) }
           for shadow in mirrors { shadow.removeAnimation(forKey: name) }
         }
-        if UIAccessibility.isReduceMotionEnabled || timing.disabled { return cancel() }
+        if reduced || timing.disabled { return cancel() }
         if !layout && old == value { return }
         if timing.duration + timing.delay <= 0 { return cancel() }
         guard let old, old != value else { return }
@@ -466,15 +456,6 @@ private final class PresentationPolicy {
         if (transformsOnly || key == "opacity") && timing.delay == 0 { animation.beginTime = 0 }
         layer.add(animation, forKey: name)
         for shadow in mirrors { shadow.add(animation, forKey: name) }
-        // The editor can scroll between publications. Offset its material's live position
-        // by the animated size difference so the visible origin follows every scroll.
-        if let anchor, let start = from as? CGFloat {
-          animation.keyPath = anchor.key
-          animation.isAdditive = true
-          animation.fromValue = (start - value) * anchor.fraction
-          animation.toValue = timing.duration == 0 ? animation.fromValue : 0
-          layer.add(animation, forKey: "exact." + anchor.key)
-        }
       }
       if transformsOnly {
         if row.transitions & 32 != 0 {
@@ -500,21 +481,44 @@ private final class PresentationPolicy {
           update(keys[4], layer.transform.m42, row.translate_timing)
         }
       } else {
-        if row.transitions & 2 != 0, layer !== backdrop {
+        if row.transitions & 2 != 0 {
           update(keys[2], CGFloat(layer.opacity), row.opacity_timing)
         }
         if row.transitions & 24 != 0 {
           let layout = row.transitions & 16 != 0
           let timing = layout ? row.layout_timing : row.height_timing
           cancelFoldAnimations(host, layer, verticalOnly: !layout)
-          func axis(_ index: Int, _ size: CGFloat, _ position: CGFloat, _ fraction: CGFloat) {
+          let material = layer === view?.layer ? backdrop : nil
+          if let material { cancelFoldAnimations(host, material, verticalOnly: !layout) }
+          func axis(_ index: Int, _ size: CGFloat, _ position: CGFloat, _ fraction: CGFloat?) {
+            let dimension = keys[index]
             let center = keys[index + 1]
-            let anchor = layer === backdrop ? (center, fraction) : nil
-            update(keys[index], size, timing, layout: layout, anchor: anchor)
-            if anchor == nil { update(center, position, timing, layout: layout) }
+            let changed = material != nil && (material !== outgoing || values[dimension] != size)
+            update(dimension, size, timing, layout: layout)
+            update(center, position, timing, layout: layout)
+            guard let material, let fraction,
+              changed || reduced || timing.disabled || timing.duration + timing.delay <= 0
+            else { return }
+            // A new material joins the current resize. Add the anchor offset to its
+            // live position so a scrolling editor can still move it between frames.
+            let boundsKey = "exact." + dimension
+            let positionKey = "exact." + center
+            guard let clock = layer.animation(forKey: boundsKey)?.copy() as? CABasicAnimation,
+              let start = clock.fromValue as? CGFloat, let end = clock.toValue as? CGFloat
+            else {
+              material.removeAnimation(forKey: boundsKey)
+              material.removeAnimation(forKey: positionKey)
+              return
+            }
+            material.add(clock, forKey: boundsKey)
+            clock.keyPath = center
+            clock.isAdditive = true
+            clock.fromValue = (start - size) * fraction
+            clock.toValue = (end - size) * fraction
+            material.add(clock, forKey: positionKey)
           }
-          axis(5, layer.bounds.height, layer.position.y, layer.anchorPoint.y)
-          if layout { axis(7, layer.bounds.width, layer.position.x, layer.anchorPoint.x) }
+          axis(5, layer.bounds.height, layer.position.y, material?.anchorPoint.y)
+          if layout { axis(7, layer.bounds.width, layer.position.x, material?.anchorPoint.x) }
         }
       }
       previous[id] = values

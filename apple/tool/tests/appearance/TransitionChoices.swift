@@ -4,7 +4,7 @@ extension SessionView {
   private func checkBackdrop(_ snapshot: Snapshot, _ check: (Bool, String) -> Void) {
     let id: UInt32 = 90
     let host = UIView(frame: CGRect(x: 10, y: 20, width: 160, height: 40))
-    let glass = UIVisualEffectView(effect: nil)
+    var glass = UIVisualEffectView(effect: nil)
     host.layer.speed = 0
     host.layer.timeOffset = 10
     host.addSubview(glass)
@@ -80,6 +80,39 @@ extension SessionView {
     row.height_timing.curve = .max
     resize(160, 60)
     check(follows(160, 60), "disabling height left an animated material")
+
+    row.transitions = 16
+    backdrops[id] = nil
+    resize(160, 60)
+    backdrops[id] = glass.layer
+    resize(240, 80)
+    host.layer.timeOffset += 0.25
+    CATransaction.flush()
+    check(follows(180, 65), "a newly attached material skipped the resize")
+    let outgoing = glass
+    outgoing.removeFromSuperview()
+    glass = UIVisualEffectView(effect: nil)
+    host.addSubview(glass)
+    backdrops[id] = glass.layer
+    resize(240, 80)
+    check(follows(180, 65), "replacing a material lost the displayed size")
+    host.layer.timeOffset += 0.25
+    CATransaction.flush()
+    check(follows(200, 70), "the replacement restarted the resize")
+    check(outgoing.layer.animation(forKey: "exact.position.y") == nil, "old material kept moving")
+    host.layer.timeOffset += 0.6
+    CATransaction.flush()
+    check(follows(240, 80), "the replacement missed the end of the resize")
+
+    row.layout_timing.duration = 0
+    row.layout_timing.delay = 1
+    resize(160, 40)
+    host.layer.timeOffset += 0.5
+    CATransaction.flush()
+    check(follows(240, 80), "the material moved during the delay")
+    host.layer.timeOffset += 0.6
+    CATransaction.flush()
+    check(follows(160, 40), "the material missed the delayed step")
   }
 
   func checkVoice(_ snapshot: Snapshot, _ check: (Bool, String) -> Void) {
