@@ -20,7 +20,7 @@ fn conditional_photos_visit_each_instruction_once() {
     .unwrap();
     let plan = Plan::new(&compiled);
     let mut walker = AssetWalker::new(&plan);
-    walker.run(plan.derives[0].body, None).unwrap();
+    walker.run(plan.derives[0].body, None, 0);
     assert_eq!(walker.out, ["assets/a", "assets/b", "assets/c", "assets/d"]);
 }
 
@@ -34,15 +34,15 @@ component App:
   view:
     image photo.file alt=photo.caption
 "#;
-    let paths = |source: &str| {
-        let compiled = contract::compile(source).unwrap();
-        sources(&Plan::new(&compiled))
-    };
-    assert_eq!(paths(source).unwrap(), ["assets/icon.svg#"]);
-    let computed = source.replace("image photo.file", "image photo.caption");
-    assert_eq!(paths(&computed).unwrap_err().1, "/assets/icons/");
-    let stem = source.replace("icon.svg#", "icon-");
-    assert_eq!(paths(&stem).unwrap_err().1, "assets/icon-");
+    assert_eq!(walk_images(source).0, ["assets/icon.svg#"]);
+    assert!(
+        walk_images(&source.replace("image photo.file", "image photo.caption"))
+            .0
+            .is_empty()
+    );
+    assert!(walk_images(&source.replace("icon.svg#", "icon-"))
+        .0
+        .is_empty());
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -62,7 +62,7 @@ fn walk_images(source: &str) -> (Vec<String>, Visits) {
         .collect();
     let mut walker = AssetWalker::new(&plan);
     for (expr, arm) in seeds.into_iter().rev() {
-        walker.run(expr, arm).unwrap();
+        walker.run(expr, arm, 0);
     }
     (walker.out, walker.visits)
 }

@@ -401,7 +401,6 @@ mod tests {
         let collect = |cached| {
             crate::assets::collect(
                 &plan,
-                crate::assets::sources(&plan).unwrap(),
                 &app_canon,
                 None,
                 cached,

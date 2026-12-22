@@ -627,17 +627,8 @@ fn prepare_inner(
         });
     }
     let standalone = options.fragment.is_none() && census.embed.is_none();
-    let sources = assets::sources(&plan).map_err(|(site, prefix)| {
-        let mut error = invalid(
-            format!("The web build cannot tell which files to publish for a path assembled from {prefix:?} and other parts"),
-            r#"Choose between whole paths, for example `red ? "assets/red.png" : "assets/blue.png"`"#,
-        );
-        error.range = provenance::range(map, site, app).ok();
-        error
-    })?;
     let collected = assets::collect(
         &plan,
-        sources,
         app,
         standalone.then_some(manifest),
         census.asset_cache.as_deref(),
@@ -647,6 +638,34 @@ fn prepare_inner(
     .map_err(input_error(
         "Check the web settings in app.json and the referenced files under assets/",
     ))?;
+    let mut missing = BTreeMap::new();
+    for &(site, attr) in &collected.missing {
+        let (_, attribute) = missing.entry(map.node(site)).or_insert((site, attr));
+        if *attribute != attr {
+            *attribute = "src and poster";
+        }
+    }
+    for (node, (site, attribute)) in missing {
+        let range = provenance::range(map, site, app).ok();
+        let element = node
+            .and_then(|(file, _)| {
+                let r = range.as_ref()?;
+                compiled_text.get(file)?.get(r.start..r.end)
+            })
+            .unwrap_or("this element");
+        let message =
+            format!("The web build cannot publish every file named by {attribute} in {element}");
+        let mut error = refusal(
+            INPUT,
+            message,
+            r#"Choose between whole paths, for example `(name == "red" ? "assets/red.png" : "assets/blue.png")`"#,
+        );
+        error.range = range;
+        census.additional_refusals.push(error);
+    }
+    if let Some(last) = census.additional_refusals.pop() {
+        return Err(last.into());
+    }
     #[cfg(test)]
     {
         census.asset_work = (collected.reads, collected.hashed);

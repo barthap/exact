@@ -75,7 +75,12 @@ fn seeded_computed_image_path_is_reported_before_publication() {
         let finding = &findings[0];
         assert_eq!(finding.id, "web.input-invalid");
         assert_eq!(finding.range.as_ref().unwrap().line, 8);
-        assert!(finding.message.contains("assets/"), "{finding:?}");
+        assert!(
+            finding.message.contains("`assets/${name}.svg`"),
+            "{finding:?}"
+        );
+        assert!(finding.message.contains("src"), "{finding:?}");
+        assert!(finding.fixes[0].title.contains(r#"name == "red""#));
         assert!(
             finding.fixes[0].title.contains("whole paths"),
             "{finding:?}"
@@ -96,6 +101,101 @@ fn seeded_computed_image_path_is_reported_before_publication() {
         let file = published_asset(&out, stem, "svg");
         assert!(html.contains(file.file_name().unwrap().to_str().unwrap()));
     }
+}
+
+#[test]
+fn seeded_asset_findings_follow_consumers_in_source_order() {
+    let dir = fixture();
+    let app = dir.path();
+    let entry = app.join("app.contract");
+    let source = r#"component App:
+  state name = "picture"
+  state folder = "assets"
+  derive file = `${folder}/${name}.svg`
+  view:
+    column:
+      image file alt="First"
+      image file alt="Second"
+      video src=`assets/${name}.mp4` poster=`assets/${name}.svg`
+      audio src=`assets/${name}.wav`
+"#;
+    std::fs::write(&entry, source).unwrap();
+    let checked = exact_static_web::check_source(&entry, source);
+    let built = build(app, &app.join("site"));
+    for findings in [&checked, &built.findings] {
+        let lines: Vec<_> = findings
+            .iter()
+            .map(|d| d.range.as_ref().unwrap().line)
+            .collect();
+        assert_eq!(lines, [7, 8, 9, 10], "{findings:?}");
+        let expressions = [
+            "image file",
+            "image file",
+            "src and poster",
+            "`assets/${name}.wav`",
+        ];
+        for (d, expression) in findings.iter().zip(expressions) {
+            assert!(d.message.contains(expression), "{d:?}");
+        }
+    }
+}
+
+#[test]
+fn seeded_published_paths_survive_composition_and_state_updates() {
+    let dir = fixture();
+    let app = dir.path();
+    let entry = app.join("app.contract");
+    let source = r##"component App:
+  state name = "picture"
+  state file = "assets/picture.svg"
+  state hash = "#icon"
+  derive suffix = name == "picture" ? `?v=${name}` : hash
+  action swap:
+    file = file + suffix
+    name = name == "picture" ? "other" : "picture"
+  view:
+    column:
+      image file alt="Selected"
+      image `assets/${name}.svg` alt="Computed"
+      image "assets/other.svg" alt="Other"
+      button "Swap" press=swap
+"##;
+    std::fs::copy(app.join("assets/picture.svg"), app.join("assets/other.svg")).unwrap();
+    std::fs::write(&entry, source).unwrap();
+    let built = build(app, &app.join("site"));
+    assert_eq!(built.exit_code, 0, "{:?}", built.findings);
+    for (line, bad) in [
+        (11, source.replace("#icon", ".bak")),
+        (12, source.replace("assets/other.svg", "assets/picture.svg")),
+        (
+            12,
+            source.replace(
+                "`assets/${name}.svg`",
+                r#"`assets/picture.svg${name == "picture" ? "?v=1" : ".bak"}`"#,
+            ),
+        ),
+    ] {
+        let findings = exact_static_web::check_source(&entry, &bad);
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert_eq!(findings[0].id, "web.input-invalid");
+        assert_eq!(findings[0].range.as_ref().unwrap().line, line);
+    }
+}
+
+#[test]
+fn seeded_unreachable_paths_preserve_the_publication() {
+    let dir = fixture();
+    let app = dir.path();
+    let source = r#"component App:
+  state name = "other"
+  view:
+    column:
+      image (true ? "assets/picture.svg" : "assets/missing.svg".toUpperCase().toLowerCase()) alt="Literal"
+      image (false ? `assets/${name}.svg` : "assets/picture.svg") alt="Choice"
+"#;
+    std::fs::write(app.join("app.contract"), source).unwrap();
+    let built = build(app, &app.join("site"));
+    assert_eq!(built.exit_code, 0, "{:?}", built.findings);
 }
 
 #[test]
