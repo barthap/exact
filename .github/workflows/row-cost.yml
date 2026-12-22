@@ -1,8 +1,8 @@
-name: What changes when a card reads less paint?
+name: Build calendars for the swipe test
 'on':
   push:
     branches:
-    - checks/the-cost-of-painting-a-day-056e3a
+    - checks/see-when-the-neighbor-arrives-056e3a
     paths:
     - .github/workflows/row-cost.yml
     - .github/row-cost/**
@@ -10,90 +10,48 @@ permissions: {}
 jobs:
   build:
     if: github.repository == 'expo/exact'
-    name: Measure ${{ matrix.group }}
+    name: Sign the five calendars (stock)
     runs-on: xcode-27
     timeout-minutes: 300
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        include:
-        - group: days
-          platform: simulator
-        - group: late
-          platform: simulator
-        - group: device
-          platform: device
-        - group: budgets
-          platform: device
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       EXACT_ROOT: ${{ github.workspace }}
       EXACT_FEEDBACK: '0'
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
-      GROUP: ${{ matrix.group }}
-      BASE_TREE: 86c70ade28c7642761e672a04168d26eace13f50
-      BASE: 3280613fd66ae71b7f8693b01b8df652f01f95a6
-      PRODUCT: cd0299db883d9aee25442ab437139ccddccf369c
-      TREE: f1936b4261561e666e1deb465c1c1728e0d29e69
-      PRESS: 7e41198cb5a0a7ff767f35d86c891cd1a6cc9abc
-      WINDOW: c63b4c2ca155008c7b2faaa135e3b2456dd04a2e
-      PLATFORM: ${{ matrix.platform }}
-      RECIPE_BASE: d051e8626f79555bb13cff4955aa2b90f6762b37
+      PRODUCT: 79a649ad9ee63d68e91151bcb795aea427175302
+      TREE: cd58b26a6095e5d8f63ecea97082092740e6b141
+      RECIPE_BASE: 727b90b90d7d9f1ab766cf3cf15c134dc97d5f19
     steps:
-    - name: Check out the SDK and the tests at their recorded commits
+    - name: Check out the SDK and read the five test inputs
       id: source
+      shell: bash
       run: |
-        set -euo pipefail
         test "$RUNNER_ENVIRONMENT" = github-hosted
         git clone --quiet --single-branch --no-tags --no-checkout --filter=blob:none https://github.com/expo/exact.git .
-        git fetch --quiet origin "$BASE" "$PRODUCT" "$PRESS" "$WINDOW" "$GITHUB_SHA"
+        git fetch --quiet origin "$PRODUCT" "$GITHUB_SHA"
         test "$(git show -s --format=%P "$GITHUB_SHA")" = "$RECIPE_BASE"
-        test "$(git show -s --format=%P "$PRODUCT")" = "$BASE"
-        git diff --quiet "$RECIPE_BASE" "$GITHUB_SHA" -- . ':(exclude).github/row-cost/' ':(exclude).github/workflows/row-cost.yml'
-        git checkout --quiet --detach "$BASE"
-        test "$(git show -s --format='%H %T')" = "$BASE $BASE_TREE"
-        test "$(git show -s --format='%H %T' "$PRODUCT")" = "$PRODUCT $TREE"
+        git diff --quiet "$RECIPE_BASE" "$GITHUB_SHA" -- . ':!.github/workflows/row-cost.yml' ':!.github/row-cost'
+        git checkout --quiet --detach "$PRODUCT"
+        test "$(git show -s --format=%T)" = "$TREE"
+        mkdir "$RUNNER_TEMP/recipe" "$RUNNER_TEMP/results"
+        git show -s --format='%H %T' "$GITHUB_SHA" "$PRODUCT" >"$RUNNER_TEMP/results/sources"
+        for file in pair.py build.py reported.contract navrichboth.contract navlateboth.contract navlatebandboth.contract; do
+          path="$RUNNER_TEMP/recipe/$file"
+          blob=$(git rev-parse "$GITHUB_SHA:.github/row-cost/$file")
+          git cat-file blob "$blob" >"$path"
+          test "$(git hash-object "$path")" = "$blob"
+        done
 
-        cd "$RUNNER_TEMP"
-        mkdir results recipe presses
-        read_test_blob() {
-          git -C "$GITHUB_WORKSPACE" cat-file blob "$1" >"$2"
-          test "$(git -C "$GITHUB_WORKSPACE" hash-object --stdin <"$2")" = "$(git -C "$GITHUB_WORKSPACE" rev-parse "$1")"
-        }
-        git -C "$GITHUB_WORKSPACE" show -s --format='%H %T' "$GITHUB_SHA" "$BASE" "$PRODUCT" "$PRESS" "$WINDOW" >results/sources
-        for file in pair.json pair.py build.py reported.contract counter.contract rooms.contract navrichboth.contract navrichbandboth.contract navlateboth.contract navlatebandboth.contract colors.contract; do
-          read_test_blob "$GITHUB_SHA:.github/row-cost/$file" "recipe/$file"
-        done
-        for file in app.contract app.test.contract app.json; do
-          read_test_blob "$PRESS:.github/sign-press/$file" "presses/$file"
-        done
-        read_test_blob "$WINDOW:.github/open-shop/build.py" recipe/open_shop.py
-    - name: Measure the release before the change
-      id: before
-      if: ${{ !cancelled() && steps.source.outcome == 'success' && matrix.group != 'budgets' }}
-      run: python3 -I -B "$RUNNER_TEMP/recipe/pair.py" before
-    - name: Keep the before measurements
-      id: saved_before
-      if: ${{ !cancelled() && steps.before.outcome != 'skipped' }}
+    - name: Build the reported app, the three full calendars and the control
+      id: apps
+      run: python3 -I -B "$RUNNER_TEMP/recipe/pair.py"
+
+    - name: Save the apps and signed file hashes
+      if: ${{ !cancelled() && steps.apps.outcome != 'skipped' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
-        name: ${{ matrix.group }}-before
-        path: ${{ runner.temp }}/results/before
+        name: swipe-stock
+        path: ${{ runner.temp }}/results
         if-no-files-found: error
-        retention-days: 7
-    - name: Measure the release after the change
-      id: after
-      if: ${{ !cancelled() && steps.source.outcome == 'success' && (matrix.group == 'budgets' || steps.saved_before.outcome
-        == 'success') }}
-      run: python3 -I -B "$RUNNER_TEMP/recipe/pair.py" after
-    - name: Keep the after measurements
-      id: saved_after
-      if: ${{ !cancelled() && steps.after.outcome != 'skipped' }}
-      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-      with:
-        name: ${{ matrix.group }}-after
-        path: ${{ runner.temp }}/results/after
-        if-no-files-found: error
-        retention-days: 7
+        retention-days: 5
