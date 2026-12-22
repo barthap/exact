@@ -25,6 +25,16 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
   Preserve the compiler's location, diagnostic code and message. For a
   [missing binding](../host/windows/tests/loopback.rs), point to the name
   in Contract. Keep TypeScript's per-file diagnostics for imported code.
+- **Full screen.** Link `full-screen` and set `Sources::FULL_SCREEN` for
+  a Windows display such as Player or Files. With the display focused and no
+  pointer capture, plain F11 toggles the [window frame](https://devblogs.microsoft.com/oldnewthing/20100412-00/?p=14353).
+  Keep the current window and fit its client to its monitor. Save
+  [placement](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-windowplacement)
+  per window. Restore it on F11 or Escape before handling another
+  Escape in Contract. Ignore repeats of both plain keys. Keep the
+  queue, playback, preview and picture size choices in Contract.
+  [Check](../host/windows/tests/desktop/mod.rs) normal and
+  maximized windows and the original bounds after Restore.
 - **Keyboard focus.** Use the [two Windows focus borders](https://learn.microsoft.com/en-us/windows/apps/develop/input/guidelines-for-visualfeedback)
   for authored faces on a DirectWrite display. Keep the inversion
   of built-in button faces. Inset both strokes so a clipped row
@@ -264,8 +274,12 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
   [Copy and drag](../host/windows/tests/files/selection.rs) always
   offer the opened source, including markup. Switching views cannot
   read the file again.
-  [Check](../host/windows/tests/files/selection.rs) a moved match,
-  a file that changes while open and a match at the 12 KiB limit.
+  Centre the file list and controls in at most 1,120 layout pixels.
+  Keep the filter in place while an expanded text preview narrows to
+  816 pixels including padding. Give the expanded picture the full
+  available width. [Check](../host/windows/tests/files/selection.rs)
+  the reader, picture and filter on resize, a moved match, a file that
+  changes while open and a match at the 12 KiB limit.
   Key the results by the lowercase search term. Start a new set
   of matches at the top, keeping the filter editor mounted.
   Match the row highlight by the same key. Filtering changes the row
@@ -574,7 +588,11 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
   the last message in the current list, including filtered results.
   Offer continuous reading in the unfiltered conversation. Start
   at the selected message. Virtualize the full bodies and show
-  image counts without decoding. Page through the focused list,
+  image counts without decoding. Centre the thread in at most 768
+  layout pixels. Give the header, search row and two-pane view the
+  same 1,120-pixel limit so switching views keeps search in place.
+  [Check the field and selection](../host/windows/tests/chat/app.rs)
+  through resize and opening Details. Page through the focused list,
   including within a single reply taller than the viewport.
   Let Details select a message by its original number and Escape
   restore the starting selection. Editing the search ends reading.
@@ -820,6 +838,14 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
     Deliver the first completion to the window even while minimized.
     [Check](../host/windows/tests/player/turn.rs) replacement followed by
     replay of the original track and a duplicate completion.
+  - **Stop at end** applies to the current playback only. On completion,
+    show the finished track and pause before repeating or advancing.
+    Show **Stops here** and then **Finished** on the current row.
+    Omit the next track label until playback can advance again.
+    Preserve the repeat setting. Tie the control to the playback session
+    so a held command cannot follow a track change. Reordering preserves
+    the request. Replacing the track, a playback error or completion
+    clears it. [Check audio, video, reordering, cancellation and replay](../host/windows/tests/player/commands.rs).
   - With `Sources::MEDIA_VOLUME`, admit `volume` and `muted` on audio and
     video. Clamp volume to 0 through 1. Publish zero while muted and
     preserve the authored level. Send changes even when no pixels
@@ -962,7 +988,12 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
     position survive expansion and resize. Move focus to the size
     button when hiding the queue. Keep playback controls reachable.
     Escape restores the playing row. Changing tracks reveals the new
-    row. Repeating a track keeps the chosen size.
+    row. Repeating a track keeps the chosen size. On wide displays,
+    [centre the controls](../apps/player/app.contract) and queue in
+    at most 960 layout pixels. Let the picture grow independently
+    and keep its dark surround when the queue is hidden.
+    [Check](../host/windows/tests/player/commands.rs) the picture
+    area, control bounds and pointer targets at 2,560 by 900.
 - **Tabular input.** [Open](../host/windows/sheet/main.rs) one regular
   UTF-8 table of at most 64 KiB at launch. Answer `tableText` from that
   snapshot. Keep the path out of the plan. Compile and check
@@ -1089,8 +1120,12 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
     the result in subsequent formulas. [Check individual charges,
     fill, undo and export](../host/windows/tests/sheet/conditions.rs)
     with [Tickets](../apps/sheet/Tickets.tsv).
-  - Evaluate `IF(test, yes, no)` with numeric arguments. The test
-    accepts one arithmetic expression or two joined by `=`, `<>`,
+  - Evaluate `IF(test, yes, no)` with numeric branches. A test with a
+    quoted label compares it to a cell or literal using `=` or `<>`.
+    Trim both labels and compare their uppercase forms. A blank
+    cell matches an empty label. Numbers never match labels.
+    [Check balances by payment status](../apps/sheet/Invoices.tsv).
+    A numeric test accepts one expression or two joined by `=`, `<>`,
     `<`, `<=`, `>` or `>=`. Zero alone is false. Compare finite
     values before display rounding. Parse the whole conditional
     before any reads. Count nested calls against the same syntax
@@ -1099,6 +1134,16 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
     its value or update an aggregate from it. Fill translates
     references in all three arguments. [Check skipped errors,
     active cycles, a 512-row fill and reopening the edited order](../host/windows/tests/sheet/conditions.rs).
+  - Support numeric [XLOOKUP](https://support.microsoft.com/en-us/excel/functions/xlookup-function)
+    with an exact key and equally shaped single rows or columns.
+    Compare a cell, decimal or quoted label as in IF. Read keys
+    through the first match. Read only its result, using the same
+    blank and label rules as a direct reference. On a miss evaluate
+    the optional numeric fallback or return `#N/A`. Check the whole
+    expression before reading cells. Count reads against the ordinary
+    limit and track later rows for incremental updates.
+    [Change a rate, undo and reopen](../host/windows/tests/sheet/conditions.rs)
+    in the [print order](../apps/sheet/Printshop.tsv).
   - In a single cell with an empty draft, offer **Add row** and
     **Add column** at the end of the table. Hide these commands during
     a search visit and when the corresponding growth exceeds a grid
@@ -6809,6 +6854,10 @@ text size. Keep every command on the Format menu.
 
 The [form worker](../host/windows/form/src/desktop/save.rs) starts a
 400 ms timer at the first unsaved edit. Further edits share the deadline.
+On [application deactivation](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-activateapp),
+queue a request behind accepted edits to bring a pending deadline
+forward. Skip this during Save As and close. Keep the worker's normal
+[conflict checks and failure pause](../host/windows/form/tests/desktop/actions.rs).
 At the next opportunity, flush a sibling file, check the original content
 and replace the file. Keep a displaced version if it changed during
 replacement. Name the draft `Draft-<id>.md.pending` and the displaced

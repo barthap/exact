@@ -67,6 +67,12 @@ function compare(left: number, op: string | undefined, right: number): boolean {
   return left !== right
 }
 
+function numeric(value: number | string): number {
+  if (typeof value === "number") return value
+  if (value === "") return 0
+  throw "#VALUE!"
+}
+
 function formula(
   source: string,
   rows: number,
@@ -75,7 +81,7 @@ function formula(
   summaries: Summaries | undefined,
 ): number {
   const text = source.toUpperCase()
-  const conditional = text.includes("IF(")
+  const conditional = text.includes("IF(") || text.includes("XLOOKUP(")
   let pos = 1
   function take(token: string): boolean {
     while (text.charAt(pos) === " ") pos++
@@ -122,6 +128,33 @@ function formula(
     }
     const cell = address(evaluate)
     return evaluate ? read(cell[0], cell[1]) : 0
+  }
+  function lookup(depth: number, evaluate: boolean): number {
+    const key = criterion(evaluate)
+    if (!take(",")) throw "#ERROR!"
+    const keys = range(evaluate)
+    if (!take(",")) throw "#ERROR!"
+    const values = range(evaluate)
+    let found: number | undefined
+    if (evaluate) {
+      if (keys.height < 1 || keys.width < 1 || (keys.height > 1 && keys.width > 1) ||
+          keys.height !== values.height || keys.width !== values.width) throw "#REF!"
+      const target = typeof key === "string" ? key.trim().toUpperCase() : key
+      for (let i = 0; i < keys.height * keys.width; i++) {
+        const r = keys.width === 1 ? i : 0
+        const c = keys.width === 1 ? 0 : i
+        const value = read(keys.row + r, keys.col + c)
+        if ((typeof value === "string" ? value.toUpperCase() : value) !== target) continue
+        found = numeric(read(values.row + r, values.col + c))
+        break
+      }
+    }
+    const fallback = take(",") ? expression(depth, evaluate && found === undefined) : undefined
+    if (!take(")")) throw "#ERROR!"
+    if (!evaluate) return 0
+    if (found !== undefined) return found
+    if (fallback !== undefined) return fallback
+    throw "#N/A"
   }
   function grouped(kind: "count" | "sum" | "average", evaluate: boolean): number {
     const keys = range(evaluate)
@@ -180,6 +213,17 @@ function formula(
     return total / count
   }
   function condition(depth: number, evaluate: boolean): boolean {
+    // Only a quoted operand selects a label test. A blank still counts
+    // as zero in arithmetic and as an empty string beside a label.
+    if (/^ *(?:"|[A-Z$0-9.+-]+ *(?:=|<>) *")/.test(text.slice(pos))) {
+      const left = criterion(evaluate)
+      const unequal = take("<>")
+      if (!unequal && !take("=")) throw "#ERROR!"
+      const right = criterion(evaluate)
+      const same = typeof left === "string" && typeof right === "string" &&
+        left.trim().toUpperCase() === right.trim().toUpperCase()
+      return same !== unequal
+    }
     const left = expression(depth, evaluate)
     const op = comparisons.find(token => take(token))
     const right = op ? expression(depth, evaluate) : 0
@@ -196,6 +240,7 @@ function formula(
       if (!take(")")) throw "#ERROR!"
       return result
     }
+    if (conditional && take("XLOOKUP(")) return lookup(depth + 1, evaluate)
     if (conditional && take("IF(")) {
       const matches = condition(depth + 1, evaluate)
       if (!take(",")) throw "#ERROR!"
@@ -256,11 +301,7 @@ function formula(
     }
     if (text.charAt(pos) === "$" || (text.charAt(pos) >= "A" && text.charAt(pos) <= "Z")) {
       const ref = address(evaluate)
-      if (!evaluate) return 0
-      const value = read(ref[0], ref[1])
-      if (typeof value === "number") return value
-      if (value === "") return 0
-      throw "#VALUE!"
+      return evaluate ? numeric(read(ref[0], ref[1])) : 0
     }
     const first = pos
     while (pos < text.length && "0123456789.".includes(text.charAt(pos))) pos++

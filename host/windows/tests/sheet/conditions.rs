@@ -490,3 +490,117 @@ fn seeded_running_groups_require_the_same_test_and_aligned_sources() {
         }
     }
 }
+
+#[test]
+fn seeded_status_edit_updates_both_totals_and_survives_export() {
+    let original = include_str!("../../../../apps/sheet/Invoices.tsv").trim_end_matches('\n');
+    let (mut app, rx) = open_with_wake(original);
+    let totals = |app: &Display<Table>, due, late| {
+        assert_eq!(app.host.text("value-E6").as_deref(), Some(due));
+        assert_eq!(app.host.text("value-F6").as_deref(), Some(late));
+    };
+    totals(&app, "500", "400");
+    click(&mut app, "B3");
+    let (face, shown) = app.input_face().unwrap();
+    let mut draft = exact_windows_editor::Document::new(face.field, shown, "").unwrap();
+    let edit = draft.replace(0..0, "Paid").unwrap().unwrap();
+    app.deliver(app.targets().edit(edit), |f, _| Ok(f)).unwrap();
+    click(&mut app, "apply");
+    settle(&mut app, &rx);
+    totals(&app, "260", "160");
+    totals(&open(&export(&mut app)), "260", "160");
+    click(&mut app, "undo");
+    settle(&mut app, &rx);
+    totals(&app, "500", "400");
+    assert_eq!(export(&mut app), original);
+}
+
+#[test]
+fn seeded_status_tests_select_amounts_without_reading_inactive_branches() {
+    let app = open(concat!(
+        " paid \t=IF($A1=\"PAID\",0,1/0)\t=IF(A1<>\"paid\",1,2)\t=IF(\"Paid\"=A1,3,4)\n",
+        "A \"B\"\t=IF(A2=\"A \"\"B\"\"\",5,6)\t=IF(A3=\"\",7,8)\t=IF(A2=\"*\",9,10)\n",
+        "\t=IF(A3<>\"\",11,12)\t=IF(0,IF(Z9=\"Yes\",1,0),13)\t=IF(1,14,IF(A1=\"no,1,2))\n",
+        "12\t=IF(A4=\"12\",15,16)\t=IF(C4=\"Paid\",0,1)\t=IF(A1=\"Paid\",1/0,0)"
+    ));
+    for (cell, expected) in [
+        ("B1", "0"),
+        ("C1", "2"),
+        ("D1", "3"),
+        ("B2", "5"),
+        ("C2", "7"),
+        ("D2", "10"),
+        ("B3", "12"),
+        ("C3", "13"),
+        ("D3", "#ERROR!"),
+        ("B4", "16"),
+        ("C4", "#CYCLE!"),
+        ("D4", "#DIV/0!"),
+    ] {
+        assert_eq!(
+            app.host.text(&format!("value-{cell}")).as_deref(),
+            Some(expected),
+            "{cell}"
+        );
+    }
+}
+
+#[test]
+fn seeded_lookup_reprices_earlier_orders_undoes_and_reopens() {
+    let source = include_str!("../../../../apps/sheet/Printshop.tsv").trim_end_matches('\n');
+    let (mut app, rx) = open_with_wake(source);
+    let check = |app: &Display<Table>, first, second, total| {
+        assert_eq!(app.host.text("value-F2").as_deref(), Some(first));
+        assert_eq!(app.host.text("value-F3").as_deref(), Some("20"));
+        assert_eq!(app.host.text("value-F4").as_deref(), Some(second));
+        assert_eq!(app.host.text("value-F6").as_deref(), Some(total));
+    };
+    check(&app, "36", "24", "104");
+    click(&mut app, "B3");
+    let (face, shown) = app.input_face().unwrap();
+    let mut draft = exact_windows_editor::Document::new(face.field, shown, "").unwrap();
+    let edit = draft.replace(0..0, "15").unwrap().unwrap();
+    app.deliver(app.targets().edit(edit), |f, _| Ok(f)).unwrap();
+    click(&mut app, "apply");
+    settle(&mut app, &rx);
+    check(&app, "45", "30", "119");
+    check(&open(&export(&mut app)), "45", "30", "119");
+    click(&mut app, "undo");
+    settle(&mut app, &rx);
+    check(&app, "36", "24", "104");
+    assert_eq!(export(&mut app), source);
+}
+
+#[test]
+fn seeded_lookup_reads_only_through_the_first_match_and_only_the_chosen_result() {
+    let app = open(concat!(
+        " Tea \t8\t=xlookup(\"tea\",A1:A4,B1:B4,1/0)\t=XLOOKUP(A1,$A$1:$B$1,A2:B2)\t=XLOOKUP(2,A5:A5,B4:B4,8)\n",
+        "TEA\t=1/0\t=XLOOKUP(4,A1:A3,B1:B3)\t=XLOOKUP(\"4\",A1:A3,B1:B3,3+2)\t=XLOOKUP(2,A5:B6,A5:B6)\n",
+        "4\t7\t=XLOOKUP(5,A1:A3,B1:B3)\t=XLOOKUP(4,A1:A3,B1:B2)\n",
+        "=1/0\t\t=XLOOKUP(9,A1:A4,B1:B4,0)\t=XLOOKUP(A1,A1:A3,D4:D6)\n",
+        "2\t3\t=XLOOKUP(9,A5:B5,A1:B1)\t=XLOOKUP(8,A1:B1,A5:B5)\n",
+        "5\t6\t=IF(1,9,XLOOKUP(2,Z8:Z9,B1:B2))\t=XLOOKUP(5,A6:A6,B6:B6,0+)"
+    ));
+    for (cell, expected) in [
+        ("C1", "8"),
+        ("D1", "#VALUE!"),
+        ("C2", "7"),
+        ("D2", "5"),
+        ("E1", "0"),
+        ("E2", "#REF!"),
+        ("C3", "#N/A"),
+        ("D3", "#REF!"),
+        ("C4", "#DIV/0!"),
+        ("D4", "#CYCLE!"),
+        ("C5", "#N/A"),
+        ("D5", "3"),
+        ("C6", "9"),
+        ("D6", "#ERROR!"),
+    ] {
+        assert_eq!(
+            app.host.text(&format!("value-{cell}")).as_deref(),
+            Some(expected),
+            "{cell}"
+        );
+    }
+}
