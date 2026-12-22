@@ -336,6 +336,10 @@ nv_stage=$(CDPATH= cd -P -- "$nv_stage" && pwd)
 EXACT_AAPT2="$build_tools/aapt2" EXACT_ANDROID_JAR="$android_jar" EXACT_ANDROID_PACKAGE="$pkg" \
     KOTLIN_STDLIB="$kotlin_stdlib" host_tool exact-android-tool \
     stage-native-views "$stage/assets/app.plan" "$app_dir" "$nv_stage/src"
+manifest="$nv_stage/src/AndroidManifest.xml"
+[ -f "$manifest" ] || manifest="$root/android/hybrid/app/src/main/AndroidManifest.xml"
+launch_theme=$(python3 -I "$root/android/hybrid/manifest.py" "$manifest" "$stage/AndroidManifest.xml" \
+    "$pkg" "$app_name" "$world_game" "$allow_cleartext" "$icon_resource" "$app_dir/app.json")
 for manifest in ExactModules.json ExactResources.json; do
     if [ -f "$nv_stage/src/$manifest" ]; then
         cp "$nv_stage/src/$manifest" "$stage/assets/"
@@ -823,6 +827,9 @@ for f in "$root"/android/hybrid/app/src/main/java/exact/android/*.kt; do
     fi
     if [ "$base" = WakeActivityStub.kt ] && [ "$has_wakelock" = 1 ]; then
         f="$root/android/hybrid/app/src/main/java/exact/android/power/WakeActivity.kt"
+    fi
+    if [ "$base" = LaunchThemeStub.kt ] && [ -n "$launch_theme" ]; then
+        f="$root/android/hybrid/app/src/main/java/exact/android/launch/LaunchTheme.kt"
     fi
     if [ "$base" = ScreenActivityStub.kt ] && [ -f "$nv_stage/src/natural-orientation" ]; then
         f="$root/android/hybrid/app/src/main/java/exact/android/orientation/ScreenActivity.kt"
@@ -1323,24 +1330,6 @@ else
 fi
 
 echo "[4/6] Packaging APK..."
-manifest="$nv_stage/src/AndroidManifest.xml"
-[ -f "$manifest" ] || manifest="$root/android/hybrid/app/src/main/AndroidManifest.xml"
-
-python3 - "$manifest" "$stage/AndroidManifest.xml" "$pkg" "$app_name" "$world_game" "$allow_cleartext" "$icon_resource" <<'PYEOF'
-from pathlib import Path
-import sys
-from xml.sax.saxutils import quoteattr
-source, output, package, label, game, cleartext, icon = sys.argv[1:]
-xml = Path(source).read_text().replace('"EXACT_PACKAGE"', quoteattr(package))
-if game:
-    xml = xml.replace('android:minSdkVersion="29"', 'android:minSdkVersion="33"')
-    xml = xml.replace('<application', '<uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" android:required="true" />\n    <application', 1)
-if icon:
-    xml = xml.replace('<application', '<application android:icon=' + quoteattr(icon), 1)
-if cleartext == '1':
-    xml = xml.replace('<application', '<application android:usesCleartextTraffic="true"', 1)
-Path(output).write_text(xml.replace('"EXACT_APP_NAME"', quoteattr(label)))
-PYEOF
 
 if { [ "$has_images" = "1" ] || [ "$has_video" = "1" ] || [ "$has_fonts" = "1" ]; } && [ -d "$app_dir/assets" ] && [ ! -L "$app_dir/assets" ]; then
     python3 - "$app_dir/assets" "$stage/assets/app_assets" "$has_images" "$has_video" "$has_fonts" <<'PYEOF'

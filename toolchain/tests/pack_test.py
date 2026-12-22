@@ -103,7 +103,39 @@ class PackHost(unittest.TestCase):
             for name in ("android/hybrid/build.sh", "android/hybrid/compile/ExactProtocol.kt",
                          "android/hybrid/compile/ImageResultsStub.kt"):
                 self.assertEqual((core / name).read_bytes(), (pack.ROOT / name).read_bytes())
+            self.check_android_manifest(core / "android/hybrid", Path(tmp))
             self.assertFalse(list(core.rglob("debug.keystore")))
+
+    def check_android_manifest(self, builder, folder):
+        from xml.etree import ElementTree
+        manifest = folder / "AndroidManifest.xml"
+        config = folder / "app.json"
+        command = [sys.executable, "-I", builder / "manifest.py",
+                   builder / "app/src/main/AndroidManifest.xml", manifest,
+                   "org.example.product", 'Maps & "Places"', "", "0", "@drawable/app_icon", config]
+        android = "{http://schemas.android.com/apk/res/android}"
+
+        def render(theme):
+            if theme is not None:
+                config.write_text(json.dumps({"host": {"android": {"launchTheme": theme}}}))
+            self.assertEqual(subprocess.check_output(command, text=True).strip(), theme or "")
+            app = ElementTree.parse(manifest).find("application")
+            self.assertEqual(app.get(android + "label"), 'Maps & "Places"')
+            self.assertEqual(app.get(android + "icon"), "@drawable/app_icon")
+            self.assertEqual(app.get(android + "theme"), "@android:style/Theme.DeviceDefault.Light.NoActionBar")
+            activity = app.find("activity")
+            self.assertEqual(activity.get(android + "name"), "exact.android.ExactActivity")
+            self.assertEqual(activity.get(android + "theme"), theme)
+            manifest.unlink()
+
+        render(None)
+        render("@style/Launch.DayNight")
+        for invalid in ("", "@color/test", "@style/a b", "@android:style/Test", "../Launch", True):
+            config.write_text(json.dumps({"host": {"android": {"launchTheme": invalid}}}))
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0, invalid)
+            self.assertIn("host.android.launchTheme", result.stderr)
+            self.assertFalse(manifest.exists())
 
     @unittest.skipUnless(os.name == "nt", "Windows byte-range lock")
     def test_windows_origin_lock_excludes_another_writer_until_close(self):

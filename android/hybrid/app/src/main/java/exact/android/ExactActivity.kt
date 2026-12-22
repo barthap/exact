@@ -447,6 +447,7 @@ class ExactActivity : WakeActivity() {
             }
         }
         setContentView(rootLayout)
+        if (LAUNCH_THEME && savedInstanceState == null) prepareLaunch { windowBgCleared }
         canvasView.requestFocus()
 
         foldBridge = ExactFoldBridge(this) { geom ->
