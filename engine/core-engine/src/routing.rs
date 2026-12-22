@@ -234,7 +234,6 @@ pub(super) fn projection<const DATA: bool, const ROUTES: bool, const SELECT: u32
     {
         entries.history = Some(Box::new(crate::input::wheel::History::new(&router)));
     }
-    #[cfg(exact_native)]
     let selected = routes
         .table
         .routes
@@ -257,7 +256,6 @@ pub(super) fn projection<const DATA: bool, const ROUTES: bool, const SELECT: u32
         let modal_group = item.modal_group.map_or(0, |g| {
             u32::try_from(g.saturating_add(1)).unwrap_or(u32::MAX)
         });
-        #[allow(unused_mut)]
         let mut row = Entry::new(
             item.visit_id,
             0,
@@ -268,10 +266,12 @@ pub(super) fn projection<const DATA: bool, const ROUTES: bool, const SELECT: u32
             modal_group,
             u32::from(item.column),
         );
+        if selected.is_some() {
+            row.presented_stack = item.presented_stack;
+        }
         #[cfg(exact_native)]
         {
             if selected.is_some() {
-                row.presented_stack = item.presented_stack;
                 row.order = if item.presented_stack != 0 {
                     item.order
                 } else {
@@ -324,7 +324,6 @@ pub(super) fn projection<const DATA: bool, const ROUTES: bool, const SELECT: u32
             }
             if let Some((ph_route, ph_col)) = active.placeholder {
                 let placeholder_visit = exact_route::PLACEHOLDER_VISIT_BIT | u64::from(ph_route);
-                #[allow(unused_mut)]
                 let mut row = Entry::new(
                     placeholder_visit,
                     0,
@@ -335,10 +334,8 @@ pub(super) fn projection<const DATA: bool, const ROUTES: bool, const SELECT: u32
                     0,
                     u32::from(ph_col),
                 );
-                #[cfg(exact_native)]
                 if let Some(tab_idx) = selected {
                     row.presented_stack = tab_idx as u32 + 1;
-                    row.order = 0;
                 }
                 entries.rows.insert(placeholder_visit, (row, String::new()));
             }

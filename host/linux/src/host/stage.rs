@@ -143,7 +143,6 @@ where
         let navigation = crate::navigation::Navigation::read(
             &self.snapshot,
             &self.companion,
-            self.engine.selected_tab_orders(),
             self.palette(),
         );
         if (navigation.visit, &navigation.panels)
