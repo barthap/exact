@@ -262,10 +262,8 @@ if [ ! -x "$kotlinc" ] && command -v kotlinc >/dev/null 2>&1; then
     kotlinc=$(command -v kotlinc)
 fi
 kotlin_compiler_jar=""
-if [ ! -x "$kotlinc" ] && [ -d "$HOME/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-compiler-embeddable" ]; then
-    kotlin_compiler_jar=$(ls -1 "$HOME"/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-compiler-embeddable/*/*/kotlin-compiler-embeddable-*.jar 2>/dev/null | sort -V | tail -1)
-fi
 kotlin_stdlib="${KOTLIN_STDLIB:-}"
+gradle_cache="$HOME/.gradle/caches/modules-2/files-2.1"
 if [ ! -f "$kotlin_stdlib" ] && [ -x "$kotlinc" ]; then
     real_kotlinc=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$kotlinc" 2>/dev/null || printf '%s' "$kotlinc")
     kdir=$(CDPATH= cd -P -- "$(dirname -- "$real_kotlinc")/.." && pwd)
@@ -275,12 +273,30 @@ if [ ! -f "$kotlin_stdlib" ] && [ -x "$kotlinc" ]; then
         kotlin_stdlib="$kdir/libexec/lib/kotlin-stdlib.jar"
     fi
 fi
-if [ ! -f "$kotlin_stdlib" ] && [ -d "$HOME/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib" ]; then
-    kotlin_stdlib=$(ls -1 "$HOME"/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib/*/*/kotlin-stdlib-*.jar 2>/dev/null | grep -v -- "-sources\|-javadoc" | sort -V | tail -1)
+if [ ! -x "$kotlinc" ]; then
+    kotlin_cache="$gradle_cache/org.jetbrains.kotlin"
+    # An unrelated Gradle project can cache newer metadata than the compiler can read.
+    while IFS= read -r jar; do
+        [ -f "$jar" ] || continue
+        release_dir=${jar%/*/*}
+        version=${release_dir##*/}
+        [ "${jar##*/}" = "kotlin-compiler-embeddable-$version.jar" ] || continue
+        if [ ! -f "$kotlin_stdlib" ]; then
+            for lib in "$kotlin_cache/kotlin-stdlib/$version"/*/"kotlin-stdlib-$version.jar"; do
+                [ -f "$lib" ] || continue
+                kotlin_stdlib="$lib"
+                break
+            done
+        fi
+        [ -f "$kotlin_stdlib" ] || continue
+        kotlin_compiler_jar="$jar"
+        break
+    done <<EOF
+$(printf '%s\n' "$kotlin_cache"/kotlin-compiler-embeddable/*/*/kotlin-compiler-embeddable-*.jar | sort -Vr)
+EOF
 fi
 kotlin_compiler_cp=""
 if [ -n "$kotlin_compiler_jar" ]; then
-    gradle_cache="$HOME/.gradle/caches/modules-2/files-2.1"
     kotlin_compiler_cp="$kotlin_compiler_jar:$kotlin_stdlib"
     for extra in \
         "$gradle_cache"/org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm/*/*/kotlinx-coroutines-core-jvm-*.jar \

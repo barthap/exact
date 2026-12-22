@@ -870,6 +870,34 @@ test "$kotlin_stdlib" = "$pinned/lib/kotlin-stdlib.jar"
 KOTLIN_STDLIB="$root/stdlib.jar"
 select_kotlin
 test "$kotlin_stdlib" = "$KOTLIN_STDLIB"
+
+# An incomplete newer release must not displace an older matched cache pair.
+HOME="$root/cache only"
+cache="$HOME/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin"
+compiler=kotlin-compiler-embeddable
+cached_jar() {{
+    mkdir -p "$cache/$1/$2/hash"
+    touch "$cache/$1/$2/hash/$1-$2$3.jar"
+}}
+cached_jar "$compiler" 2.2.9 ""
+cached_jar "$compiler" 2.2.10 ""
+cached_jar kotlin-stdlib 2.2.10 "-sources"
+cached_jar kotlin-stdlib 2.3.0 ""
+mkdir "$root/bin"
+for tool in ls tail sort grep mkdir touch; do ln -s "$(command -v "$tool")" "$root/bin/$tool"; done
+KOTLINC="$root/absent"
+PATH="$root/bin"
+select_kotlin
+test "$kotlin_compiler_jar" = "$cache/$compiler/2.2.10/hash/$compiler-2.2.10.jar"
+test "$kotlin_stdlib" = "$KOTLIN_STDLIB"
+unset KOTLIN_STDLIB
+select_kotlin
+test ! -f "$kotlin_stdlib"
+refused require_kotlin "set KOTLINC and KOTLIN_STDLIB"
+cached_jar kotlin-stdlib 2.2.9 ""
+select_kotlin
+test "$kotlin_compiler_jar" = "$cache/$compiler/2.2.9/hash/$compiler-2.2.9.jar"
+test "$kotlin_stdlib" = "$cache/kotlin-stdlib/2.2.9/hash/kotlin-stdlib-2.2.9.jar"
 "#
     );
     let result = std::process::Command::new("/bin/sh")
