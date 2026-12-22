@@ -119,8 +119,11 @@ class NativeButtonsTest {
         val image = Bitmap.createBitmap(120, 48, Bitmap.Config.ARGB_8888)
         canvas.layout(0, 0, 120, 48)
         canvas.draw(Canvas(image))
-        check(image.getPixel(10, 6) != Color.WHITE && image.getPixel(10, 7) == Color.WHITE)
-        check((15..105).any { x -> (12..36).any { y -> image.getPixel(x, y) != Color.WHITE } })
+        // A focused button can tint both the background and the transparent hit margin.
+        val fill = image.getPixel(10, 7)
+        check(Color.alpha(fill) == 255 && Color.alpha(image.getPixel(10, 6)) < 255)
+        check(image.getPixel(10, 40) == fill && Color.alpha(image.getPixel(10, 41)) < 255)
+        check((15..105).any { x -> (12..36).any { y -> image.getPixel(x, y) != fill } })
         fun checkCanvas() {
             update()
             check((0 until canvas.childCount).none { canvas.getChildAt(it) is Button })
