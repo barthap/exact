@@ -196,6 +196,7 @@ final class SessionView: UIView {
       var navigationAncestors: [UInt32: Set<UInt32>] = [:]
     #endif
   #endif
+  var takeSequence: UInt64 = 0
   var acknowledgement: CFRunLoopObserver?
   #if DIALOG_COMMANDS
     var heldDialogPresses: [() -> Void] = []

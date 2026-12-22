@@ -380,6 +380,26 @@ func runTestIdentifierCursorProbes() {
     identifierPendingDeltas = []
   }
 
+  // A command can finish an independent turn without installing an acknowledgement.
+  for refused in [false, true] {
+    let s = SessionView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    s.session = UnsafeMutableRawPointer(bitPattern: 0x6013)
+    s.onCompleteCommands = { [weak s] _ in
+      guard let s else { return }
+      s.onCompleteCommands = nil
+      s.takeError = refused ? "nested refusal" : ""
+      s.take()
+    }
+    _ = HatchProbeMain.takeEvents()
+    s.take()
+    let ev = HatchProbeMain.takeEvents()
+    check(ev.contains("refuse:nested refusal") == refused, "missing nested result: \(ev)")
+    check(
+      ev.filter { $0 == "world:drain" }.count == (refused ? 0 : 1) && s.fieldSettlements == 1,
+      "superseded empty take drained commands or settled stale edits: \(ev)"
+    )
+  }
+
   // 5. Production ApplierTake.swift empty turn: disposal in syncTestIdentifiers must skip drainWorldCommands.
   do {
     identifierFreeCount = 0

@@ -112,6 +112,8 @@ extension SessionView {
     #if FIELD
       let queuedEdits = fieldEditsQueued(session)
     #endif
+    takeSequence &+= 1
+    let sequence = takeSequence
     let error = taken == nil ? sessionError() : ""
     #if CAPTURED_SHOWN
       if taken != nil || !error.isEmpty { unappliedFrame = true }
@@ -128,7 +130,7 @@ extension SessionView {
       applyKeyboardLayout(self, enabled: false) {}
       completeModuleCommands(self, error.isEmpty)
       guard hatchSessionAlive(self, session) else { return }
-      if !error.isEmpty { refuse(error) }
+      if !error.isEmpty && sequence == takeSequence { refuse(error) }
       #if RESIDENT
         #if CANVAS && IMAGES
           if let opening, error.isEmpty, exact_canvas_waiting_on_mount(session) {
@@ -139,12 +141,12 @@ extension SessionView {
         #endif
         opening?.finish(error.isEmpty ? .presented : .refused(error))
       #endif
+      // A synchronous command can take again, even when neither take changes a row.
+      guard sequence == takeSequence else { return }
       if error.isEmpty {
-        // A command may have published or refused a nested frame.
-        guard acknowledgement == nil else { return }
         #if CAPTURED_SHOWN
           guard !unappliedFrame else { return }
-          settledRuns = max(settledRuns, drained)
+          settledRuns = drained
         #endif
         settleFoldDisplay(self)
         syncTestIdentifiers(session)

@@ -146,6 +146,9 @@ final class SessionView: UIView {
   var session: UnsafeMutableRawPointer?
   var snapshot: Snapshot? = Snapshot()
   var acknowledgement: CFRunLoopObserver?
+  var takeSequence: UInt64 = 0
+  var takeError = ""
+  var fieldSettlements = 0
   var views: [UInt32: UIView] = [:]
   var layers: [UInt32: CALayer] = [:]
   var testIdentifiers = TestIdentifiers()
@@ -205,11 +208,11 @@ final class SessionView: UIView {
   func fieldEditsQueued(_ session: UnsafeMutableRawPointer) -> Set<UInt32> { [] }
   var dirtyFields: [UInt32: String?] = [:]
   func settleFields() {}
-  func settleFields(_ queued: Set<UInt32>) {}
+  func settleFields(_ queued: Set<UInt32>) { fieldSettlements += 1 }
   func listPostsClose() -> Bool { false }
   func recordListCloseWake() {}
   func fieldCompletionInputsDrained(_ runs: Int) {}
-  func sessionError() -> String { "" }
+  func sessionError() -> String { takeError }
   func drainWorldCommands() { events.append("world:drain") }
   func loadVectorsIfNeeded() throws {}
   func apply(_ revision: Revision) throws -> [UInt32] {
