@@ -102,11 +102,16 @@ internal class NativeTabs(
         }
     }
 
+    private fun begin(node: SceneNode): () -> Unit {
+        // Selecting and reselecting a tab are different actions.
+        val selected = node.isAxSelected
+        val label = node.label
+        return press.begin(node) { node.isAxSelected == selected && node.label == label }
+    }
+
     private fun createBar(): BottomNavigationView {
         val themed = ContextThemeWrapper(parent.context, Material.style.Theme_Material3Expressive_DayNight_NoActionBar)
         val bar = BottomNavigationView(themed)
-        bar.isItemHorizontalTranslationEnabled = false
-        bar.setLabelFontScalingEnabled(true)
         bar.isSaveEnabled = false
         items.forEachIndexed { i, item -> bar.menu.add(0, item.id, i, "") }
         for (item in items) {
@@ -120,7 +125,7 @@ internal class NativeTabs(
                     if (key != KeyEvent.KEYCODE_ENTER && key != KeyEvent.KEYCODE_DPAD_CENTER &&
                         key != KeyEvent.KEYCODE_SPACE) return@setOnKeyListener false
                     if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                        pending = scene.nodes[item.id]?.let { item.id to press.begin(it) }
+                        pending = scene.nodes[item.id]?.let { item.id to begin(it) }
                     }
                     false
                 }
@@ -131,7 +136,7 @@ internal class NativeTabs(
             val node = scene.nodes[menu.itemId] ?: return
             val held = pending
             if (held != null && held.first != node.id) interrupt()
-            val release = pending?.second ?: press.begin(node)
+            val release = pending?.second ?: begin(node)
             pending = null
             release()
         }
@@ -227,7 +232,7 @@ internal class NativeTabs(
                 }
                 startX = event.x
                 startY = event.y
-                pending = scene.nodes[item.id]?.let { item.id to press.begin(it) }
+                pending = scene.nodes[item.id]?.let { item.id to begin(it) }
             }
             MotionEvent.ACTION_CANCEL -> interrupt()
             else -> {
