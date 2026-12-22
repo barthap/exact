@@ -705,20 +705,20 @@ fn replacement_compile_refusal_leaves_no_output() {
         None,
     )
     .unwrap();
-    let candidate = || {
+    let candidate = |text| {
         edit::replace_publication(
             &active,
             "edit-a",
             &replacement,
             &source,
-            Some(&prepared.after),
+            Some(text),
             None,
             None,
         )
     };
     let original = fs::read(&design).unwrap();
     fs::remove_file(&design).unwrap();
-    let result = candidate().err().expect("missing design");
+    let result = candidate(&prepared.after).err().expect("missing design");
     assert!(!replacement.exists(), "a refused compile left its output");
     assert!(
         result.contains("captured compiler input design/ink.forma:"),
@@ -739,8 +739,23 @@ fn replacement_compile_refusal_leaves_no_output() {
         Err(fs::TryLockError::WouldBlock)
     ));
     fs::write(&design, original).unwrap();
+    let missing = format!(
+        "data names: string[] from \"./names.json\"\ndata tags: string[] from \"./tags.json\"\n{}",
+        prepared.after
+    );
+    let result = candidate(&missing).err().expect("missing data files");
+    assert!(!replacement.exists(), "a refused compile left its output");
+    assert!(
+        result.contains("captured compiler input names.json:"),
+        "{result}"
+    );
+    assert!(
+        result.contains("restore it or close and reopen the iOS host"),
+        "{result}"
+    );
+    assert!(!result.contains(scratch.0.to_str().unwrap()), "{result}");
     fs::remove_file(capture.join("app.json")).unwrap();
-    let result = candidate().err().expect("missing manifest");
+    let result = candidate(&prepared.after).err().expect("missing manifest");
     assert!(!replacement.exists(), "a refused replay left its output");
     assert!(result.contains("app.json"), "{result}");
     assert_eq!(

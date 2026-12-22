@@ -752,8 +752,8 @@ pub(super) fn stamp_with_session<'a>(
     let plan_started = Instant::now();
     let editing = compile_session.is_some();
     let failure = |mut errors: Vec<contract::CompileError>| {
-        // The edit host needs the input path to give a relative name and a repair.
-        if editing && errors.len() == 1 && errors[0].id.ends_with("-unreadable") {
+        // The edit host can name and repair the first missing capture. Keep unrelated diagnostics together.
+        if editing && !errors.is_empty() && errors.iter().all(|e| e.id.ends_with("-unreadable")) {
             return Failure::Compile(Box::new(errors.remove(0)));
         }
         let checks = errors
