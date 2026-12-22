@@ -60,6 +60,7 @@ const recovery = {
     await stop(p,'toolbar','Underline');
   },
   async 'tab removed then neighbour disabled'(p) {
+    await p.evaluate(`document.querySelectorAll('[role=tab]').forEach(n=>n.setAttribute('aria-controls','shared'))`);
     await focus(p,'one');
     await key(p,'ArrowRight','two');
     await key(p,'Enter','three');
@@ -81,17 +82,14 @@ const recovery = {
     await stop(p,'tablist','one');
   },
   async 'late list uses its previous order and leaves other groups alone'(p) {
-    await p.evaluate(`(()=>{
-      const late=document.createElement('div');
-      late.role='tablist';
-      for(const id of ['a','b','c','d']){
-        const button=document.createElement('button');
-        button.role='tab';button.dataset.testid=id;button.textContent=id;
-        late.append(button);
-      }
-      document.body.append(late);
-    })()`);
+    const buttons=['a','b','c','d'].map(id=>
+      `<button role="tab" data-testid="${id}" data-exact-ref-aria-controls="panel-${id}">${id}</button>`);
+    const list=`<div role="tablist">${buttons.join('')}</div>`;
+    await p.evaluate(`document.body.insertAdjacentHTML('beforeend',${JSON.stringify(list)})`);
     await focus(p,'b');
+    await p.evaluate(`${node('b')}.replaceWith(${node('b')}.cloneNode(true))`);
+    assert.equal(await active(p),'b');
+    assert.equal(await index(p,'b'),'0');
     await p.evaluate(`${node('a')}.remove();${node('b')}.remove();${node('c')}.ariaDisabled='true'`);
     assert.equal(await active(p),'d');
     assert.equal(await p.evaluate(`${node('d')}.tabIndex`),0);
