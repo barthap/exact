@@ -58,6 +58,7 @@ pub struct ParagraphFacts {
     pub spacing: f32,
     pub clamp: u32,
     pub balance: bool,
+    pub break_words: bool,
     pub rtl: Option<bool>,
 }
 
@@ -130,6 +131,7 @@ fn presentation<const SPARSE: bool>(
             spacing: f32::from_bits(typo.spacing),
             clamp: typo.clamp,
             balance: typo.text_wrap_style != 0,
+            break_words: typo.overflow_wrap != 0,
             rtl: text.directed().then_some(layout.direction as u32 != 0),
         });
     }
