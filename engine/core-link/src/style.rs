@@ -1119,6 +1119,9 @@ fn length_template<'a>(
     };
     let id = match parse(&fixed)? {
         Declaration::Set(StyleValue::Math(id)) => id,
+        Declaration::Set(StyleValue::Percent(p)) => {
+            math::intern(Dimension::Percent(p as f32 / 100.))
+        }
         Declaration::Set(StyleValue::Inset(inset)) => math::intern(Dimension::Env(
             *Edge::ALL.get(usize::from(inset.edge))?,
             inset.adjustment as f32 / 64.,
