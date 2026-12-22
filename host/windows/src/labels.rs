@@ -40,6 +40,7 @@ pub struct Style {
     pub italic: bool,
     pub rtl: bool,
     pub space: WhiteSpace,
+    pub break_words: bool,
 }
 
 fn content(text: &str, space: WhiteSpace) -> Vec<u16> {
@@ -83,6 +84,7 @@ impl Style {
             }
             format.SetWordWrapping(match self.space {
                 WhiteSpace::Pre | WhiteSpace::Nowrap => DWRITE_WORD_WRAPPING_NO_WRAP,
+                _ if self.break_words => DWRITE_WORD_WRAPPING_EMERGENCY_BREAK,
                 _ => DWRITE_WORD_WRAPPING_WHOLE_WORD,
             })?;
             Ok(format)
@@ -135,6 +137,7 @@ impl Measurer {
             italic: face.font_style as u8 != 0,
             rtl: request.paragraph.direction as u8 != 0,
             space: request.paragraph.white_space,
+            break_words: display::font::breaks_words(request),
         };
         let width = match request.width {
             AxisOffer::MinContent => 1.,
@@ -247,6 +250,7 @@ impl Labels {
             italic: meta.is_some_and(|m| m.font_slant != 0),
             rtl: paragraph.and_then(|p| p.rtl).unwrap_or(false),
             space: label.white_space,
+            break_words: label.break_words,
         };
         #[cfg(exact_markdown_labels)]
         let wire = snapshot

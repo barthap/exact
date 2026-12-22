@@ -6,6 +6,8 @@
 
 use exact_engine_api::Metrics;
 use exact_scene::text::{AxisOffer, Measurement, StyledPlatform, WhiteSpace};
+use exact_schema::OverflowWrap;
+use unicode_segmentation::UnicodeSegmentation;
 
 mod table {
     include!(concat!(env!("OUT_DIR"), "/glyphs.rs"));
@@ -65,7 +67,7 @@ pub fn width(text: &str) -> u32 {
 /// text forces a break. A word wider than the limit keeps its own line and overflows it.
 pub fn wrap(text: &str, limit: Option<u32>, white_space: WhiteSpace) -> Vec<String> {
     let mut lines = Vec::new();
-    each_line(text, limit, white_space, |line, _| {
+    each_line(text, limit, white_space, false, |line, _| {
         lines.push(line.to_owned());
         true
     });
@@ -79,6 +81,7 @@ pub(crate) fn each_line(
     text: &str,
     limit: Option<u32>,
     white_space: WhiteSpace,
+    break_words: bool,
     mut emit: impl FnMut(&str, u32) -> bool,
 ) -> bool {
     let preserves = matches!(white_space, WhiteSpace::Pre | WhiteSpace::PreWrap);
@@ -88,7 +91,7 @@ pub(crate) fn each_line(
     let mut paragraph = |part: &str| {
         line.clear();
         let (mut advance, mut end) = (0u32, 0u32);
-        let add = |word: &str| {
+        let add = |mut word: &str| {
             let gap = !preserves && !line.is_empty();
             let start = advance + if gap { glyph(' ').0 } else { 0 };
             let (mut next, mut ink) = (start, end);
@@ -98,13 +101,30 @@ pub(crate) fn each_line(
                     ink = next;
                 }
             }
-            if !line.is_empty() && limit.is_some_and(|w| ink.saturating_sub(1) > w) {
-                if !emit(&line, end.saturating_sub(1)) {
+            if let Some(cap) = limit.filter(|&w| ink.saturating_sub(1) > w) {
+                if !line.is_empty() && !emit(&line, end.saturating_sub(1)) {
                     return false;
                 }
                 line.clear();
                 next -= start;
                 ink = ink.saturating_sub(start);
+                if break_words && ink.saturating_sub(1) > cap {
+                    let (mut cut, mut used) = (0, 0);
+                    for (i, unit) in word.trim_end().grapheme_indices(true) {
+                        let step = width(unit) + 1;
+                        if used != 0 && used + step - 1 > cap {
+                            if !emit(&word[cut..i], used - 1) {
+                                return false;
+                            }
+                            next -= used;
+                            ink -= used;
+                            used = 0;
+                            cut = i;
+                        }
+                        used += step;
+                    }
+                    word = &word[cut..];
+                }
             } else if gap {
                 line.push(' ');
             }
@@ -124,6 +144,15 @@ pub(crate) fn each_line(
         text.split('\n').all(paragraph)
     } else {
         paragraph(text)
+    }
+}
+
+/// Break-word preserves the widest word for intrinsic minimum sizing.
+pub fn breaks_words(request: &Measurement<'_>) -> bool {
+    match request.paragraph.overflow_wrap {
+        OverflowWrap::Normal => false,
+        OverflowWrap::BreakWord => matches!(request.width, AxisOffer::Definite(_)),
+        OverflowWrap::Anywhere => true,
     }
 }
 
@@ -150,11 +179,17 @@ impl StyledPlatform for Measurer {
         };
         let mut count = 0;
         let mut widest = 0;
-        each_line(text, limit, request.paragraph.white_space, |_, ink| {
-            widest = widest.max(ink);
-            count += 1;
-            true
-        });
+        each_line(
+            text,
+            limit,
+            request.paragraph.white_space,
+            breaks_words(request),
+            |_, ink| {
+                widest = widest.max(ink);
+                count += 1;
+                true
+            },
+        );
         Metrics::new(
             (widest * scale) as f32,
             (count * LINE * scale) as f32,

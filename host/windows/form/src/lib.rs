@@ -50,6 +50,7 @@ impl Label {
             weight: self.weight,
             italic: false,
             rtl: false,
+            break_words: false,
             space: if self.wrap {
                 WhiteSpace::PreWrap
             } else {

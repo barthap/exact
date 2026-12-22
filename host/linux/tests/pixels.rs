@@ -62,6 +62,34 @@ fn painted(source: &str, size: (u32, u32)) -> Frame {
     host.frame().unwrap().clone()
 }
 
+#[test]
+fn seeded_emergency_wrap_matches_line_breaks_and_the_following_row() {
+    let width = exact_linux::font::width("wwwww");
+    let render = |text, space, policy| {
+        let source = format!(
+            r#"component App:
+  view:
+    column:
+      text "{text}" width={width} white-space="{space}" overflow-wrap="{policy}"
+      text "Next"
+"#
+        );
+        painted(&source, (160, 96))
+    };
+    let word = "wwwwwwwwwwww";
+    let single = render(word, "normal", "normal");
+    let wrapped = render("wwwww\\nwwwww\\nww", "pre-wrap", "normal");
+    assert!(single != wrapped);
+    for policy in ["break-word", "anywhere"] {
+        for space in ["nowrap", "pre"] {
+            assert!(render(word, space, policy) == single, "{policy}, {space}");
+        }
+        for space in ["normal", "pre-wrap", "pre-line"] {
+            assert!(render(word, space, policy) == wrapped, "{policy}, {space}");
+        }
+    }
+}
+
 fn close(a: u32, b: u32) -> bool {
     (0..3).all(|c| ((a >> (8 * c) & 0xff) as i32 - (b >> (8 * c) & 0xff) as i32).abs() <= ROUNDING)
 }

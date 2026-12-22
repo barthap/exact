@@ -14,6 +14,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(exact_native)', 'cfg(exact
 bench = false
 
 [dependencies]
+unicode-segmentation = "1.14"
 serde_json = { version = "1", optional = true }
 ureq = { version = "=3.5.2", default-features = false, optional = true }
 exact-js-ibex = { path = "../../js/ibex", optional = true }
@@ -34,7 +35,6 @@ exact-scene = { path = "../../scene" }
 exact-schema = { path = "../../kernel/schema" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-unicode-segmentation = { version = "1.14", optional = true }
 accesskit = { version = "=0.25.2", optional = true }
 accesskit_unix = { version = "=0.24.1", optional = true }
 exact-delivery = { path = "../../delivery", optional = true }
@@ -163,7 +163,7 @@ account = ["exact-linux-api/account", "exact-secrets/linux-service", "dep:url", 
 origin = ["desktop", "dep:exact-store-api", "dep:exact-engine-origin", "dep:exact-origin-start", "dep:exact-origin-state", "dep:exact-partition-writer", "dep:exact-store-file-host", "dep:exact-collection-door", "dep:getrandom"]
 wayland-routes = ["wayland-desktop"]
 wayland-fields = ["wayland-desktop"]
-wayland-desktop = ["desktop", "dep:accesskit", "dep:accesskit_unix", "dep:unicode-segmentation"]
+wayland-desktop = ["desktop", "dep:accesskit", "dep:accesskit_unix"]
 desktop = ["dep:memmap2", "dep:exact-image-api", "dep:exact-vector", "gtk4", "gtk4/v4_14", "dep:pangocairo", "dep:exact-linux-api"]
 http-tls = ["dep:ureq", "ureq/rustls", "ureq/platform-verifier"]
 loopback = ["dep:ureq"]

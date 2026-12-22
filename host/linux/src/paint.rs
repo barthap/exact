@@ -286,6 +286,7 @@ pub struct Label<'a> {
     pub ink: u32,
     pub button: bool,
     pub white_space: WhiteSpace,
+    pub break_words: bool,
 }
 
 impl Label<'_> {
@@ -734,6 +735,9 @@ fn node<'scene, const HARDWARE: bool>(
                 text,
                 rect: view.companion.insets.get(&id).map_or(rect, content),
                 clip: content_clip(radii).unwrap_or(from.clip),
+                break_words: meta
+                    .and_then(|m| m.paragraph)
+                    .is_some_and(|p| p.break_words),
                 ink: faded(label_ink(), alpha),
                 button: false,
                 white_space: white_space(meta),
@@ -1138,6 +1142,7 @@ fn face<const HARDWARE: bool>(
         ink,
         button: kind != Kind::Field,
         white_space,
+        break_words: false,
     };
     match kind {
         Kind::Progress => {
@@ -1344,11 +1349,17 @@ fn wrapped_for_paint(label: Label<'_>, scale: u32, mut emit: impl FnMut(&str, u3
         return;
     }
     let limit = label.rect.w.max(0) as u32 / scale;
-    font::each_line(label.text, Some(limit), label.white_space, |line, width| {
-        emit(line, width, top as i32);
-        top += height;
-        top < bottom
-    });
+    font::each_line(
+        label.text,
+        Some(limit),
+        label.white_space,
+        label.break_words,
+        |line, width| {
+            emit(line, width, top as i32);
+            top += height;
+            top < bottom
+        },
+    );
 }
 
 #[cfg(test)]

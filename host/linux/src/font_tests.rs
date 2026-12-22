@@ -56,7 +56,7 @@ fn seeded_line_advance_keeps_spaces_and_exact_breaks() {
         ] {
             for limit in (0..=width(text) + 1).map(Some).chain([None]) {
                 let mut actual = Vec::new();
-                each_line(text, limit, space, |line, ink| {
+                each_line(text, limit, space, false, |line, ink| {
                     actual.push((line.to_owned(), ink));
                     true
                 });
@@ -66,6 +66,42 @@ fn seeded_line_advance_keeps_spaces_and_exact_breaks() {
                     "{space:?} {text:?} {limit:?}"
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn overwide_words_split_only_at_grapheme_boundaries() {
+    use WhiteSpace::*;
+    let cases = [
+        ("wwwwwwwwwwww", "wwwww", vec!["wwwww", "wwwww", "ww"]),
+        ("ww wwwwww w", "wwwww", vec!["ww", "wwwww", "w w"]),
+        ("ab wwww", "wwww", vec!["ab", "wwww"]),
+        ("e\u{301}e\u{301}", "e", vec!["e\u{301}", "e\u{301}"]),
+        ("👨‍👩‍👧‍👦🐻", "w", vec!["👨‍👩‍👧‍👦", "🐻"]),
+        ("👋🏻🏁", "", vec!["👋🏻", "🏁"]),
+        ("a", "w", vec!["a"]),
+    ];
+    for (text, capacity, want) in cases {
+        for ws in [Normal, PreLine, PreWrap, Pre, Nowrap] {
+            let mut lines = Vec::new();
+            let lim = Some(width(capacity));
+            assert!(each_line(text, lim, ws, true, |line, ink| {
+                lines.push(line.trim_end().to_owned());
+                assert_eq!(width(line.trim_end()), ink);
+                true
+            }));
+            if matches!(ws, Pre | Nowrap) {
+                assert_eq!(lines, [text]);
+            } else {
+                assert_eq!(lines, want, "{text:?} {ws:?}");
+            }
+            let mut calls = 0;
+            assert!(!each_line(text, lim, ws, true, |_, _| {
+                calls += 1;
+                false
+            }));
+            assert_eq!(calls, 1);
         }
     }
 }

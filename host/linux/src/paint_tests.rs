@@ -44,6 +44,7 @@ fn seeded_distant_text_skips_wrap_but_keeps_visible_overflow() {
             ink: INK,
             button: false,
             white_space,
+            break_words: false,
         };
         let mut lines = Vec::new();
         wrapped_for_paint(label, scale, |line, _, _| lines.push(line.to_owned()));

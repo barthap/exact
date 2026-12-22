@@ -233,6 +233,34 @@ mod native {
     }
 
     #[test]
+    fn seeded_emergency_break_moves_the_next_row_and_paints_the_suffix() {
+        let lines = |space, wrap| {
+            let frame = render(&format!(
+                r##"component App:
+  view:
+    column width=200 height=300 background-color="#ffffff":
+      text "WWWWWWWWWWWW" width=64 font-size=20 white-space="{space}" overflow-wrap="{wrap}"
+      box width=64 height=4 background-color="#0000ff"
+"##
+            ));
+            let rows = frame.pixels.chunks_exact(frame.width as usize);
+            let next = rows
+                .clone()
+                .position(|row| row.contains(&0xff0000ff))
+                .unwrap();
+            let ink = rows
+                .take(next)
+                .rposition(|row| row[..64].iter().any(|&px| px != 0xffffffff))
+                .unwrap();
+            (next, ink)
+        };
+        let single = lines("normal", "normal");
+        assert_eq!(lines("nowrap", "break-word"), single);
+        let (next, ink) = lines("normal", "break-word");
+        assert!(next > single.0 && ink > single.0);
+    }
+
+    #[test]
     fn seeded_ellipsis_is_distinct_from_clipping_in_the_same_cache() {
         let source = r##"component App:
   view:
