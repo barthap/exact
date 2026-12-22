@@ -273,7 +273,7 @@ if [ ! -f "$kotlin_stdlib" ] && [ -x "$kotlinc" ]; then
         kotlin_stdlib="$kdir/libexec/lib/kotlin-stdlib.jar"
     fi
 fi
-if [ ! -x "$kotlinc" ]; then
+if [ ! -x "$kotlinc" ] || [ ! -f "$kotlin_stdlib" ]; then
     kotlin_cache="$gradle_cache/org.jetbrains.kotlin"
     # An unrelated Gradle project can cache newer metadata than the compiler can read.
     while IFS= read -r jar; do

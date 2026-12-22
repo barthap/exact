@@ -886,7 +886,7 @@ cached_jar "$compiler" 2.2.10 ""
 cached_jar kotlin-stdlib 2.2.10 "-sources"
 cached_jar kotlin-stdlib 2.3.0 ""
 mkdir "$root/bin"
-for tool in ls tail sort grep mkdir touch; do ln -s "$(command -v "$tool")" "$root/bin/$tool"; done
+for tool in ls tail sort grep mkdir touch dirname; do ln -s "$(command -v "$tool")" "$root/bin/$tool"; done
 KOTLINC="$root/absent"
 PATH="$root/bin"
 select_kotlin
@@ -897,9 +897,16 @@ select_kotlin
 test ! -f "$kotlin_stdlib"
 refused require_kotlin "set KOTLINC and KOTLIN_STDLIB"
 cached_jar kotlin-stdlib 2.2.9 ""
+# An executable shim without a distribution also needs the matched pair.
+for KOTLINC in "$root/absent" "$root/tools/kotlinc"; do
+    select_kotlin
+    test "$kotlin_compiler_jar" = "$cache/$compiler/2.2.9/hash/$compiler-2.2.9.jar"
+    test "$kotlin_stdlib" = "$cache/kotlin-stdlib/2.2.9/hash/kotlin-stdlib-2.2.9.jar"
+done
+KOTLIN_STDLIB="$root/stdlib.jar"
 select_kotlin
-test "$kotlin_compiler_jar" = "$cache/$compiler/2.2.9/hash/$compiler-2.2.9.jar"
-test "$kotlin_stdlib" = "$cache/kotlin-stdlib/2.2.9/hash/kotlin-stdlib-2.2.9.jar"
+test -z "$kotlin_compiler_jar"
+test "$kotlinc" = "$KOTLINC" && test "$kotlin_stdlib" = "$KOTLIN_STDLIB"
 "#
     );
     let result = std::process::Command::new("/bin/sh")
