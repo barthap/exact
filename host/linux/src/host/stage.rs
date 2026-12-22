@@ -140,11 +140,8 @@ where
     }
 
     pub(super) fn refresh_navigation(&mut self) {
-        let navigation = crate::navigation::Navigation::read(
-            &self.snapshot,
-            &self.companion,
-            self.palette(),
-        );
+        let navigation =
+            crate::navigation::Navigation::read(&self.snapshot, &self.companion, self.palette());
         if (navigation.visit, &navigation.panels)
             != (self.navigation.visit, &self.navigation.panels)
         {
