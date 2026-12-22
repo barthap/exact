@@ -760,10 +760,8 @@ fn build_at(
         }
         sources.swift(hooks.alerts_acceptance, "tool/tests/alerts/Checks");
         let paragraphs = enabled(selection::inline_paragraphs);
-        sources.swift(
-            hooks.custom_fonts && (paragraphs || selection::markdown_labels(&plan)),
-            "fonts/NormalLines",
-        );
+        let mixed_fonts = hooks.custom_fonts && (paragraphs || selection::markdown_labels(&plan));
+        sources.swift(mixed_fonts, "fonts/NormalLines");
         typography |= paragraphs
             || selection::typography(&plan)
             || native_hints

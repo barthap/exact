@@ -22,7 +22,7 @@ extension ExactSceneNode {
   }
 }
 
-typealias MarkdownTextAreaBase = StyledGrowingTextArea
+typealias MarkdownTextAreaBase = GrowingTextArea
 
 // The Rust bridge has a separate UTF-16 wire test. This double makes the
 // delegate boundary observable without linking an engine into the probe.
@@ -352,7 +352,7 @@ struct TextAreaProbeMain {
     let s = host.snapshot!
 
     // Stand in for a trait owned by UIKit. An empty scene update must leave it in place.
-    for editor in [SceneTextArea(frame: .zero), StyledGrowingTextArea(frame: .zero)] {
+    for editor in [SceneTextArea(frame: .zero), GrowingTextArea(frame: .zero)] {
       editor.accessibilityTraits = .header
       setSceneTraits(host, editor, [])
       check(editor.accessibilityTraits.contains(.header), "scene replaced native editor traits")
@@ -389,7 +389,7 @@ struct TextAreaProbeMain {
     host.fieldFace(1)
     check(single.text == "Single", "UITextField initial controlled sync failed")
 
-    let area = StyledGrowingTextArea(frame: CGRect(x: 16, y: 80, width: 300, height: 120))
+    let area = GrowingTextArea(frame: CGRect(x: 16, y: 80, width: 300, height: 120))
     area.tag = 2
     host.views[2] = area
     host.addSubview(area)
@@ -1290,7 +1290,7 @@ struct TextAreaProbeMain {
   }
 
   private static func checkMixedTextarea(
-    _ host: SessionView, _ s: Snapshot, _ area: StyledGrowingTextArea
+    _ host: SessionView, _ s: Snapshot, _ area: GrowingTextArea
   ) {
     // The emoji occupies two UTF-16 units. The middle Hebrew letter starts at offset four.
     s.setDirection(2, rtl: true)

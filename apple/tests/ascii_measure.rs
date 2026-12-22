@@ -260,8 +260,11 @@ fn apple_text_measurement_clamps_baseline_to_height_across_all_paths() {
         "TextMeasureLabel.swift must clamp baseline to measured height"
     );
     assert_eq!(
-        typo.matches("clampBaseline(").count(),
+        typo.matches("return metrics(").count(),
         3,
-        "TextMeasureTypography.swift must clamp baseline across fast, boundingRect, and TypographyLabel paths"
+        "fast, boundingRect and TypographyLabel must all use the shared metrics"
     );
+    assert_eq!(typo.matches("ExactSceneMetrics(").count(), 1);
+    assert!(typo.contains("let first = clampBaseline(baseline, height: height)"));
+    assert!(typo.contains("ExactSceneMetrics(width: width, height: height, baseline: first)"));
 }

@@ -152,8 +152,7 @@ impl SwiftHooks {
         }
         if self.field {
             types.push_str("  case SceneKind.field.rawValue:\n");
-            let growing = swift(self.typography, "StyledGrowingTextArea", "GrowingTextArea");
-            let base = swift(self.growing_textarea, growing, "SceneTextArea");
+            let base = swift(self.growing_textarea, "GrowingTextArea", "SceneTextArea");
             if self.textarea && self.markdown {
                 let _ = writeln!(out, "typealias MarkdownTextAreaBase = {base}");
             }

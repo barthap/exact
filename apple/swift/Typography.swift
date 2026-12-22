@@ -94,19 +94,17 @@ struct TextInsets: Equatable {
           bottom: CGFloat(row.bottom), right: CGFloat(row.right))
       }
     }
-    var vertical: CGFloat { edges.top + edges.bottom }
-    var isEmpty: Bool { edges == .zero }
-    func inset(_ bounds: CGRect) -> CGRect { bounds.inset(by: edges) }
   #else
     init(_: SessionView, _: UInt32) {}
-    var vertical: CGFloat { 0 }
-    var isEmpty: Bool { true }
-    func inset(_ bounds: CGRect) -> CGRect { bounds }
+    private var edges: UIEdgeInsets { .zero }
   #endif
+  var vertical: CGFloat { edges.top + edges.bottom }
+  var isEmpty: Bool { edges == .zero }
+  func inset(_ bounds: CGRect) -> CGRect { bounds.inset(by: edges) }
 }
 
-@MainActor private func firstParagraph(_ label: UILabel) -> NSParagraphStyle? {
-  guard let text = label.attributedText, text.length > 0 else { return nil }
+func firstParagraph(_ text: NSAttributedString?) -> NSParagraphStyle? {
+  guard let text, text.length > 0 else { return nil }
   return text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
 }
 
@@ -118,7 +116,7 @@ struct TextInsets: Equatable {
 ) -> CGFloat? {
   let scale = label.traitCollection.displayScale
   guard scale > 0, content.width > 0 else { return nil }
-  let paragraph = firstParagraph(label)
+  let paragraph = firstParagraph(label.attributedText)
   let line = paragraph?.maximumLineHeight ?? 0
   let tolerance = 1 / scale + 1.0 / 64
   if content.height > (line > 0 ? line : label.font.lineHeight) + tolerance {
@@ -223,19 +221,23 @@ class TypographyLabel: PlainTypographyLabel {
     guard !content.isEmpty else { return }
     drawParagraph(projectsText ? projection(UILabel(frame: bounds), paint: true) : nil, in: content)
   }
-  var lineHeight: CGFloat? {
-    guard let h = firstParagraph(self)?.maximumLineHeight, h > 0 else { return nil }
-    return h
-  }
   override func sizeThatFits(_ size: CGSize) -> CGSize {
     sizeThatFits(size, projection: UILabel(frame: bounds))
   }
   func sizeThatFits(_ size: CGSize, projection label: UILabel) -> CGSize {
     let s = projection(label).sizeThatFits(size)
-    guard let h = lineHeight, s.height > 0 else { return s }
-    return CGSize(width: s.width, height: h * max(1, (s.height / h).rounded()))
+    return fullLines(s, firstParagraph(attributedText)?.maximumLineHeight)
   }
 }
+func paragraphBounds(_ width: CGFloat) -> CGSize {
+  CGSize(width: width.isFinite ? width : .greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+}
+
+func fullLines(_ size: CGSize, _ height: CGFloat?) -> CGSize {
+  guard let height, height > 0, size.height > 0 else { return size }
+  return CGSize(width: size.width, height: height * max(1, (size.height / height).rounded()))
+}
+
 private struct TypographyFontKey: Hashable {
   let base: UIFont
   let weight, slant, numeric: UInt32
@@ -339,8 +341,8 @@ extension SessionView {
     if spacing != 0 { typo?.hadTracking = true }
     typo?.skipKernScan = true
     defer { typo?.skipKernScan = false }
-    if !hyphenate && height == nil && label.font.leading <= 0 && spacing == 0 && dec == 0
-      && dir == .natural
+    let line = height ?? normalLineHeight(label.font)
+    if !hyphenate && line == nil && spacing == 0 && dec == 0 && dir == .natural
       && typo?.projectsText != true && !text.contains("\t")
       && isCleanParagraph(text, SceneKernelWhiteSpace(rawValue: white)!)
     {
@@ -351,8 +353,7 @@ extension SessionView {
     var attributes = cache.attrs[key]
     if attributes == nil {
       attributes = lineAttributes(
-        label.font, height ?? normalLineHeight(label.font), label.textAlignment, mode, spacing, dir,
-        hyphenate: hyphenate)
+        label.font, line, label.textAlignment, mode, spacing, dir, hyphenate: hyphenate)
       attributes?.merge(textDecoration(dec)) { _, new in new }
       if cache.attrs.count == 128 { cache.attrs.removeAll(keepingCapacity: true) }
       cache.attrs[key] = attributes

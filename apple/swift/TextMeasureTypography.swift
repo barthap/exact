@@ -37,8 +37,8 @@ final class TextMeasurementResources {
   }
   private var attributes: [Style: [NSAttributedString.Key: Any]] = [:]
   private var ascii: [UIFont: AsciiGlyphTable] = [:]
-  private var configured: TypographyLabel?
-  private var projection: UILabel?
+  private lazy var label = TypographyLabel()
+  private lazy var projection = makeSizingLabel()
   func measure(
     _ runs: UnsafeBufferPointer<ExactSceneMeasureRun>, _ p: ExactSceneMeasureParagraph,
     _ bytes: UnsafeBufferPointer<UInt8>, _ width: Float,
@@ -59,6 +59,10 @@ final class TextMeasurementResources {
       if height != nil { return Float(value) }
       let scale = max(1, UITraitCollection.current.displayScale)
       return Float(ceil(value * scale) / scale)
+    }
+    func metrics(_ width: Float, _ height: Float, _ baseline: CGFloat) -> ExactSceneMetrics {
+      let first = clampBaseline(baseline, height: height)
+      return ExactSceneMetrics(width: width, height: height, baseline: first)
     }
     let settings = paragraphSettings(p.clamp, p.overflow, p.whitespace)
     let rtl = p.direction == SceneKernelDirection.rtl.rawValue
@@ -91,9 +95,7 @@ final class TextMeasurementResources {
         !width.isFinite || layoutAdvance(s.width) <= width
       {
         let h = fittedHeight(height ?? s.height)
-        return ExactSceneMetrics(
-          width: layoutAdvance(s.width), height: h,
-          baseline: clampBaseline(typographyBaseline(font, height), height: h))
+        return metrics(layoutAdvance(s.width), h, typographyBaseline(font, height))
       }
     }
     let hyphenate = p.hyphens == SceneKernelHyphens.auto.rawValue
@@ -125,38 +127,22 @@ final class TextMeasurementResources {
     let paragraph = paragraphText(content, p.whitespace)
     let prewrap = p.whitespace == SceneKernelWhiteSpace.prewrap.rawValue
     let final = prewrap ? prewrappedLayout(paragraph) : paragraph
-    let width = fittingWidth(width, final, p.wrap, self)
+    let box = paragraphBounds(CGFloat(fittingWidth(width, final, p.wrap, self)))
     if useBounds {
-      let box = CGSize(
-        width: width.isFinite ? CGFloat(width) : .greatestFiniteMagnitude,
-        height: .greatestFiniteMagnitude)
-      let m = final.boundingRect(
-        with: box, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil
-      ).size
-      let h =
-        height.flatMap { $0 > 0 && m.height > 0 ? $0 * max(1, (m.height / $0).rounded()) : nil }
-        ?? m.height
-      let mh = fittedHeight(h)
+      let rect = final.boundingRect(
+        with: box, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
       // TextKit keeps the inline advance of preserved editor lines between physical pixels.
-      return ExactSceneMetrics(
-        width: minimum || prewrap ? layoutAdvance(m.width) : Float(ceil(m.width)), height: mh,
-        baseline: clampBaseline(baseline, height: mh))
+      let advance = minimum || prewrap ? layoutAdvance(rect.width) : Float(ceil(rect.width))
+      return metrics(advance, fittedHeight(fullLines(rect.size, height).height), baseline)
     }
-    let label = configured ?? TypographyLabel()
-    let measuring = projection ?? makeSizingLabel()
-    (configured, projection, label.numberOfLines, label.lineBreakMode, label.attributedText) = (
-      label, measuring, settings.0, settings.1, final
-    )
-    let mixed = single == nil && height == nil ? mixedLines(label, label, CGFloat(width), nil) : nil
-    let measured =
-      mixed?.0
-      ?? label.sizeThatFits(
-        CGSize(width: CGFloat(width), height: .greatestFiniteMagnitude), projection: measuring)
-    measuring.attributedText = nil
-    label.attributedText = nil
-    let mh = mixed == nil ? Float(measured.height) : fittedHeight(measured.height)
-    return ExactSceneMetrics(
-      width: Float(ceil(measured.width)), height: mh,
-      baseline: clampBaseline(mixed?.1 ?? baseline, height: mh))
+    label.numberOfLines = settings.0
+    label.lineBreakMode = settings.1
+    label.attributedText = final
+    defer { label.attributedText = nil }
+    let mixed = single == nil && height == nil ? mixedLines(label, label, box.width, nil) : nil
+    let size = mixed?.0 ?? label.sizeThatFits(box, projection: projection)
+    if mixed == nil { projection.attributedText = nil }
+    let h = mixed == nil ? Float(size.height) : fittedHeight(size.height)
+    return metrics(Float(ceil(size.width)), h, mixed?.1 ?? baseline)
   }
 }

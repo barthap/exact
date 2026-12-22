@@ -30,10 +30,10 @@ fn only_content_sizing_selects_the_growing_editor() {
             hooks.emit(&mut registry);
             let styled = growing_textarea && typography;
             assert_eq!(registry.contains("GrowingTextArea.self"), growing_textarea);
-            assert_eq!(registry.contains("StyledGrowingTextArea.self"), styled);
-            for file in ["EditorLines.swift", "StyledGrowingTextArea.swift"] {
-                assert_eq!(sources.iter().any(|p| p.ends_with(file)), styled);
-            }
+            assert_eq!(
+                sources.iter().any(|p| p.ends_with("EditorLines.swift")),
+                styled
+            );
         }
     }
 }
