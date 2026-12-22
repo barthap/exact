@@ -5,6 +5,7 @@ class GrowingTextArea: SceneTextArea {
     private struct Line: Equatable {
       let font: UIFont
       let height: CGFloat
+      let normal: Bool
       let alignment: NSTextAlignment
     }
     private var line: Line?
@@ -20,12 +21,15 @@ class GrowingTextArea: SceneTextArea {
       let hints: ExactSceneFieldHints? = scene?.row(id, .fieldhints)
       let row: ExactSceneTextStyle? = hints?.content_sizing == 1 ? scene?.row(id, .textstyle) : nil
       let next = row.flatMap { r in
-        r.line_height_set == 0
-          ? nil : Line(font: font, height: CGFloat(r.line_height), alignment: textAlignment)
+        let natural = r.line_height_set == 0
+        let height = natural ? normalLineHeight(font) : CGFloat(r.line_height)
+        return height.map {
+          Line(font: font, height: $0, normal: natural, alignment: textAlignment)
+        }
       }
       if line != next {
         line = next
-        applyEditorLineMetrics(self, font, next?.height)
+        applyEditorLineMetrics(self, font, next?.height, normal: next?.normal == true)
         let value = placeholderLabel.text ?? ""
         if next == nil { placeholderLabel.attributedText = nil }
         textInputSetPlaceholder(value, colour: placeholderLabel.textColor)
@@ -35,7 +39,7 @@ class GrowingTextArea: SceneTextArea {
     override var text: String! {
       didSet {
         if let line, let font, markedTextRange == nil {
-          applyEditorLineMetrics(self, font, line.height)
+          applyEditorLineMetrics(self, font, line.height, normal: line.normal)
         }
       }
     }

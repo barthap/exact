@@ -51,6 +51,8 @@ final class TextMeasurementResources {
         height = nil
       }
     #endif
+    let single = runs.count == 1 ? resolveFont(runs[0].style) : nil
+    if height == nil, let single { height = normalLineHeight(single) }
     // Keep authored line boxes fractional through layout. Rounding each paragraph
     // before stacking it would move every following baseline.
     func fittedHeight(_ value: CGFloat) -> Float {
@@ -61,11 +63,10 @@ final class TextMeasurementResources {
     let settings = paragraphSettings(p.clamp, p.overflow, p.whitespace)
     let rtl = p.direction == SceneKernelDirection.rtl.rawValue
     let minimum = width == 0 && width.sign == .minus
-    let simple = runs.count == 1 && runs[0].style.spacing == 0 && !rtl
-    if simple, let run = runs.first, run.text_count > 0,
+    let simple = single != nil && runs[0].style.spacing == 0 && !rtl
+    if simple, let font = single, let run = runs.first, run.text_count > 0,
       Int(run.text_offset) + Int(run.text_count) <= bytes.count
     {
-      let font = resolveFont(run.style)
       var size: CGSize?
       if run.style.numeric == SceneKernelFontVariantNumeric.tabularnums.rawValue,
         MeasurementFont(run.style, bytes).usesPlainSystemFont
@@ -89,7 +90,7 @@ final class TextMeasurementResources {
       if let s = size, height.map({ (s.height / $0).rounded() <= 1 }) ?? true,
         !width.isFinite || layoutAdvance(s.width) <= width
       {
-        let h = fittedHeight(height ?? (font.leading > 0 ? lineHeightWithLeading(font) : s.height))
+        let h = fittedHeight(height ?? s.height)
         return ExactSceneMetrics(
           width: layoutAdvance(s.width), height: h,
           baseline: clampBaseline(typographyBaseline(font, height), height: h))
@@ -99,7 +100,7 @@ final class TextMeasurementResources {
     // Let the same label choose discretionary breaks in measurement and display.
     let useBounds = simple && !hyphenate && settings.0 == 0 && settings.1 == .byWordWrapping
     func buildRun(_ run: ExactSceneMeasureRun) -> NSAttributedString {
-      let font = resolveFont(run.style)
+      let font = single ?? resolveFont(run.style)
       baseline = max(baseline, typographyBaseline(font, height))
       let style = Style(
         font: MeasurementFont(run.style, bytes), height: height, alignment: p.alignment,
@@ -146,13 +147,16 @@ final class TextMeasurementResources {
     (configured, projection, label.numberOfLines, label.lineBreakMode, label.attributedText) = (
       label, measuring, settings.0, settings.1, final
     )
-    let measured = label.sizeThatFits(
-      CGSize(width: CGFloat(width), height: .greatestFiniteMagnitude), projection: measuring)
+    let mixed = single == nil && height == nil ? mixedLines(label, label, CGFloat(width), nil) : nil
+    let measured =
+      mixed?.0
+      ?? label.sizeThatFits(
+        CGSize(width: CGFloat(width), height: .greatestFiniteMagnitude), projection: measuring)
     measuring.attributedText = nil
     label.attributedText = nil
-    let mh = Float(measured.height)
+    let mh = mixed == nil ? Float(measured.height) : fittedHeight(measured.height)
     return ExactSceneMetrics(
       width: Float(ceil(measured.width)), height: mh,
-      baseline: clampBaseline(baseline, height: mh))
+      baseline: clampBaseline(mixed?.1 ?? baseline, height: mh))
   }
 }

@@ -6,6 +6,7 @@ private struct TextBoxCuts {
   let top, bottom: CGFloat
 
   init(_ trim: UInt32, _ edge: UInt32, _ font: UIFont, _ height: CGFloat?) {
+    let height = height ?? normalLineHeight(font)
     let baseline = typographyBaseline(font, height)
     let over: CGFloat
     switch SceneKernelTextBoxEdge(rawValue: edge) {
@@ -20,9 +21,7 @@ private struct TextBoxCuts {
     }
     let t = SceneKernelTextBoxTrim(rawValue: trim)
     top = t == .trimstart || t == .trimboth ? baseline - over : 0
-    bottom =
-      t == .trimend || t == .trimboth
-      ? (height ?? lineHeightWithLeading(font)) - baseline - under : 0
+    bottom = t == .trimend || t == .trimboth ? (height ?? font.lineHeight) - baseline - under : 0
   }
 }
 
@@ -77,12 +76,7 @@ private final class TextBoxLabel: TypographyLabel {
   let height = row.line_height_set == 0 ? nil : CGFloat(row.line_height)
   let cuts = TextBoxCuts(row.trim, row.edge, label.font, height)
   label.layoutBox = CGRect(x: 0, y: cuts.top, width: box.width, height: box.height)
-  #if NATIVE_HINTS
-    let insets: ExactSceneFieldInsets? = host.snapshot?.row(id, .fieldinsets)
-    let padding = insets.map { CGFloat($0.top) + CGFloat($0.bottom) } ?? 0
-  #else
-    let padding: CGFloat = 0
-  #endif
+  let padding = TextInsets(host, id).vertical
   // The scene rounds heights to 1/64 point. Recover a complete line when
   // that rounding alone would make UILabel drop the last one.
   let restored = max(0, box.height - padding + cuts.top + cuts.bottom)

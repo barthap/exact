@@ -1,6 +1,10 @@
 package exact.android
 
 internal fun testGrowingFieldSizing() {
+    val line = checkNotNull(normalLine(-33.6f, 11.2f, 3.2f, 2f))
+    requireHybridEquals(25f, line.height, "round the three metrics at 16 dp before scaling")
+    requireHybridEquals(18f, line.baseline, "put half of the rounded gap above the text")
+    requireHybridEquals(null, normalLine(-33.6f, 11.2f, 0f, 2f), "leave gap-free text to Android")
     val editor = SceneNode(1)
     val faces = mutableListOf<Long>()
     var previous = typefaceKey(0, 400, false)

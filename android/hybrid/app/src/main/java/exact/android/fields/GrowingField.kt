@@ -109,35 +109,29 @@ internal fun resolveTightLineHeightPx(
     return (lineHeightDp * density).roundToInt().coerceAtLeast(1)
 }
 
-/**
- * Decide whether `EditText.hint` needs updating for a content-sized tight line height (`LLP 1245.001` D3).
- *
- * Returns a new `CharSequence` when `setHint` should be called, or `null` when [currentHint] already
- * matches the target state. When [contentSized] is true and [tightPx] > 0 on a non-empty [placeholder],
- * [buildSpanned] wraps [placeholder] with `LineHeightSpan.Standard(tightPx)`; leaving tight line-height
- * or exiting content-sizing restores the plain `String` [placeholder].
- */
+// Reuse the styled hint while its text and line metrics match. Clear the
+// paragraph span when a fixed field or an unstyled hint replaces it.
 internal fun resolveGrowingHintUpdate(
     placeholder: String,
     contentSized: Boolean,
-    tightPx: Int,
-    appliedTightHintPx: Int,
-    appliedTightHintText: String?,
+    spanPx: Int,
+    appliedLineHintPx: Int,
+    appliedLineHintText: String?,
     currentHint: CharSequence?,
     currentHintIsSpanned: Boolean,
     buildSpanned: (String, Int) -> CharSequence,
 ): CharSequence? {
-    if (contentSized && tightPx > 0 && placeholder.isNotEmpty()) {
-        if (appliedTightHintPx == tightPx &&
-            appliedTightHintText == placeholder &&
+    if (contentSized && spanPx > 0 && placeholder.isNotEmpty()) {
+        if (appliedLineHintPx == spanPx &&
+            appliedLineHintText == placeholder &&
             currentHintIsSpanned &&
             currentHint?.toString() == placeholder
         ) {
             return null
         }
-        return buildSpanned(placeholder, tightPx)
+        return buildSpanned(placeholder, spanPx)
     }
-    if ((appliedTightHintPx != 0 || currentHintIsSpanned) &&
+    if ((appliedLineHintPx != 0 || currentHintIsSpanned) &&
         (currentHintIsSpanned || currentHint?.toString() != placeholder)
     ) {
         return placeholder
@@ -161,13 +155,12 @@ internal class GrowingEditText(context: Context) : ExactFieldHost.ExactEditText(
     var appliedTextAlign: Int = -1
     var savedFallbackLineSpacing: Boolean = true
     var savedElegantTextHeight: Boolean = false
-    var tightLineHeightPx: Int = 0
-    var tightLineHeightSpan: LineHeightSpan.Standard? = null
-    var tightHintPx: Int = 0
-    var tightHintText: String? = null
+    var lineHeightSpan: LineHeightSpan? = null
+    var lineHintPx: Int = 0
+    var lineHintText: String? = null
 
-    internal fun ensureTightLineHeightSpan() {
-        val span = tightLineHeightSpan ?: return
+    internal fun ensureLineHeightSpan() {
+        val span = lineHeightSpan ?: return
         val editable = text as? Spannable ?: return
         val len = editable.length
         if (editable.getSpanStart(span) != 0 || editable.getSpanEnd(span) != len) {
@@ -175,38 +168,38 @@ internal class GrowingEditText(context: Context) : ExactFieldHost.ExactEditText(
         }
     }
 
-    internal fun clearTightLineHeightSpan() {
-        val span = tightLineHeightSpan
+    internal fun clearLineHeightSpan() {
+        val span = lineHeightSpan
         if (span != null) {
             (text as? Spannable)?.removeSpan(span)
-            tightLineHeightSpan = null
+            lineHeightSpan = null
+            lineHintPx = 0
         }
-        tightLineHeightPx = 0
     }
 
-    internal fun syncTightHint(placeholder: String, contentSized: Boolean, tightPx: Int) {
+    internal fun syncLineHint(placeholder: String) {
+        val span = lineHeightSpan
+        val spanPx = if (span == null) 0 else linePitchPx.roundToInt().coerceAtLeast(1)
         val current = hint
         val next = resolveGrowingHintUpdate(
             placeholder = placeholder,
             contentSized = contentSized,
-            tightPx = tightPx,
-            appliedTightHintPx = tightHintPx,
-            appliedTightHintText = tightHintText,
+            spanPx = spanPx,
+            appliedLineHintPx = lineHintPx,
+            appliedLineHintText = lineHintText,
             currentHint = current,
             currentHintIsSpanned = current is Spanned,
-        ) { text, px ->
-            val span = tightLineHeightSpan?.takeIf { tightLineHeightPx == px }
-                ?: LineHeightSpan.Standard(px)
+        ) { text, _ ->
             SpannableString(text).apply {
-                setSpan(span, 0, text.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+                setSpan(checkNotNull(span), 0, text.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
             }
         }
-        if (contentSized && tightPx > 0 && placeholder.isNotEmpty()) {
-            tightHintPx = tightPx
-            tightHintText = placeholder
+        if (contentSized && spanPx > 0 && placeholder.isNotEmpty()) {
+            lineHintPx = spanPx
+            lineHintText = placeholder
         } else {
-            tightHintPx = 0
-            tightHintText = null
+            lineHintPx = 0
+            lineHintText = null
         }
         if (next != null) {
             hint = next
@@ -226,7 +219,7 @@ internal class GrowingEditText(context: Context) : ExactFieldHost.ExactEditText(
     ) {
         super.onTextChanged(text, start, lengthBefore, lengthAfter)
         if (contentSized) {
-            ensureTightLineHeightSpan()
+            ensureLineHeightSpan()
             refreshScrollState()
         }
     }
@@ -253,7 +246,7 @@ internal class GrowingEditText(context: Context) : ExactFieldHost.ExactEditText(
             paddingBottomPx = extendedPaddingBottom,
             currentScrollY = scrollY,
             lineCount = textLayout.lineCount,
-            explicitLineHeightPx = if (tightLineHeightPx > 0) linePitchPx else 0f,
+            explicitLineHeightPx = if (lineHeightSpan is LineHeightSpan.Standard) linePitchPx else 0f,
         )
         allowVerticalScroll = decision.allowVerticalScroll
         if (isVerticalScrollBarEnabled != decision.allowVerticalScroll) {
@@ -290,8 +283,8 @@ internal fun syncGrowingField(
             growing.appliedTextAlign = -1
             growing.isFallbackLineSpacing = growing.savedFallbackLineSpacing
             growing.isElegantTextHeight = growing.savedElegantTextHeight
-            growing.clearTightLineHeightSpan()
-            growing.syncTightHint(node.placeholder, contentSized = false, tightPx = 0)
+            growing.clearLineHeightSpan()
+            growing.syncLineHint(node.placeholder)
             growing.setLineSpacing(0f, 1f)
             growing.isVerticalScrollBarEnabled = node.isFieldMultiline
             growing.overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
@@ -342,27 +335,20 @@ internal fun syncGrowingField(
         growing.appliedLineHeight = node.lineHeight
         growing.appliedFontSize = fSize
         growing.appliedTypeface = face
-        val pitch = node.lineHeight * density
-        val metrics = growing.paint.fontMetricsInt
-        val natural = metrics.descent - metrics.ascent
-        val gap = if (pitch > 0f) 0 else growing.paint.normalSpacingPx(metrics)
-        growing.linePitchPx = if (pitch > 0f) pitch else (natural + gap).toFloat()
-        val tightPx = resolveTightLineHeightPx(node.lineHeight, density, natural)
-        if (tightPx > 0) {
-            growing.setLineSpacing(0f, 1f)
-            if (growing.tightLineHeightPx != tightPx || growing.tightLineHeightSpan == null) {
-                growing.clearTightLineHeightSpan()
-                growing.tightLineHeightPx = tightPx
-                growing.tightLineHeightSpan = LineHeightSpan.Standard(tightPx)
-            }
-        } else {
-            growing.clearTightLineHeightSpan()
-            val addPx = computeLineSpacingAddPx(node.lineHeight, density, natural)
-            growing.setLineSpacing(addPx + gap, 1f)
+        val natural = growing.paint.fontMetricsInt.let { it.descent - it.ascent }
+        val normal = if (node.lineHeight > 0f) null else growing.paint.fontMetrics.run {
+            normalLine(ascent, descent, leading, density)
         }
+        val pitch = (normal?.height ?: node.lineHeight) * density
+        growing.linePitchPx = if (pitch > 0f) pitch else natural.toFloat()
+        val tightPx = resolveTightLineHeightPx(node.lineHeight, density, natural)
+        growing.clearLineHeightSpan()
+        growing.lineHeightSpan = normal ?: if (tightPx > 0) LineHeightSpan.Standard(tightPx) else null
+        val extra = if (tightPx > 0) 0f else computeLineSpacingAddPx(node.lineHeight, density, natural)
+        growing.setLineSpacing(extra, 1f)
     }
-    growing.ensureTightLineHeightSpan()
-    growing.syncTightHint(node.placeholder, contentSized = true, tightPx = growing.tightLineHeightPx)
+    growing.ensureLineHeightSpan()
+    growing.syncLineHint(node.placeholder)
     growing.refreshScrollState()
 }
 

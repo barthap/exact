@@ -3,9 +3,13 @@ package exact.android
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.text.Layout
+import android.text.Spannable
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
+import android.text.style.LineHeightSpan
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -228,15 +232,13 @@ open class TextMeasurer(
 ) {
     // Separate caches per thread: owner thread calls measure()/paintFor(); UI thread calls drawPaintFor().
     private val typefaces = HashMap<Long, Typeface>(16)
-    private class MeasuredPaint(val key: Long, val spacing: Float, val paint: TextPaint) {
-        val metrics = paint.fontMetrics
-    }
+    private class MeasuredPaint(val key: Long, val spacing: Float, val paint: LabelPaint)
 
     private val paints = HashMap<Long, MeasuredPaint>(32)
     private var lastPaint: MeasuredPaint? = null
     private val shortLine = CharArray(64)
     private val drawTypefaces = HashMap<Long, Typeface>(16)
-    private val drawPaints = HashMap<Long, TextPaint>(64)
+    private val drawPaints = HashMap<Long, LabelPaint>(64)
 
     private fun typefaceFor(cache: HashMap<Long, Typeface>, fontFamily: Int, weight: Int, italic: Boolean): Typeface {
         val clamped = weight.coerceIn(100, 900)
@@ -260,12 +262,7 @@ open class TextMeasurer(
     }
 
     private fun newPaint(size: Float, face: Typeface, tabularNums: Boolean, spacing: Float) =
-        TextPaint(TextPaint.ANTI_ALIAS_FLAG).also {
-            it.textSize = size * density
-            it.typeface = face
-            if (tabularNums) it.fontFeatureSettings = "tnum"
-            if (spacing != 0f) it.letterSpacing = spacing
-        }
+        LabelPaint(size * density, face, tabularNums, spacing, density)
 
     fun paintFor(
         fontSizeDp: Float,
@@ -334,10 +331,12 @@ open class TextMeasurer(
                 paint.getRunAdvance(chars, 0, n, 0, n, false, n)
             }
             if (natural <= width) {
-                val fm = entry.metrics
-                singleLineMetrics(natural, fm.ascent, fm.descent, lineHeight, density, out, fm.leading)
+                val fm = paint.metrics
+                val normal = if (lineHeight > 0f) null else paint.normal
+                singleLineMetrics(natural, fm.ascent, fm.descent, lineHeight, density, out, normal)
                 if (TEXT_BOX && maxLines < 0) {
-                    out[1] = (-fm.ascent + lineLeadingShiftPx(fm.ascent, fm.descent, lineHeight * density)) / density
+                    out[1] = normal?.baseline
+                        ?: ((-fm.ascent + lineLeadingShiftPx(fm.ascent, fm.descent, lineHeight * density)) / density)
                     out[2] = out[1]
                 }
                 return
@@ -349,31 +348,53 @@ open class TextMeasurer(
     internal fun layout(
         text: CharSequence, paint: TextPaint, widthPx: Int, lineHeight: Float, maxLines: Int,
         align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL, ellipsize: Boolean = maxLines > 1,
+        normal: LineHeightSpan? = lineSpan(text, paint, lineHeight),
     ): StaticLayout {
-        val builder = StaticLayout.Builder.obtain(text, 0, text.length, paint, widthPx.coerceAtLeast(1))
-            .setAlignment(align)
-            .setIncludePad(false)
-        if (maxLines > 0) {
-            builder.setMaxLines(maxLines)
-            if (ellipsize) builder.setEllipsize(TextUtils.TruncateAt.END)
+        val source = if (normal == null) text else (text as? Spannable ?: SpannableString(text)).apply {
+            setSpan(normal, 0, length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
         }
-        if (lineHeight.isFinite() && lineHeight > 0f) {
-            val pitch = (lineHeight * density).roundToInt()
-            val natural = paint.layoutAdvancePx(pitch)
-            if (natural > 0) builder.setLineSpacing((pitch - natural).toFloat(), 1f)
-        } else {
-            val gap = paint.normalSpacingPx(paint.fontMetricsInt)
-            if (gap > 0) builder.setLineSpacing(gap.toFloat(), 1f)
+        fun build(): StaticLayout {
+            val builder = StaticLayout.Builder.obtain(source, 0, text.length, paint, widthPx.coerceAtLeast(1))
+                .setAlignment(align)
+                .setIncludePad(false)
+            if (maxLines > 0) {
+                builder.setMaxLines(maxLines)
+                if (ellipsize) builder.setEllipsize(TextUtils.TruncateAt.END)
+            }
+            if (lineHeight.isFinite() && lineHeight > 0f) {
+                val pitch = (lineHeight * density).roundToInt()
+                val natural = paint.layoutAdvancePx(pitch)
+                if (natural > 0) builder.setLineSpacing((pitch - natural).toFloat(), 1f)
+            }
+            return builder.build()
         }
-        return builder.build()
+        val layout = build()
+        // StaticLayout asks for line metrics before it knows how much text the ellipsis hides.
+        if (INLINE_PARAGRAPHS && ellipsize && normal is ClampedLines) {
+            val last = layout.lineCount - 1
+            if (last >= 0 && layout.getEllipsisCount(last) > 0) {
+                normal.visibleEnd = layout.getLineStart(last) + layout.getEllipsisStart(last)
+                return build()
+            }
+        }
+        return layout
     }
+
+    private fun lineSpan(text: CharSequence, paint: TextPaint, lineHeight: Float): LineHeightSpan? =
+        if (lineHeight > 0f || text.isEmpty()) null else normalLines(text, paint)
+
+    internal open fun normalLines(text: CharSequence, paint: TextPaint): LineHeightSpan? = paint.normal
 
     protected fun measureLines(
         content: CharSequence, paint: TextPaint, widthPx: Int, lineHeight: Float, maxLines: Int, out: FloatArray,
     ) {
         val fm = paint.fontMetrics
         // JNI uses the sign bit of the line limit to request an alphabetic end edge.
-        val layout = layout(content, paint, widthPx, lineHeight, if (TEXT_BOX) maxLines and Int.MAX_VALUE else maxLines)
+        val limit = if (TEXT_BOX) maxLines and Int.MAX_VALUE else maxLines
+        val normal = lineSpan(content, paint, lineHeight)
+        val width = if (limit == 1 && normal == null && content is Spanned) Int.MAX_VALUE else widthPx
+        val ellipsize = limit > 1 || limit == 1 && width != Int.MAX_VALUE
+        val layout = layout(content, paint, width, lineHeight, limit, ellipsize = ellipsize, normal = normal)
         var widest = 0f
         for (i in 0 until layout.lineCount) {
             val lw = layout.getLineWidth(i)
@@ -389,9 +410,10 @@ open class TextMeasurer(
             fm.ascent,
             fm.descent,
             lineHeight,
-            content is android.text.Spanned,
+            content is Spanned,
             density,
             out,
+            normal != null,
         )
         if (TEXT_BOX && maxLines < 0 && layout.lineCount > 0) {
             val shift = lineLeadingShiftPx(fm.ascent, fm.descent, lineHeight * density)
@@ -401,10 +423,45 @@ open class TextMeasurer(
     }
 }
 
-// StaticLayout and EditText advance by integer ascent and descent. Round the
-// full font spacing once so separate rounding errors do not accumulate.
-internal fun TextPaint.normalSpacingPx(metrics: Paint.FontMetricsInt): Int =
-    if (metrics.leading > 0) (fontSpacing.roundToInt() - (metrics.descent - metrics.ascent)).coerceAtLeast(0) else 0
+internal interface ClampedLines : LineHeightSpan {
+    var visibleEnd: Int
+}
+
+private class LabelPaint(size: Float, face: Typeface, tabular: Boolean, spacing: Float, density: Float) :
+    TextPaint(ANTI_ALIAS_FLAG) {
+    init {
+        textSize = size
+        typeface = face
+        if (tabular) fontFeatureSettings = "tnum"
+        if (spacing != 0f) letterSpacing = spacing
+    }
+
+    val metrics = fontMetrics
+    val normal = normalLine(metrics.ascent, metrics.descent, metrics.leading, density)
+}
+
+internal val TextPaint.normal: NormalLine? get() = (this as? LabelPaint)?.normal
+
+internal fun normalLine(ascent: Float, descent: Float, leading: Float, density: Float): NormalLine? {
+    if (leading <= 0f) return null
+    val above = (-ascent / density).roundToInt()
+    val below = (descent / density).roundToInt()
+    val gap = (leading / density).roundToInt()
+    return NormalLine((above + below + gap).coerceAtLeast(1).toFloat(), (above + gap / 2).toFloat(), density)
+}
+
+internal class NormalLine(val height: Float, val baseline: Float, private val density: Float) : LineHeightSpan {
+    override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanTop: Int, top: Int, fm: Paint.FontMetricsInt) {
+        // Round each edge from the origin so a fractional pixel never accumulates across lines.
+        val row = (top / (height * density)).roundToInt()
+        fm.placeLine(top, (row * height + baseline) * density, (row + 1) * height * density)
+    }
+}
+
+internal fun Paint.FontMetricsInt.placeLine(top: Int, baseline: Float, bottom: Float) {
+    ascent = top - baseline.roundToInt()
+    descent = bottom.roundToInt() - top + ascent
+}
 
 internal fun TextPaint.layoutAdvancePx(pitch: Int): Int {
     val metrics = Paint.FontMetricsInt()
@@ -432,23 +489,23 @@ internal fun singleLineMetrics(
     lineHeight: Float,
     density: Float,
     out: FloatArray,
-    leadingPx: Float = 0f,
+    normal: NormalLine? = null,
 ) {
     val scale = if (density.isFinite() && density > 0f) density else 1f
     val explicit = lineHeight.isFinite() && lineHeight > 0f
-    val height = if (explicit) {
-        ceil(lineHeight)
-    } else {
-        ceil(((descentPx - ascentPx + leadingPx.coerceAtLeast(0f)) / scale).coerceAtLeast(0f))
+    val height = when {
+        explicit -> ceil(lineHeight)
+        normal != null -> normal.height
+        else -> ceil(((descentPx - ascentPx) / scale).coerceAtLeast(0f))
     }
-    val baselinePx = if (explicit) {
-        -ascentPx + lineLeadingShiftPx(ascentPx, descentPx, lineHeight * scale)
-    } else {
-        -ascentPx
+    val baseline = when {
+        explicit -> (-ascentPx + lineLeadingShiftPx(ascentPx, descentPx, lineHeight * scale)) / scale
+        normal != null -> normal.baseline
+        else -> -ascentPx / scale
     }
     out[0] = ceil((naturalWidthPx / scale).coerceAtLeast(0f))
     out[1] = height
-    out[2] = clampBaseline(baselinePx / scale, height)
+    out[2] = clampBaseline(baseline, height)
 }
 
 internal fun multilineMetrics(
@@ -463,8 +520,21 @@ internal fun multilineMetrics(
     styled: Boolean,
     density: Float,
     out: FloatArray,
+    hasLeading: Boolean = false,
 ) {
     val scale = if (density.isFinite() && density > 0f) density else 1f
+    out[0] = ceil((widestPx / scale).coerceAtLeast(0f))
+    if (hasLeading) {
+        // Restore a whole layout unit only if it paints at the same pixel.
+        fun logical(px: Int): Float {
+            val dp = px / scale
+            val whole = dp.roundToInt()
+            return if ((whole * scale).roundToInt() == px) whole.toFloat() else dp
+        }
+        out[1] = logical(layoutHeightPx)
+        out[2] = clampBaseline(logical(firstBaselinePx), out[1])
+        return
+    }
     val explicit = lineHeight.isFinite() && lineHeight > 0f
     val targetLinePx = if (explicit) lineHeight * scale else descentPx - ascentPx
     val heightPx = paragraphHeight(layoutHeightPx, lines, targetLinePx, explicit, styled)
@@ -475,13 +545,10 @@ internal fun multilineMetrics(
             layoutHeightPx / scale
         } else requested
     } else {
-        // StaticLayout omits extra spacing after the final line.
-        val lastGap = if (!explicit && lines > 0) spacingAddPx else 0f
-        ceil(((heightPx + lastGap) / scale).coerceAtLeast(0f))
+        ceil((heightPx / scale).coerceAtLeast(0f))
     }
     val shiftPx = if (explicit && !styled) lineLeadingShiftPx(ascentPx, descentPx, targetLinePx) else 0f
     val rawBaselinePx = if (lines > 0) firstBaselinePx.toFloat() + shiftPx else 0f
-    out[0] = ceil((widestPx / scale).coerceAtLeast(0f))
     out[1] = height
     out[2] = clampBaseline(rawBaselinePx / scale, height)
 }

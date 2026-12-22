@@ -532,10 +532,46 @@ struct MultilineLineHeightMain {
   static func fontLeading() {
     let font = UIFont(name: "ArialMT", size: 64)!
     let scale = UIScreen.main.scale
-    let pitch = font.ascender - font.descender + font.leading
+    let pitch = font.ascender.rounded() - font.descender.rounded() + font.leading.rounded()
+    let first = font.ascender.rounded() + floor(font.leading.rounded() / 2)
     check(font.leading > 1, "fixture needs visible leading")
     let view = SessionView()
     let label = TypographyLabel()
+    let editor = UITextView(frame: CGRect(x: 0, y: 0, width: 120, height: pitch))
+    editor.backgroundColor = .clear
+    editor.textContainerInset = .zero
+    editor.font = font
+    editor.text = "H"
+    applyEditorLineMetrics(editor, font, pitch, normal: true)
+    editor.layoutIfNeeded()
+    check(editor.sizeThatFits(editor.bounds.size).height == pitch && abs(inkBottom(editor, scale) - first) <= 1 / scale,
+      "growing field must share the label’s height and baseline")
+    for fonts in [[font, UIFont.systemFont(ofSize: 40)], [.systemFont(ofSize: 40), font]] {
+      let resources = TextMeasurementResources()
+      let runs = [ExactSceneMeasureRun(text_count: 1),
+        ExactSceneMeasureRun(style: ExactSceneResolvedStyle(family: 1), text_offset: 1, text_count: 1)]
+      let measured = runs.withUnsafeBufferPointer { buffer in
+        Array("HH".utf8).withUnsafeBufferPointer { bytes in
+          resources.measure(buffer, ExactSceneMeasureParagraph(), bytes, 120) {
+            fonts[Int($0.family)]
+          }
+        }
+      }
+      label.bounds = CGRect(x: 0, y: 0, width: 120, height: pitch)
+      for visible in 0...1 {
+        let pair = NSMutableAttributedString()
+        for i in 0...1 {
+          var attrs = lineAttributes(fonts[i], nil, .left)
+          attrs[.foregroundColor] = i == visible ? UIColor.black : UIColor.clear
+          pair.append(NSAttributedString(string: "H", attributes: attrs))
+        }
+        label.attributedText = pair
+        let bottom = inkBottom(label, scale)
+        check(abs(bottom - first) <= 1 / scale, "mixed run \(visible) ink \(bottom), expected \(first)")
+      }
+      check(measured.height == Float(pitch) && measured.baseline == Float(first),
+        "mixed line measured \(measured.height) at \(measured.baseline)")
+    }
     label.font = font
     let resources = TextMeasurementResources()
     for (text, clamp, lines) in [("H", 0, 1), ("H H H", 0, 3), ("H H H", 2, 2)] {
@@ -550,15 +586,15 @@ struct MultilineLineHeightMain {
       let expected = ceil(pitch * CGFloat(lines) * scale) / scale
       check(measured.height == Float(expected),
         "font leading for \(lines) lines measured \(measured.height), expected \(expected)")
-      check(measured.baseline == Float(font.ascender), "leading moved the first baseline")
+      check(measured.baseline == Float(first), "normal baseline")
       p.trim = SceneKernelTextBoxTrim.trimend.rawValue
       p.edge = SceneKernelTextBoxEdge.textalphabetic.rawValue
       let trimmed = trimMetrics(p, measured, font)
-      check(abs(CGFloat(trimmed.height) - (expected - pitch + font.ascender)) < 0.001,
+      check(abs(CGFloat(trimmed.height) - (expected - pitch + first)) < 0.001,
         "alphabetic trim retained the last line's gap")
       view.applyTypography(label, 1, text: text)
       label.bounds = CGRect(x: 0, y: 0, width: 80, height: expected)
-      let last = font.ascender + CGFloat(lines - 1) * pitch
+      let last = first + CGFloat(lines - 1) * pitch
       check(abs(inkBottom(label, scale) - inkBottom(label, scale, baseline: last)) <= 1 / scale,
         "font leading missing from the last drawn baseline")
     }
@@ -566,11 +602,12 @@ struct MultilineLineHeightMain {
 
   // Compare the last opaque row of the label with a Core Text line placed
   // directly at the expected baseline. Both have the same raster scale.
-  static func inkBottom(_ label: UILabel, _ scale: CGFloat, baseline: CGFloat? = nil) -> CGFloat {
+  static func inkBottom(_ view: UIView, _ scale: CGFloat, baseline: CGFloat? = nil) -> CGFloat {
     let format = UIGraphicsImageRendererFormat()
     format.scale = scale
     format.preferredRange = .standard
-    let image = UIGraphicsImageRenderer(size: label.bounds.size, format: format).image { renderer in
+    let image = UIGraphicsImageRenderer(size: view.bounds.size, format: format).image { renderer in
+      guard let label = view as? UILabel else { return view.layer.render(in: renderer.cgContext) }
       if let baseline {
         let context = renderer.cgContext
         context.translateBy(x: 0, y: baseline)
@@ -987,7 +1024,8 @@ fn multiline_line_height_measurement_matches_rendered_label() {
     let box_src = fs::read_to_string(repo_root().join("apple/swift/TextBox.swift")).unwrap();
     let selection =
         fs::read_to_string(repo_root().join("apple/swift/TextSelectionLayout.swift")).unwrap();
-    let typo_src = format!("{typo_src}\n{box_src}\n{selection}");
+    let lines = fs::read_to_string(repo_root().join("apple/fonts/NormalLines.swift")).unwrap();
+    let typo_src = format!("{typo_src}\n{box_src}\n{selection}\n{lines}");
     fs::write(&typo_path, &typo_src).unwrap();
     fs::write(&ts_path, &ts_src).unwrap();
     fs::write(&harness_path, HARNESS).unwrap();
@@ -1021,8 +1059,8 @@ fn multiline_line_height_measurement_matches_rendered_label() {
             "FAIL: trimmed height",
         ),
         (
-            "insets.map { CGFloat($0.top) + CGFloat($0.bottom) }",
-            "insets.map { _ in CGFloat.zero }",
+            "TextInsets(host, id).vertical",
+            "CGFloat.zero",
             "FAIL: padded text needs the full last line",
         ),
     ] {

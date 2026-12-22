@@ -161,7 +161,7 @@ fn run_swift_check(table_source: &str, tag: &str) -> std::process::Output {
     .unwrap();
     // The caller now validates the run before handing the table a slice.
     let (_, guard) = TEXT_MEASURE_TYPOGRAPHY
-        .split_once("if simple, let run = runs.first, ")
+        .split_once("if simple, let font = single, let run = runs.first, ")
         .expect("simple run guard");
     let (bounds, _) = guard.split_once('{').expect("simple run body");
     fs::write(&main_file, HARNESS.replace("RUN_BOUNDS", bounds.trim())).unwrap();

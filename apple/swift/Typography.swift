@@ -1,7 +1,7 @@
 import CoreText
 import UIKit
 
-// Size an explicit line in CSS pixels. Round the two font metrics separately,
+// Size a line in CSS pixels. Round the two font metrics separately,
 // then put the smaller half of the leading above the baseline. The line itself
 // keeps its fractional height, including when the leading is negative.
 func typographyBaseline(_ font: UIFont, _ height: CGFloat?) -> CGFloat {
@@ -9,11 +9,13 @@ func typographyBaseline(_ font: UIFont, _ height: CGFloat?) -> CGFloat {
   return floor((height + font.ascender.rounded() + font.descender.rounded()) / 2)
 }
 
-// UIKit omits leading from lineHeight. Sum at layout precision before
-// rounding to the display grid so an integral advance stays integral.
-func lineHeightWithLeading(_ font: UIFont) -> CGFloat {
-  CGFloat(Float(font.lineHeight + max(0, font.leading)))
+// Keep UIKit's native metrics for faces without a gap.
+func normalLineHeight(_ font: UIFont) -> CGFloat? {
+  guard font.leading > 0 else { return nil }
+  return font.ascender.rounded() - font.descender.rounded() + font.leading.rounded()
 }
+
+func mixedLines(_: some UILabel, _: UILabel, _: CGFloat, _: CGPoint?) -> (CGSize, CGFloat)? { nil }
 
 func lineAttributes(
   _ font: UIFont, _ height: CGFloat?, _ alignment: NSTextAlignment,
@@ -31,9 +33,6 @@ func lineAttributes(
     (p.minimumLineHeight, p.maximumLineHeight) = (height, height)
     // UIKit places the baseline one unrounded descent above the line bottom.
     attributes[.baselineOffset] = height + font.descender - typographyBaseline(font, height)
-  } else if font.leading > 0 {
-    p.minimumLineHeight = lineHeightWithLeading(font)
-    attributes[.baselineOffset] = p.minimumLineHeight - font.lineHeight
   }
   p.lineBreakStrategy = []
   if hyphenate { p.hyphenationFactor = 1 }
@@ -43,16 +42,21 @@ func lineAttributes(
 }
 
 @MainActor
-func applyEditorLineMetrics(_ editor: UITextView, _ font: UIFont, _ height: CGFloat?) {
-  let attributes = lineAttributes(font, height, editor.textAlignment)
+func applyEditorLineMetrics(
+  _ editor: UITextView, _ font: UIFont, _ height: CGFloat?, normal: Bool = false
+) {
+  // A normal paragraph already includes the gap. Keep its baseline offset for the caret and ink.
+  editor.textLayoutManager?.usesFontLeading = !normal
+  var attributes = lineAttributes(font, height, editor.textAlignment)
+  attributes.removeValue(forKey: .font)
   let range = NSRange(location: 0, length: editor.textStorage.length)
-  if let paragraph = attributes[.paragraphStyle] {
-    editor.textStorage.addAttribute(.paragraphStyle, value: paragraph, range: range)
-    editor.typingAttributes[.paragraphStyle] = paragraph
+  if !normal {
+    attributes.removeValue(forKey: .baselineOffset)
+    editor.textStorage.removeAttribute(.baselineOffset, range: range)
+    editor.typingAttributes.removeValue(forKey: .baselineOffset)
   }
-  // A baseline offset shortens TextKit's editor line fragment even with a fixed paragraph height.
-  editor.textStorage.removeAttribute(.baselineOffset, range: range)
-  editor.typingAttributes.removeValue(forKey: .baselineOffset)
+  editor.textStorage.addAttributes(attributes, range: range)
+  editor.typingAttributes.merge(attributes) { _, new in new }
 }
 
 // Keep soft break hints in the layout copy. The published string still owns
@@ -97,7 +101,7 @@ private func needsPrewrapHints(_ text: String) -> Bool {
   text.utf8.contains { $0 == 0x2F || $0 == 0x2D || $0 == 0x3A }
 }
 
-private struct TextInsets: Equatable {
+struct TextInsets: Equatable {
   init() {}
   #if NATIVE_HINTS
     private var edges = UIEdgeInsets.zero
@@ -108,10 +112,12 @@ private struct TextInsets: Equatable {
           bottom: CGFloat(row.bottom), right: CGFloat(row.right))
       }
     }
+    var vertical: CGFloat { edges.top + edges.bottom }
     var isEmpty: Bool { edges == .zero }
     func inset(_ bounds: CGRect) -> CGRect { bounds.inset(by: edges) }
   #else
     init(_: SessionView, _: UInt32) {}
+    var vertical: CGFloat { 0 }
     var isEmpty: Bool { true }
     func inset(_ bounds: CGRect) -> CGRect { bounds }
   #endif
@@ -164,7 +170,9 @@ class PlainTypographyLabel: UILabel {
   }
   fileprivate func drawParagraph(_ projected: UILabel?, in rect: CGRect) {
     var content = rect
-    let offset = fitParagraph(projected ?? self, &content)
+    let display = projected ?? self
+    if applied == nil, mixedLines(self, display, rect.width, rect.origin) != nil { return }
+    let offset = fitParagraph(display, &content)
     let context = offset == nil ? nil : UIGraphicsGetCurrentContext()
     if let offset, let context {
       context.saveGState()
@@ -361,7 +369,8 @@ extension SessionView {
     var attributes = cache.attrs[key]
     if attributes == nil {
       attributes = lineAttributes(
-        label.font, height, label.textAlignment, mode, spacing, dir, hyphenate: hyphenate)
+        label.font, height ?? normalLineHeight(label.font), label.textAlignment, mode, spacing, dir,
+        hyphenate: hyphenate)
       attributes?.merge(textDecoration(dec)) { _, new in new }
       if cache.attrs.count == 128 { cache.attrs.removeAll(keepingCapacity: true) }
       cache.attrs[key] = attributes

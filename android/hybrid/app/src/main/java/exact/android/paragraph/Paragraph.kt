@@ -1,14 +1,17 @@
 package exact.android
 
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.text.SpannableString
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextPaint
+import android.text.style.LineHeightSpan
 import android.text.style.MetricAffectingSpan
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 internal const val INLINE_PARAGRAPHS = true
 
@@ -37,6 +40,12 @@ internal class PlanTextMeasurer(density: Float, fonts: ExactFontRegistry?, shape
         measureLines(styledText(text, runs), paint, width, lineHeight, maxLines, out)
     }
 
+    override fun normalLines(text: CharSequence, paint: TextPaint): LineHeightSpan? {
+        if (text !is Spanned) return super.normalLines(text, paint)
+        val runs = text.getSpans(0, text.length, InlineStyle::class.java)
+        return if (runs.any { it.style.normal != null }) ParagraphLines(density) else null
+    }
+
     private fun styledText(text: String, runs: ByteArray): SpannableString {
         val result = SpannableString(text)
         val buf = ByteBuffer.wrap(runs).order(ByteOrder.LITTLE_ENDIAN)
@@ -56,7 +65,40 @@ internal class PlanTextMeasurer(density: Float, fonts: ExactFontRegistry?, shape
     }
 }
 
-internal class InlineStyle(private val style: TextPaint, private val decoration: Int = 0) : MetricAffectingSpan() {
+// StaticLayout calls this after breaking each line. Only runs on that line contribute.
+private class ParagraphLines(private val density: Float) : ClampedLines {
+    override var visibleEnd = Int.MAX_VALUE
+    private var bottom = 0f
+
+    override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanTop: Int, top: Int, fm: Paint.FontMetricsInt) {
+        val limit = minOf(end, visibleEnd.coerceAtLeast(start + 1))
+        val runs = (text as Spanned).getSpans(start, limit, InlineStyle::class.java)
+        val origin = if (bottom.roundToInt() == top) bottom else top.toFloat()
+        var height = 0f
+        var baseline = 0f
+        var leading = false
+        for (run in runs) {
+            val line = run.style.normal
+            if (line == null) {
+                val metrics = run.style.fontMetricsInt
+                height = maxOf(height, (metrics.descent - metrics.ascent).toFloat())
+                baseline = maxOf(baseline, -metrics.ascent.toFloat())
+            } else {
+                leading = true
+                height = maxOf(height, line.height * density)
+                baseline = maxOf(baseline, line.baseline * density)
+            }
+        }
+        if (leading || limit < end && height > 0) {
+            bottom = origin + height
+            fm.placeLine(top, origin + baseline, bottom)
+        } else {
+            bottom = origin + (fm.descent - fm.ascent)
+        }
+    }
+}
+
+internal class InlineStyle(val style: TextPaint, private val decoration: Int = 0) : MetricAffectingSpan() {
     override fun updateMeasureState(paint: TextPaint) {
         paint.textSize = style.textSize
         paint.letterSpacing = style.letterSpacing

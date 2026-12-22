@@ -11,6 +11,8 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.util.TypedValue
 import android.view.View.MeasureSpec
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -21,6 +23,7 @@ class LineHeightTest : Instrumentation() {
         val fonts = ExactFontRegistry(context.assets)
         val failures = mutableListOf<String>()
         for (density in listOf(1f, 1.5f, 2f, 2.625f, 2.75f, 2.875f, 3f, 3.5f, 4f)) {
+            normalLines(density, fonts, failures)
             for (registry in listOf(fonts, null)) {
                 val measurer = TextMeasurer(density, registry)
                 if (registry != null) {
@@ -43,6 +46,7 @@ class LineHeightTest : Instrumentation() {
                     check((gap > 0) == (registry != null && node.fontFamily == 8))
                     val frame = (node.height * density).roundToInt()
                     val width = node.width * density
+                    val normal = gap > 0 && node.lineHeight == 0f
                     val pitch = when {
                         node.lineHeight > 0f -> (node.lineHeight * density).roundToInt()
                         gap > 0 -> (node.fontSize * 1.5f * density).roundToInt()
@@ -57,6 +61,15 @@ class LineHeightTest : Instrumentation() {
                     } else {
                         checkLabel(draw, measurer, node, paint, density, frame, tight, failures)
                         checkNotNull(node.cachedLayout)
+                    }
+                    if (normal) {
+                        val (height, baseline) = if (field) 21 to 15 else 48 to 35
+                        val baselines = List(layout.lineCount) { layout.getLineBaseline(it) }
+                        val expected = List(lines) { ((height * it + baseline) * density).roundToInt() }
+                        if (frame != (height * lines * density).roundToInt() || frame != layout.height || baselines != expected) {
+                            failures.add("density=$density height=$frame layout=${layout.height} baselines=$baselines expected=$expected")
+                        }
+                        continue
                     }
                     val advance = if (tight && !field) pitch - gap else pitch
                     val correctPitch = (1 until layout.lineCount).all { i ->
@@ -74,6 +87,121 @@ class LineHeightTest : Instrumentation() {
         }
         val code = if (failures.isEmpty()) Activity.RESULT_OK else Activity.RESULT_CANCELED
         finish(code, Bundle().apply { putString("result", failures.joinToString("\n").ifEmpty { "passed" }) })
+    }
+
+    private fun normalLines(density: Float, fonts: ExactFontRegistry, failures: MutableList<String>) {
+        val measurer = PlanTextMeasurer(density, fonts, null)
+        val draw = CanvasPrimitives(density, measurer, ExactVectorRenderer(context.assets), ExactThemeState())
+        val out = FloatArray(3)
+        for ((size, pitch, baseline) in listOf(Triple(13, 20, 14), Triple(16, 25, 18), Triple(32, 48, 35), Triple(48, 72, 52))) {
+            val width = (size * density).roundToInt()
+            for (limit in listOf(0, 2)) {
+                val node = SceneNode(1).apply {
+                    text = if (limit == 0) "H H H H" else "H H H"
+                    fontSize = size.toFloat()
+                    fontFamily = 8
+                    maxLines = limit
+                    textFlags = 128
+                }
+                measurer.measure(node.text, node.fontSize, 400, 8, false, 0f, 0f, false, node.fontSize, limit, out)
+                val lines = if (limit == 0) 4 else 2
+                val bitmap = Bitmap.createBitmap(width, (lines * pitch * density).roundToInt(), Bitmap.Config.ARGB_8888)
+                draw.drawTextFast(Canvas(bitmap), node, width.toFloat(), Color.BLACK)
+                val layout = checkNotNull(node.cachedLayout)
+                if (out[1] != (lines * pitch).toFloat() || out[2] != baseline.toFloat() ||
+                    layout.height != bitmap.height || layout.lineCount != lines || (0 until lines).any {
+                        layout.getLineBaseline(it) != ((it * pitch + baseline) * density).roundToInt()
+                    }) {
+                    failures.add("wrapped $density size $size limit $limit measured ${out.toList()} layout ${layout.height}")
+                }
+                bitmap.recycle()
+            }
+            for (families in listOf(listOf(8), listOf(8, 9), listOf(9, 8))) {
+                val scene = SceneState()
+                val row = SceneNode(1).apply {
+                    fontFamily = families.first()
+                    fontSize = size.toFloat()
+                    kind = KIND_TEXT
+                    text = "H".repeat(families.size)
+                }
+                val bitmap = Bitmap.createBitmap(2 * width, (pitch * density).roundToInt(), Bitmap.Config.ARGB_8888)
+                if (families.size == 1) {
+                    measurer.measure(row.text, row.fontSize, 400, 8, false, 0f, 0f, false, 200f, 0, out)
+                    draw.drawTextFast(Canvas(bitmap), row, bitmap.width.toFloat(), Color.BLACK)
+                } else {
+                    val runs = ByteBuffer.allocate(36).order(ByteOrder.LITTLE_ENDIAN)
+                    row.children = intArrayOf(2, 3)
+                    for ((index, family) in families.withIndex()) {
+                        runs.putInt(index + 1).putFloat(row.fontSize).putShort(400).putShort(family.toShort())
+                            .put(0).put(0).putFloat(0f)
+                        scene.nodes[index + 2] = SceneNode(index + 2).apply {
+                            fontSize = row.fontSize
+                            fontFamily = family
+                            kind = KIND_TEXT
+                            text = "H"
+                        }
+                    }
+                    measurer.measureRuns(row.text, row.fontSize, 400, row.fontFamily, false, 0f, 0f, false, 200f, 0, out, runs.array())
+                    draw.drawParagraph(Canvas(bitmap), scene, row, bitmap.width.toFloat(), Color.BLACK)
+                    val split = FloatArray(3)
+                    val zero = measurer.paintFor(row.fontSize, 400, 9, false, false, 0f).fontMetricsInt
+                    val gapFree = zero.descent - zero.ascent
+                    val first = families.first() == 8
+                    val expectedBaseline = if (first) (baseline * density).roundToInt() else -zero.ascent
+                    runs.putInt(0, 2)
+                    for (limit in listOf(0, 1)) {
+                        val pair = if (limit == 0) "H H" else "HHHHHH"
+                        runs.putInt(18, pair.length)
+                        val offer = if (limit == 0) row.fontSize else row.fontSize * 1.8f
+                        measurer.measureRuns(pair, row.fontSize, 400, row.fontFamily, false, 0f, 0f, false,
+                            offer, limit, split, runs.array())
+                        val height = when {
+                            limit == 0 -> bitmap.height + gapFree
+                            first -> bitmap.height
+                            else -> gapFree
+                        }
+                        scene.nodes.getValue(2).text = pair.take(2)
+                        scene.nodes.getValue(3).text = pair.drop(2)
+                        row.maxLines = limit
+                        row.textFlags = if (limit == 0) 0 else 192
+                        draw.drawParagraph(Canvas(), scene, row, offer * density, Color.BLACK)
+                        val layout = checkNotNull(row.cachedLayout)
+                        if ((split[1] * density).roundToInt() != height || layout.height != height ||
+                            (split[2] * density).roundToInt() != expectedBaseline || layout.getLineBaseline(0) != expectedBaseline) {
+                            failures.add("split $density size $size order $families limit $limit " +
+                                "measured ${split.toList()} layout ${layout.height} expected $height/$expectedBaseline")
+                        }
+                    }
+                    val text = "HH HH HH HH"
+                    val mixed = ByteBuffer.allocate(8 * 18).order(ByteOrder.LITTLE_ENDIAN)
+                    for (i in 0 until 8) {
+                        val end = minOf(text.length, i / 2 * 3 + if (i % 2 == 0) 1 else 3)
+                        mixed.putInt(end).putFloat(row.fontSize).putShort(400).putShort(families[i % 2].toShort())
+                            .put(0).put(0).putFloat(0f)
+                    }
+                    val wrapped = FloatArray(3)
+                    measurer.measureRuns(text, row.fontSize, 400, row.fontFamily, false, 0f, 0f, false,
+                        size * 2f, 0, wrapped, mixed.array())
+                    if (wrapped[1] != 4f * pitch || wrapped[2] != baseline.toFloat()) {
+                        failures.add("mixed wrapped $density size $size order $families measured ${wrapped.toList()}")
+                    }
+                }
+                val advance = measurer.paintFor(row.fontSize, 400, 8, false, false, 0f).measureText("H")
+                for (i in families.indices) {
+                    val x = ((i + 0.5f) * advance).roundToInt()
+                    val ink = (0 until bitmap.height).lastOrNull { y ->
+                        (x - (advance / 2).toInt() until x + (advance / 2).toInt()).any {
+                            Color.alpha(bitmap.getPixel(it, y)) >= 128
+                        }
+                    }?.plus(1) ?: 0
+                    if (out[1] != pitch.toFloat() || out[2] != baseline.toFloat() ||
+                        kotlin.math.abs(ink - (baseline * density).roundToInt()) > 1) {
+                        failures.add("density $density size $size families $families run $i measured ${out.toList()} ink $ink")
+                    }
+                }
+                bitmap.recycle()
+            }
+        }
     }
 
     private fun checkLabel(

@@ -434,12 +434,12 @@ internal class CanvasPrimitives(
                     else -> 0f
                 }
                 val ascent = drawPaint.ascent()
-                val shiftPx = if (node.lineHeight.isFinite() && node.lineHeight > 0f) {
-                    lineLeadingShiftPx(ascent, drawPaint.descent(), node.lineHeight * density)
+                val baseline = if (node.lineHeight.isFinite() && node.lineHeight > 0f) {
+                    -ascent + lineLeadingShiftPx(ascent, drawPaint.descent(), node.lineHeight * density)
                 } else {
-                    0f
+                    drawPaint.normal?.let { it.baseline * density } ?: -ascent
                 }
-                canvas.drawText(node.text, tx, -ascent + shiftPx, drawPaint)
+                canvas.drawText(node.text, tx, baseline, drawPaint)
                 return
             }
         }

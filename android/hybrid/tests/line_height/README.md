@@ -5,6 +5,11 @@ run it. The JVM stub records the spacing requested from Android. This test
 reads the JNI scene frames and checks the actual baselines and layout heights
 of wrapped labels and content-sized textareas at nine densities.
 
+At 13, 16, 32 and 48 dp, compare the measured line box with the drawn
+baseline of each Poppins glyph. Put its gap-free copy beside it in both
+orders. Wrap the runs together and on separate lines, then check that a
+run hidden by a one-line clamp cannot change the visible line’s height.
+
 For nonnegative spacing, the frame must grow only as far as the layout
 requires. At 420 and 460 dpi the last word of the twenty-line Poppins label
 must fit, allowing antialiasing below half coverage. Tight labels must match
@@ -34,12 +39,12 @@ cp target/aarch64-linux-android/host-dev/libexact_android.so "$out/lib/arm64-v8a
 set --
 for file in "$host"/*.kt; do
     case "$file" in
-        */Tier2Shaper.kt|*/GrowingFieldStub.kt|*/ExactFontRegistryStub.kt) continue ;;
+        */ParagraphStub.kt|*/Tier2Shaper.kt|*/GrowingFieldStub.kt|*/ExactFontRegistryStub.kt) continue ;;
     esac
     set -- "$@" "$file"
 done
 kotlinc -jvm-target 17 -classpath "$sdk" -d "$out/test.jar" "$@" \
-    "$host/fields/GrowingField.kt" "$host/fonts/ExactFontRegistry.kt" \
+    "$host/paragraph/Paragraph.kt" "$host/fields/GrowingField.kt" "$host/fonts/ExactFontRegistry.kt" \
     "$host/dialogs/SheetDetentState.kt" "$probe/LineHeightTest.kt"
 d8 --lib "$sdk" --min-api 29 --output "$out" "$out/test.jar" "$KOTLIN_HOME/lib/kotlin-stdlib.jar"
 aapt2 link -I "$sdk" --manifest "$probe/AndroidManifest.xml" -A "$out/assets" -o "$out/test.apk"

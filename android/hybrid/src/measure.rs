@@ -275,7 +275,17 @@ impl<M: AndroidMeasure> StyledPlatform for CachedMeasure<M> {
             AxisOffer::MinContent if !nowrap => self.cached(r, 0., 0),
             AxisOffer::Definite(w) if limit != 1 => self.cached(r, w, limit),
             AxisOffer::Definite(w) => {
-                let mut line = self.cached(r, f32::INFINITY, 1);
+                // A clamped paragraph can hide the run that sets its line height.
+                let offer = if cfg!(feature = "inline-text")
+                    && p.line_clamp == 1
+                    && r.runs.len() > 1
+                    && p.strut.line_height.is_none()
+                {
+                    w
+                } else {
+                    f32::INFINITY
+                };
+                let mut line = self.cached(r, offer, 1);
                 line.width = line.width.min(w.max(0.0));
                 line
             }
