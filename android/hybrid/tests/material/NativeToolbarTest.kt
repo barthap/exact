@@ -206,6 +206,24 @@ class NativeToolbarTest {
             sync()
             assertTrue(s.nodes.getValue(1).nativeControl)
             assertNotSame(back, actions.getChildAt(actions.childCount - 1))
+            val parent = SceneNode(7).apply {
+                flags = FLAG_SCROLLS
+                width = 360f
+                height = 640f
+                children = s.roots
+            }
+            s.nodes[7] = parent
+            s.roots = intArrayOf(7)
+            row.parentId = 7
+            sync()
+            assertSame(bar, page.getChildAt(0))
+            parent.contentHeight = 1000f
+            sync()
+            assertEquals(0, page.childCount)
+            assertFalse(s.nodes.getValue(1).nativeControl)
+            parent.contentHeight = parent.height
+            sync()
+            assertTrue(s.nodes.getValue(1).nativeControl)
             row.role = ROLE_NONE
             s.indexToolbar(row)
             sync()

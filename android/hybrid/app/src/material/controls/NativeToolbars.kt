@@ -82,9 +82,14 @@ internal class NativeToolbars(
 
     private fun bounds(node: SceneNode): Rect? {
         if (!isCanvasTargetLive(scene, node.id, node.generation) || scene.isEffectivelyAxHidden(node.id) ||
-            !placement.resolve(scene, node, 0, density) || placement.port != 0 ||
+            !placement.resolve(scene, node, 0, density) ||
             placement.left > 0f || placement.top > 0f ||
             placement.right < node.width || placement.bottom < node.height) return null
+        var ancestor = scene.nodes[placement.port]
+        while (ancestor != null) {
+            if (ancestor.canScrollX || ancestor.canScrollY) return null
+            ancestor = scene.nodes[ancestor.parentId]
+        }
         val x = placement.x
         val y = placement.y
         if (scene.coveredByLaterSibling(node.id, x, y, x + node.width, y + node.height)) return null
