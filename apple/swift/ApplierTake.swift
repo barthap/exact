@@ -111,6 +111,13 @@ extension SessionView {
     #if FIELD
       let queuedEdits = fieldEditsQueued(session)
     #endif
+    #if CAPTURED_SHOWN
+      // Only this prefix can settle here. UIKit can drain more inputs during apply.
+      var drained = settledRuns
+      while drained < postedRuns, !exact_session_has_posted_run(session, postedRuns - drained) {
+        drained += 1
+      }
+    #endif
     drainHapticCommands(self)
     drainDeliveryChecks(self)
     drainClipboardWrites(self)
@@ -133,6 +140,9 @@ extension SessionView {
         opening?.finish(error.isEmpty ? .presented : .refused(error))
       #endif
       if error.isEmpty {
+        #if CAPTURED_SHOWN
+          settledRuns = drained
+        #endif
         settleFoldDisplay(self)
         syncTestIdentifiers(session)
         guard hatchSessionAlive(self, session) else { return }
@@ -243,6 +253,9 @@ extension SessionView {
       #endif
       return
     }
+    #if CAPTURED_SHOWN
+      settledRuns = drained
+    #endif
     observeLaunchCommit(self, revision.header.revision)
     markDeliveryFirstPixel(self)
     syncTestIdentifiers(session)
@@ -484,9 +497,7 @@ extension SessionView {
       if delivered && activation { activateNativeModules(self) }
       let ibexDelivered = pumpIbexCarrier(self)
       self.worked("input-turn", 0)
-      #if CAPTURED_SHOWN || CANVAS_FIELD_EVENTS
-        self.fieldCompletionDidRun(session)
-      #endif
+      self.fieldCompletionDidRun(session)
       #if FIELD
         // A layout report can drain an edit without taking its revision.
         if !self.dirtyFields.isEmpty { publish = true }
@@ -503,13 +514,22 @@ extension SessionView {
       if delivered && observeClose { self.recordListCloseWake() }
       self.drainWindowIntents()
       reconcileRefreshHost(self, refreshTurn)
-      completion?(ready && delivered && self.session == session)
+      let current = self.session == session
+      #if CAPTURED_SHOWN
+        let settled = current && self.settledRuns > 0
+        if settled { self.settledRuns -= 1 }
+      #else
+        let settled = false
+      #endif
       #if FIELD || CAPTURED_SHOWN
-        self.postedRuns -= 1
-        #if FIELD && (CAPTURED_SHOWN || CANVAS_FIELD_EVENTS)
-          if !needsTake { self.settleFields() }
-          self.fieldCompletionInputsDrained(self.postedRuns)
-        #endif
+        if current { self.postedRuns -= 1 }
+      #endif
+      // A dropped tap has no more paint to wait for. A menu still requires delivery.
+      completion?((current && ready && delivered) || (settled && menu == 0))
+      #if FIELD && (CAPTURED_SHOWN || CANVAS_FIELD_EVENTS)
+        guard self.session == session else { return }
+        if !needsTake { self.settleFields() }
+        self.fieldCompletionInputsDrained(self.postedRuns)
       #endif
       #if DEVELOPMENT
         if self.presentationIsSettled { self.afterPresentation?() }

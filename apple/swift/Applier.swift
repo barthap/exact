@@ -212,7 +212,9 @@ final class SessionView: UIView {
   #if AUTHORED_INERT && RESIDENT && !CANVAS
     var authoredInert: Bool?
   #endif
-  #if FIELD || CAPTURED_SHOWN
+  #if CAPTURED_SHOWN
+    var postedRuns = 0, settledRuns = 0
+  #elseif FIELD
     var postedRuns = 0
   #endif
   #if FIELD
@@ -795,7 +797,9 @@ final class SessionView: UIView {
       dirtyFields.removeAll()
       composingFields.removeAll()
     #endif
-    #if FIELD || CAPTURED_SHOWN
+    #if CAPTURED_SHOWN
+      (postedRuns, settledRuns) = (0, 0)
+    #elseif FIELD
       postedRuns = 0
     #endif
     detachAllGestureBridges()

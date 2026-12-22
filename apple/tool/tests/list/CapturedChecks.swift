@@ -11,7 +11,14 @@ func capturedInputChecks(_ container: UIView, frame: CGRect) async {
       try await checkShown(
         "text", in: container, frame: frame, failures: &failures, observations: &observations)
     #endif
+    #if IMAGES
+      try await checkImagePress(in: container, frame: frame, failures: &failures)
+    #endif
     #if CLOCK
+      for timing in PressTiming.allCases {
+        try await checkPressTiming(timing, in: container, frame: frame, failures: &failures)
+      }
+      try await checkEmptyPress(in: container, frame: frame, failures: &failures)
       try await checkClock(
         in: container, frame: frame, failures: &failures, observations: &observations)
       try await checkLiveClock(
@@ -49,7 +56,7 @@ private func settle(_ host: SessionView) async throws {
   let until = DispatchTime.now() + .seconds(2)
   repeat {
     try await Task.sleep(nanoseconds: 20_000_000)
-    #if FIELD
+    #if FIELD || CAPTURED_SHOWN
       if host.postedRuns != 0 { continue }
     #endif
     if let snapshot = host.snapshot, snapshot.header.revision != 0,
@@ -61,7 +68,7 @@ private func settle(_ host: SessionView) async throws {
   throw NSError(domain: "UIKit did not acknowledge the fixture", code: 1)
 }
 
-private func state(_ view: SessionView) throws -> (turns: Int, revision: UInt64) {
+private func state(_ view: SessionView) throws -> (turns: Int, revision: UInt64, presses: Int) {
   guard let raw = view.session, let snapshot = view.snapshot else {
     throw NSError(domain: "missing fixture session or snapshot", code: 1)
   }
@@ -73,7 +80,12 @@ private func state(_ view: SessionView) throws -> (turns: Int, revision: UInt64)
   guard let turns = value?["turns"] as? [[String: Any]] else {
     throw NSError(domain: "missing fixture turns", code: 1)
   }
-  return (turns.count, snapshot.header.revision)
+  let presses = turns.filter { turn in
+    let event = (turn["cause"] as? [String: Any])?["Event"] as? [String: Any]
+    let shown = event?["Shown"] as? [String: Any]
+    return event?["Press"] != nil || (shown?["input"] as? [String: Any])?["Press"] != nil
+  }
+  return (turns.count, snapshot.header.revision, presses.count)
 }
 
 private func target(_ host: SessionView, kind: String) throws -> ExactSceneTarget {
@@ -194,7 +206,207 @@ private func checkShown(
   #endif
 }
 
+@MainActor
+private func runCallbacks(holding frame: CFRunLoopObserver) async {
+  CFRunLoopRemoveObserver(CFRunLoopGetMain(), frame, .commonModes)
+  defer { CFRunLoopAddObserver(CFRunLoopGetMain(), frame, .commonModes) }
+  await withCheckedContinuation { done in
+    DispatchQueue.main.async { done.resume() }
+  }
+}
+
+#if IMAGES
+  @MainActor
+  private func checkImagePress(
+    in container: UIView, frame: CGRect, failures: inout [String]
+  ) async throws {
+    let host = testHost(in: container, frame: frame)
+    defer {
+      host.dispose()
+      host.removeFromSuperview()
+    }
+    try await settle(host)
+    guard let raw = host.session,
+      let first = try host.snapshot?.shown(target(host, kind: "press"))
+    else { throw NSError(domain: "missing image button", code: 1) }
+    let before = try state(host)
+    var released: [Bool] = []
+    host.deliverPress(first) { released.append($0) }
+    guard exact_session_has_posted_run(raw, 1),
+      exact_session_resize(
+        raw, Float(host.viewport.width - 1), Float(host.viewport.height), host.font)
+    else { throw NSError(domain: "could not resize after posting the image tap", code: 1) }
+    host.take()
+    guard let held = host.acknowledgement, let scene = host.snapshot else {
+      throw NSError(domain: "image resize did not publish", code: 1)
+    }
+    // The image companion parks the tap through resize. The core host drains it.
+    let opened = scene.nodes.contains(where: { scene.text($0.node) == "Opened: true" })
+    if exact_session_has_posted_run(raw, 1) == opened {
+      failures.append("image queue disagrees with the visible result of resize")
+    }
+    await runCallbacks(holding: held)
+    if released != [opened] || host.acknowledgement !== held || host.postedRuns != 0
+      || host.settledRuns != 0
+    {
+      failures.append("image opened \(opened) on resize and released \(released)")
+    }
+    try await settle(host)
+    guard let shown = host.snapshot, try state(host).presses == before.presses + 1,
+      shown.nodes.contains(where: { shown.text($0.node) == "Opened: true" })
+    else { throw NSError(domain: "the image tap did not open the image once", code: 1) }
+  }
+#endif
+
 #if CLOCK
+  private enum PressTiming: String, CaseIterable {
+    case afterApply, duringApply, whileHeld, wake, scroll, staleGeneration, callbackTake
+  }
+
+  private final class RemovalProbe: UIView {
+    var removed: (() -> Void)?
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      if window == nil { removed?() }
+    }
+  }
+
+  @MainActor
+  private func checkPressTiming(
+    _ timing: PressTiming, in container: UIView, frame: CGRect, failures: inout [String]
+  ) async throws {
+    let host = testHost(in: container, frame: frame)
+    defer {
+      host.dispose()
+      host.removeFromSuperview()
+    }
+    try await settle(host)
+    let wake = timing == .wake ? try await arm(host) : nil
+    let button = try target(host, kind: "press")
+    let search = try target(host, kind: "text")
+    guard let raw = host.session, var first = host.snapshot?.shown(button),
+      let field = host.views[search.node] as? UITextField, field.window != nil
+    else { throw NSError(domain: "missing search controls before resize", code: 1) }
+    let width = Float(host.viewport.width)
+    func resize(_ w: Float) -> Bool {
+      exact_session_resize(raw, w, Float(host.viewport.height), host.font)
+    }
+    var released: [Bool] = []
+    func tap(_ shown: ShownTarget) { host.deliverPress(shown) { released.append($0) } }
+    let stale = timing == .staleGeneration
+    if stale { first.target.generation &+= 1 }
+    let before = try state(host)
+    tap(first)
+    guard exact_session_has_posted_run(raw, 1) else {
+      throw NSError(domain: "first tap did not queue", code: 1)
+    }
+    if timing == .callbackTake {
+      field.text = "pending edit"
+      field.sendActions(for: .editingChanged)
+      guard exact_session_has_posted_run(raw, 2), !host.dirtyFields.isEmpty else {
+        throw NSError(domain: "missing the edit behind the tap", code: 1)
+      }
+    }
+    if let wake {
+      fixtureUptime.withValue(wake.due) { host.wake.fire(host, wake, now: wake.due) }
+    } else if timing == .scroll {
+      guard let scene = host.snapshot,
+        let list = scene.nodes.first(where: { host.views[$0.node] is UIScrollView })
+      else { throw NSError(domain: "missing list for scroll", code: 1) }
+      let h = scene.header
+      var target = ExactSceneTarget(
+        revision: h.revision, node: list.node, generation: list.generation)
+      guard exact_session_scrolled(raw, h.session, h.generation, &target, 12, 60, true) else {
+        throw NSError(domain: host.sessionError(), code: 1)
+      }
+    } else if !resize(width - 1) {
+      throw NSError(domain: host.sessionError(), code: 1)
+    }
+    guard !exact_session_has_posted_run(raw, 1) else {
+      throw NSError(domain: "first tap still queued after \(timing.rawValue)", code: 1)
+    }
+    if timing == .callbackTake {
+      // The pending edit makes the first callback take the drained revision itself.
+      try await settle(host)
+      if released != [true] || host.settledRuns != 0 || field.window != nil
+        || host.snapshot?.header.revision == before.revision
+      {
+        failures.append("tap published by its callback released \(released)")
+      }
+      return
+    }
+
+    var drainedDuringApply = false
+    let probe = RemovalProbe()
+    if timing == .duringApply {
+      // UIKit can report a new viewport synchronously while applying the first tap.
+      field.addSubview(probe)
+      probe.removed = {
+        drainedDuringApply =
+          exact_session_has_posted_run(raw, 1) && resize(width - 2)
+          && !exact_session_has_posted_run(raw, 1)
+      }
+      tap(first)
+    }
+    if wake == nil { host.take() }
+    probe.removed = nil
+    guard let held = host.acknowledgement, drainedDuringApply == (timing == .duringApply),
+      host.views.values.contains(where: { $0 is UITextField }) == stale
+    else { throw NSError(domain: "wrong search state or drain during \(timing.rawValue)", code: 1) }
+    if !stale && timing != .duringApply {
+      guard let next = try host.snapshot?.shown(target(host, kind: "press")) else {
+        throw NSError(domain: "missing second press after \(timing.rawValue)", code: 1)
+      }
+      tap(next)
+      if timing == .whileHeld {
+        guard resize(width - 2), !exact_session_has_posted_run(raw, 1) else {
+          throw NSError(domain: "held resize did not drain the second tap", code: 1)
+        }
+        host.take()
+      }
+    }
+    await runCallbacks(holding: held)
+    let presses = try state(host).presses - before.presses
+    if presses != (stale ? 0 : 2) || released != (stale ? [true] : [true, false])
+      || host.acknowledgement !== held || host.postedRuns != 0 || host.settledRuns != 0
+    {
+      failures.append("\(timing.rawValue) delivered \(presses) presses and released \(released)")
+    }
+    try await settle(host)
+  }
+
+  @MainActor
+  private func checkEmptyPress(in container: UIView, frame: CGRect, failures: inout [String])
+    async throws
+  {
+    let host = testHost(in: container, frame: frame)
+    defer {
+      host.dispose()
+      host.removeFromSuperview()
+    }
+    try await settle(host)
+    try hold(host, kind: "press").deliver(to: host)
+    try await settle(host)
+    guard let raw = host.session,
+      let next = try host.snapshot?.shown(target(host, kind: "press"))
+    else { throw NSError(domain: "missing button for the empty press", code: 1) }
+    var result: [Bool] = []
+    host.deliverPress(next) { result.append($0) }
+    var recorded = false
+    var delivered = false
+    guard exact_session_run_shown_with_delivery(raw, &recorded, &delivered), delivered else {
+      throw NSError(domain: "second close press did not reach the app", code: 1)
+    }
+    host.take()
+    guard host.acknowledgement == nil, host.sessionError().isEmpty else {
+      throw NSError(domain: "closing an already closed field produced a frame or error", code: 1)
+    }
+    try await settle(host)
+    if result != [true] || host.settledRuns != 0 {
+      failures.append("empty press released \(result)")
+    }
+  }
+
   private let fixtureUptime = TaskLocal<Double>(wrappedValue: 1_000_000_000_000)
 
   @MainActor

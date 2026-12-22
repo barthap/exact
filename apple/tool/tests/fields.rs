@@ -199,7 +199,7 @@ fn the_queue_question_immediately_follows_the_take_entry() {
                 "    #if FIELD\n",
                 "      let queuedEdits = fieldEditsQueued(session)\n",
                 "    #endif\n",
-                "    drainHapticCommands(self)\n"
+                "    #if CAPTURED_SHOWN\n"
             ))
             && field.split_once(helper).is_some_and(|(_, body)| {
                 body.starts_with(concat!(

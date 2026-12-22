@@ -274,12 +274,12 @@ extension MotionHost: AppleKeyframeTracks {
   }
 
   final class FillRelease: NSObject, CAAnimationDelegate {
-    var published = false
-    func complete(_ applied: Bool) { published = applied }
+    var settled = false
+    func complete(_ settled: Bool) { self.settled = settled }
   }
 
-  // A scroll view can deliver down and up together. Hold the pressed model
-  // for one frame on a quick tap without delaying activation.
+  // A scroll view can deliver down and up together. Keep a quick tap visible for
+  // one frame and hold its fill through any outstanding input layout.
   @MainActor struct PressAnimation {
     let animated: Bool
     let release: CFTimeInterval?
@@ -343,7 +343,7 @@ extension MotionHost: AppleKeyframeTracks {
             DispatchQueue.main.async { [weak layer, weak session] in
               guard let layer, let session, owns(layer), Self.reconcileFill(layer) else { return }
               // A sheet can hold its own frame open after the tap has already taken effect.
-              if !pending.published, !waitedForLayout, session.acknowledgement != nil {
+              if !pending.settled, !waitedForLayout, session.acknowledgement != nil {
                 return resume(layer, session, waitedForLayout: true)
               }
               anim.delegate = nil
