@@ -1413,13 +1413,13 @@ pub fn input_refusal(app: &Path, host: Option<&str>, path: &Path, reason: &str) 
     }
     let mut outside = PathBuf::new();
     if relative.is_none() {
-        for base in root.ancestors() {
-            if let Ok(suffix) = path.strip_prefix(base) {
-                outside.push(suffix);
-                break;
-            }
-            outside.push("..");
-        }
+        let shared = root
+            .components()
+            .zip(path.components())
+            .take_while(|(from, to)| from == to)
+            .count();
+        outside.extend(root.components().skip(shared).map(|_| ".."));
+        outside.push(path.components().skip(shared).collect::<PathBuf>());
     }
     Refusal::Compile(format!(
         "the edited app does not compile: {}: {reason}. Restore the named source file or make it readable.",
