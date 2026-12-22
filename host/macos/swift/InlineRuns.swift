@@ -67,7 +67,8 @@ struct MacInlineRuns: Hashable {
           runs.append(
             Run(
               font: font, spacing: spacing, decoration: span?.decoration ?? style?.decoration ?? 0,
-              backgroundLight: paint?.background_light ?? 0, backgroundDark: paint?.background_dark ?? 0,
+              backgroundLight: paint?.background_light ?? 0,
+              backgroundDark: paint?.background_dark ?? 0,
               light: ink?.light ?? (link == nil ? nil : 0x0066_CCFF),
               dark: ink?.dark ?? (link == nil ? nil : 0x409C_FFFF), link: link))
         }

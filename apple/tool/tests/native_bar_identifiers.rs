@@ -599,7 +599,17 @@ import UIKit
 
 enum SceneTable { case invocation, authored, dialogpart, contextmenu }
 enum SceneRole { case menu, none, menuitemradio, group }
-final class SceneButton: UIButton {}
+final class SceneButton: UIButton {
+  // A spawned UIKit process accepts the callback but has no accessibility client to read it.
+  private var valueBlock: AXStringReturnBlock?
+  override var accessibilityValueBlock: AXStringReturnBlock? {
+    get { valueBlock }
+    set {
+      super.accessibilityValueBlock = newValue
+      valueBlock = newValue
+    }
+  }
+}
 enum SceneFlag { static let disabled: UInt32 = 1, authoredInert: UInt32 = 2 }
 enum SceneState { static let displayNone: UInt32 = 1, checked: UInt32 = 2 }
 enum Event { case activate, contextmenu }
@@ -853,6 +863,7 @@ final class SessionView: UIView {
     bindButtonMenu(host, button, scene.node(10))
     bindButtonMenu(host, button, nil)
     check(button.menu == nil && !button.showsMenuAsPrimaryAction, "a retired button kept its menu")
+    check(button.accessibilityValueBlock == nil, "a retired button kept its checked value")
     button.removeFromSuperview()
     host.views[10] = nil
     scene.binding = 2

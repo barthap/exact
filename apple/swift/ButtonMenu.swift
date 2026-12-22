@@ -28,7 +28,8 @@ func bindButtonMenu(_ host: SessionView, _ view: UIView, _ node: ExactSceneNode?
       return scene.children(target).first { child in
         let state: ExactSceneAuthored? = scene.row(child, .authored)
         return scene.role(child) == .menuitemradio
-          && (state?.state ?? 0) & (SceneState.displayNone | SceneState.checked) == SceneState.checked
+          && (state?.state ?? 0) & (SceneState.displayNone | SceneState.checked)
+            == SceneState.checked
       }.map { scene.name($0) }
     }
   }
@@ -47,7 +48,8 @@ func buttonMenuElements(_ host: SessionView?, _ button: SceneButton?) -> [UIMenu
     let target = menuTarget(snapshot, id), let menu = snapshot.node(target)
   else { return [] }
   let opening = snapshot.header
-  return menuElements(host, snapshot, menu, allowsGroup: false, trigger: id) { [weak host, weak button] live in
+  return menuElements(host, snapshot, menu, allowsGroup: false, trigger: id) {
+    [weak host, weak button] live in
     guard let host, let button, button.isEnabled, host.views[id] === button,
       live.header.session == opening.session, live.header.generation == opening.generation
     else { return false }
@@ -84,7 +86,7 @@ func menuElements(
     // current face on opening so badges and clipping follow the live view.
     let lines = title.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
     let label = String(lines[0])
-    func triggerImage() -> UIImage? {
+    @MainActor func triggerImage() -> UIImage? {
       guard let trigger, !label.isEmpty, snapshot.children(child).count == 1 else { return nil }
       if let barImage {
         return snapshot.children(trigger).contains { snapshot.name($0) == label } ? barImage : nil

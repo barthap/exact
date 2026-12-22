@@ -604,7 +604,8 @@ class SceneImageView: SceneIdentifiedView, MacBorderSurface {
     var cfg = NSImage.SymbolConfiguration(pointSize: drawing.pointSize, weight: drawing.weight)
     if let paint = drawing.paint { cfg = cfg.applying(paint) }
     guard
-      let img = catalog ?? NSImage(systemSymbolName: symbolName, accessibilityDescription: axLabel)?
+      let img = catalog
+        ?? NSImage(systemSymbolName: symbolName, accessibilityDescription: axLabel)?
         .withSymbolConfiguration(cfg)
     else {
       if currentImage == nil { onNatural?(nil) }
@@ -615,7 +616,8 @@ class SceneImageView: SceneIdentifiedView, MacBorderSurface {
     // Preserve untinted catalog colors. Only SF Symbols default to adaptive ink.
     var effectiveTint = drawing.tint
     if catalog == nil && effectiveTint == nil {
-      effectiveTint = drawing.appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+      effectiveTint =
+        drawing.appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         ? Self.darkSymbolInk : Self.lightSymbolInk
     }
     if let cg = symbolBitmap(
