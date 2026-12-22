@@ -70,6 +70,24 @@ mod native {
         show(display, Up(x, y));
     }
 
+    #[test]
+    fn seeded_directwrite_repaints_ranges_on_cached_text() {
+        let program = compile(super::MATCHES).with_directwrite();
+        let mut view = Display::open(&program, (380, 140), 96, || {}).unwrap();
+        for (dark, color) in [(false, 0xff00ff00), (true, 0xffff0000)] {
+            view.host.set_dark(dark);
+            let marked = |v: &mut Display| {
+                let pixels = &show(v, Expose).frame.pixels;
+                assert!(!pixels[380 * 88..].contains(&color));
+                pixels[380 * 36..].iter().position(|&p| p == color).unwrap() % 380
+            };
+            let first = marked(&mut view);
+            click(&mut view, 30, 18);
+            assert!(marked(&mut view) > first);
+            click(&mut view, 30, 18);
+        }
+    }
+
     fn colored(frame: &Frame) -> bool {
         frame.pixels.iter().any(|pixel| {
             let [_, r, g, b] = pixel.to_be_bytes();
@@ -567,4 +585,52 @@ fn seeded_hidden_text_clips_its_own_ink() {
         .host
         .stage_native(Vec::new(), &mut capture, |_| Default::default());
     assert_eq!(capture.0, [(150, 150), (150, 240)]);
+}
+
+const MATCHES: &str = r##"component App:
+  state first = true
+  action move:
+    first = !first
+  view:
+    column background-color="#ffffff" width=380:
+      button "Next" width=80 height=36 press=move
+      text width=356 height=52 font-size=18 white-space="pre-wrap":
+        text "🌊 "
+        text "Ticket" background-color=(first ? "light-dark(#00ff00,#ff0000)" : "transparent")
+        text " to town, "
+        text "Ticket" background-color=(first ? "transparent" : "light-dark(#00ff00,#ff0000)")
+      text "🌊 Ticket to town, Ticket" width=356 height=52 font-size=18 white-space="pre-wrap"
+"##;
+
+#[test]
+fn seeded_inline_background_moves_without_reflow() {
+    use exact_windows::{Display, Input::*};
+    let wrapped = MATCHES
+        .replace("pre-wrap", "normal")
+        .replace("356", "128")
+        .replace("🌊 ", "🌊   ");
+    for source in [MATCHES, &wrapped] {
+        let program = compile(source);
+
+        let mut view = Display::open(&program, (380, 140), 96, || {}).unwrap();
+        let paint = |v: &mut Display| {
+            v.dispatch(Expose, |f, _| Ok(f)).unwrap();
+            let pixels = &v.host.presented().unwrap().frame.pixels;
+            let (marked, plain) = pixels[380 * 36..].split_at(380 * 52);
+            assert!(plain.contains(&0xff000000));
+            assert!(marked
+                .iter()
+                .zip(plain)
+                .all(|(&a, &b)| a == b || (a == 0xff00ff00 && b == 0xffffffff)));
+            marked
+                .iter()
+                .position(|&p| p == 0xff00ff00)
+                .expect("missing inline background")
+        };
+        let first = paint(&mut view);
+        for input in [Down(30, 18), Up(30, 18)] {
+            view.dispatch(input, |f, _| Ok(f)).unwrap();
+        }
+        assert!(paint(&mut view) > first);
+    }
 }

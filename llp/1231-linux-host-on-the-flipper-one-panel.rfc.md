@@ -117,6 +117,10 @@ These are the system interface's own rules, from its guide to writing an app (`d
     (`seeded_backdrop_matches_two_opaque_mattes_for_text_and_translucent_layers`).
   - A window can pair its own measurer with a [native label painter](../host/linux/src/paint.rs).
     Hand it the inherited clip and ink at the label's place in paint order.
+    When passive text runs share one layout box, paint the paragraph once.
+    Carry background ranges in displayed bytes after resolving white space.
+    Moving the fill between repeated words leaves every glyph in place
+    (`seeded_inline_background_moves_without_reflow`).
     A button title follows the border and precedes focus inversion. The
     [Windows reference](1197-the-windows-host-in-exact3.rfc.md) uses this
     path for both software and device frames. Project each logical edge to the

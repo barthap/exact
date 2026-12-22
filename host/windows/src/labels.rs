@@ -16,6 +16,7 @@ use std::{borrow::Cow, cell::Cell, collections::VecDeque, rc::Rc};
 use windows::{
     core::{w, Result, HRESULT},
     Win32::{
+        Foundation::ERROR_INSUFFICIENT_BUFFER,
         Graphics::{
             Direct2D::{Common::*, *},
             DirectWrite::*,
@@ -316,7 +317,13 @@ impl Labels {
             let edges = layout.GetOverhangMetrics()?;
             let (sx, sy) = self.grid.scale();
             let rect = self.grid.rect(rect);
-            let edge = |v: f32| -(v.ceil() as i32) - 2;
+            // A marked cell can extend beyond the glyph ink.
+            let minimum = if label.backgrounds.is_empty() {
+                f32::NEG_INFINITY
+            } else {
+                0.
+            };
+            let edge = |v: f32| -(v.max(minimum).ceil() as i32) - 2;
             let ink = rect
                 .inset([
                     edge(edges.top * sy),
@@ -329,6 +336,7 @@ impl Labels {
                 return Ok(None);
             }
             Ok(Some(Ink {
+                backgrounds: backgrounds(&layout, label)?,
                 layout,
                 transform: Matrix3x2::scale(sx, sy)
                     * Matrix3x2::translation(rect.x as f32, rect.y as f32),
@@ -371,7 +379,50 @@ impl Labels {
     }
 }
 
+// Each line or bidi segment of a marked range has its own rectangle.
+// Resolve it on every paint, even when the layout's text is unchanged.
+fn backgrounds(layout: &IDWriteTextLayout, label: Label<'_>) -> Result<Vec<(D2D_RECT_F, u32)>> {
+    let mut fills = Vec::new();
+    let (mut offset, mut position) = (0, 0);
+    if label.backgrounds.is_empty() {
+        return Ok(fills);
+    }
+    let mut hits = vec![DWRITE_HIT_TEST_METRICS::default(); 4];
+    for (bytes, rgba) in label.backgrounds {
+        let start = position + label.text[offset..bytes.start].encode_utf16().count() as u32;
+        let length = label.text[bytes.clone()].encode_utf16().count() as u32;
+        offset = bytes.end;
+        position = start + length;
+        let mut count = 0;
+        let query = |out: &mut [DWRITE_HIT_TEST_METRICS], n: &mut u32| unsafe {
+            layout.HitTestTextRange(start, length, 0., 0., Some(out), n)
+        };
+        if let Err(e) = query(&mut hits, &mut count) {
+            if e.code() != HRESULT::from_win32(ERROR_INSUFFICIENT_BUFFER.0) {
+                return Err(e);
+            }
+            hits.resize(count as usize, Default::default());
+            query(&mut hits, &mut count)?;
+        }
+        for hit in &hits[..count as usize] {
+            if !hit.isTrimmed.as_bool() {
+                fills.push((
+                    D2D_RECT_F {
+                        left: hit.left,
+                        top: hit.top,
+                        right: hit.left + hit.width,
+                        bottom: hit.top + hit.height,
+                    },
+                    *rgba,
+                ));
+            }
+        }
+    }
+    Ok(fills)
+}
+
 pub(super) struct Ink {
+    backgrounds: Vec<(D2D_RECT_F, u32)>,
     layout: IDWriteTextLayout,
     transform: Matrix3x2,
     color: D2D1_COLOR_F,
@@ -390,6 +441,10 @@ impl Ink {
                 M32: self.transform.M32 - y as f32,
                 ..self.transform
             });
+            for (rect, rgba) in &self.backgrounds {
+                brush.SetColor(&color(*rgba));
+                target.FillRectangle(rect, brush);
+            }
             brush.SetColor(&self.color);
             target.DrawTextLayout(
                 Vector2::default(),

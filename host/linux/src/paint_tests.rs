@@ -43,6 +43,7 @@ fn seeded_distant_text_skips_wrap_but_keeps_visible_overflow() {
             clip: Clip::to(Rect::new(0, y, 2, h)),
             ink: INK,
             button: false,
+            backgrounds: &[],
             white_space,
         };
         let mut lines = Vec::new();

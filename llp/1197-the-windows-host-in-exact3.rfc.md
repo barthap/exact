@@ -5387,6 +5387,12 @@ Apply opacity to the premultiplied color and coverage together, inside the
 inherited clip and before the next sibling. Refuse a failed measurement or draw
 before publishing the frame or its targets.
 
+Draw the backgrounds of inline text before drawing the paragraph. Translate
+each displayed byte range to UTF-16 units. Ask the same DirectWrite layout
+for the boxes on each line and in each writing direction. Reuse the layout
+when only the background moves. Recompute the fills in the current scheme
+(`seeded_directwrite_repaints_ranges_on_cached_text`).
+
 For the optional [Markdown reader](../host/windows/src/labels/markdown.rs),
 select just the Markdown scene table and run record from LLP 1186.005
 D1. Keep the ordinary desktop admission rules so the document can
