@@ -1,8 +1,8 @@
-name: Compare release apps before and after the first-tap fix
+name: Time each stage of opening a page
 'on':
   push:
     branches:
-    - checks/what-resizes-during-a-push-056e3a
+    - checks/time-the-rows-as-they-mount-056e3a
     paths:
     - .github/workflows/row-cost.yml
     - .github/row-cost/**
@@ -10,49 +10,34 @@ permissions: {}
 jobs:
   build:
     if: github.repository == 'expo/exact'
-    name: Measure ${{ matrix.group }}
+    name: Build the same release with and without timers
     runs-on: xcode-27
     timeout-minutes: 300
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        include:
-        - group: screens
-          platform: simulator
-        - group: device
-          platform: device
-        - group: budgets
-          platform: device
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       EXACT_ROOT: ${{ github.workspace }}
       EXACT_FEEDBACK: '0'
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
-      GROUP: ${{ matrix.group }}
-      BASE_TREE: 824aadaf1b58d70dab38617cb44e3a51ba113f5e
-      BASE: 7988c05b3de10a30a2f35b6b950d6077e80dac76
-      PRODUCT: 3711529d13f0ca3c3e655288b16d58efc8f4d9fa
-      TREE: 34843af31678c7c26ed90eb2602ce421c1fcb1ca
+      BASE_TREE: b3552e4332bf74944a1221d1a71adbb94e7af4da
+      BASE: ffc44440c89ebacf74e3819dd66293ab37df2bf6
+      PRODUCT: 867fa6014858adc1594d482d02a158a0dc9aa179
+      TREE: bd431a4ac81a4459ccc2543b83857d6de3d186db
       PRESS: 7e41198cb5a0a7ff767f35d86c891cd1a6cc9abc
       WINDOW: c63b4c2ca155008c7b2faaa135e3b2456dd04a2e
-      PLATFORM: ${{ matrix.platform }}
-      RECIPE_BASE: d051e8626f79555bb13cff4955aa2b90f6762b37
+      RECIPE_BASE: 130020ca2720c9a889428cb2d9f33213fbfb0df5
     steps:
-    - name: Check out the SDK and the tests at their recorded commits
+    - name: Read the SDK, the test apps and the timing patch
       id: source
       run: |
         set -euo pipefail
         test "$RUNNER_ENVIRONMENT" = github-hosted
         git clone --quiet --single-branch --no-tags --no-checkout --filter=blob:none https://github.com/expo/exact.git .
-        git fetch --quiet origin "$BASE" "$PRODUCT" "$PRESS" "$WINDOW" "$GITHUB_SHA"
+        git fetch --quiet origin "$BASE" "$PRESS" "$WINDOW" "$GITHUB_SHA"
         test "$(git show -s --format=%P "$GITHUB_SHA")" = "$RECIPE_BASE"
-        test "$(git show -s --format=%P "$PRODUCT")" = "$BASE"
         git diff --quiet "$RECIPE_BASE" "$GITHUB_SHA" -- . ':(exclude).github/row-cost/' ':(exclude).github/workflows/row-cost.yml'
         git checkout --quiet --detach "$BASE"
         test "$(git show -s --format='%H %T')" = "$BASE $BASE_TREE"
-        test "$(git show -s --format='%H %T' "$PRODUCT")" = "$PRODUCT $TREE"
 
         cd "$RUNNER_TEMP"
         mkdir results recipe presses
@@ -60,38 +45,33 @@ jobs:
           git -C "$GITHUB_WORKSPACE" cat-file blob "$1" >"$2"
           test "$(git -C "$GITHUB_WORKSPACE" hash-object --stdin <"$2")" = "$(git -C "$GITHUB_WORKSPACE" rev-parse "$1")"
         }
-        git -C "$GITHUB_WORKSPACE" show -s --format='%H %T' "$GITHUB_SHA" "$BASE" "$PRODUCT" "$PRESS" "$WINDOW" >results/sources
-        for file in pair.json pair.py build.py reported.contract counter.contract rooms.contract; do
+        git -C "$GITHUB_WORKSPACE" show -s --format='%H %T' "$GITHUB_SHA" "$BASE" "$PRESS" "$WINDOW" >results/sources
+        for file in pair.py build.py rows.patch rows.commit; do
           read_test_blob "$GITHUB_SHA:.github/row-cost/$file" "recipe/$file"
         done
         for file in app.contract app.test.contract app.json; do
           read_test_blob "$PRESS:.github/sign-press/$file" "presses/$file"
         done
         read_test_blob "$WINDOW:.github/open-shop/build.py" recipe/open_shop.py
-    - name: Measure the release before the change
-      id: before
-      if: ${{ !cancelled() && steps.source.outcome == 'success' && matrix.group != 'budgets' }}
-      run: python3 -I -B "$RUNNER_TEMP/recipe/pair.py" before
-    - name: Keep the before measurements
-      id: saved_before
-      if: ${{ !cancelled() && steps.before.outcome != 'skipped' }}
+    - name: Build both stock apps
+      id: clean
+      run: python3 -I -B "$RUNNER_TEMP/recipe/pair.py" clean
+    - name: Save the clean apps and build receipts
+      if: ${{ !cancelled() && steps.clean.outcome != 'skipped' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
-        name: ${{ matrix.group }}-before
-        path: ${{ runner.temp }}/results/before
+        name: clean-pages
+        path: ${{ runner.temp }}/results/clean
         if-no-files-found: error
-        retention-days: 7
-    - name: Measure the release after the change
-      id: after
-      if: ${{ !cancelled() && steps.source.outcome == 'success' && (matrix.group == 'budgets' || steps.saved_before.outcome
-        == 'success') }}
-      run: python3 -I -B "$RUNNER_TEMP/recipe/pair.py" after
-    - name: Keep the after measurements
-      id: saved_after
-      if: ${{ !cancelled() && steps.after.outcome != 'skipped' }}
+        retention-days: 5
+    - name: Build both timed apps
+      id: marked
+      run: python3 -I -B "$RUNNER_TEMP/recipe/pair.py" marked
+    - name: Save the marked apps and build receipts
+      if: ${{ !cancelled() && steps.marked.outcome != 'skipped' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
-        name: ${{ matrix.group }}-after
-        path: ${{ runner.temp }}/results/after
+        name: marked-pages
+        path: ${{ runner.temp }}/results/marked
         if-no-files-found: error
-        retention-days: 7
+        retention-days: 5

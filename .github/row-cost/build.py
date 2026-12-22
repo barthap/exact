@@ -1,5 +1,5 @@
-"""Measure device bytes and keep the matching simulator builds."""
-import traceback, gzip, hashlib, json, os, plistlib, re, shutil, subprocess, tarfile, time
+"""Keep the signed PressCost apps, the exact inputs and the link maps."""
+import gzip, hashlib, json, os, plistlib, re, shutil, subprocess, tarfile, time
 from pathlib import Path
 
 SDK = Path(os.environ["GITHUB_WORKSPACE"]).resolve()
@@ -58,8 +58,8 @@ def prepare():
     run("rustc", "rustc", "-Vv")
     run("fetch", "cargo", "fetch", "--locked")
     run("metadata", "cargo", "metadata", "--locked", "--offline", "--format-version", "1")
-    run("tools", "cargo", "build", "--locked", "--release", "-p", "exact-cli", "-p", "exact-apple-tool")
-    cli, apple = (SDK/"target/release"/f for f in ("exact", "exact-apple-tool"))
+    run("tools", "cargo", "build", "--locked", "--profile", "host-dev", "-p", "exact-cli", "-p", "exact-apple-tool")
+    cli, apple = (SDK/"target/host-dev"/f for f in ("exact", "exact-apple-tool"))
     record("tools-built", {str(p):sha(p) for p in (cli,apple)})
     return source, cli, apple
 
@@ -112,39 +112,15 @@ def seal(app, platform, bundle, product):
     return dict(contents=files, bundle=bundle.name, identifier=ident, executable=name, archive=sha(archive))
 
 def sample(name):
-    if name in {"hello", "shop", "notes"}:
-        return SDK / "apps" / name
-    if name == "presses":
-        return TEMP / "presses"
-
     app = TEMP / name
-    app.mkdir()
     if name == "windowed":
-        import sys
-        sys.path.insert(0, str(Path(__file__).parent))
         from open_shop import windowed
+        app.mkdir()
         for key, source in windowed(TEMP / "presses").items():
             (app / key).write_bytes(source)
-        return app
-
-    key = "rooms" if name == "later" else name
-    body = Path(__file__).with_name(f"{key}.contract").read_text()
-    if name == "later":
-        assert body.count("  state pinned") == 1
-        delayed = """  state ready = 0
-  action accept:
-    ready = current
-  task rooms when current != ready key=current:
-    after(300, accept)
-  state pinned"""
-        body, count = re.subn(r"if i [^\n]+:", lambda m: m[0].replace("current", "ready"), body)
-        assert count == 2
-        body = body.replace("  state pinned", delayed)
-    (app / "app.contract").write_text(body)
-    manifest = dict(app=dict(id="com.example." + name, name="Visit " + name), host=dict(ios={}))
-    (app / "app.json").write_text(json.dumps(manifest))
+    elif name != "presses":
+        raise ValueError(name)
     return app
-
 
 def link_arguments(platform, app):
     args = ["build", platform, "--app", app / "app.contract", "core"]
