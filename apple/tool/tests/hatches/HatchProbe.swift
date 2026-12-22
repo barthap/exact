@@ -142,7 +142,10 @@ final class DialogHost {
   func activate(_ node: UInt32, completion: ((Bool) -> Void)? = nil) -> Bool { false }
 }
 
+@MainActor func drainHapticCommands(_ view: SessionView) { view.hapticDrains += 1 }
+
 final class SessionView: UIView {
+  var hapticDrains = 0
   var session: UnsafeMutableRawPointer?
   var snapshot: Snapshot? = Snapshot()
   var acknowledgement: CFRunLoopObserver?

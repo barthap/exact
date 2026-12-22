@@ -379,6 +379,15 @@ func runTestIdentifierCursorProbes() {
     identifierPendingDeltas = []
   }
 
+  do {
+    let s = SessionView(frame: .zero)
+    s.session = UnsafeMutableRawPointer(bitPattern: 0x6014)
+    s.unappliedFrame = true
+    s.onCompleteCommands = { _ in check(false, "blocked take consumed the outer commands") }
+    s.take()
+    check(s.hapticDrains == 1, "blocked take deferred immediate feedback")
+  }
+
   // A command can finish an independent turn without installing an acknowledgement.
   for refused in [false, true] {
     let s = SessionView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))

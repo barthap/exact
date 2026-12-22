@@ -108,8 +108,8 @@ extension SessionView {
       let queuedEdits = fieldEditsQueued(session)
     #endif
     let error = taken == nil ? sessionError() : ""
-    // A revision in flight blocks another take. Its commands still belong to the outer frame.
-    if taken == nil && unappliedFrame && error.isEmpty { return }
+    // Immediate feedback can run while a revision blocks the take. Module commands need its result.
+    if taken == nil && unappliedFrame && error.isEmpty { return drainImmediateCommands() }
     if taken != nil { unappliedFrame = true }
     #if RESIDENT
       let opening = nextOpenFrame
