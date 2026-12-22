@@ -68,6 +68,7 @@ key a sentence in `apple.permissions` explaining how the app uses the data.
 | `reminders` | iOS 17+, macOS 14+ | `reminders.write` | `NSRemindersFullAccessUsageDescription` |
 | `scanner` | iOS, macOS | None for image bytes | None |
 | `speech` | iOS, macOS | `speech.recognize`, `media.microphone` | `NSSpeechRecognitionUsageDescription`, `NSMicrophoneUsageDescription` |
+| [`storage`](#keep-files-between-launches) | iOS, macOS, Android | `storage.files` | None |
 
 Import the members you use, for example
 `use { requestCamera, camera-preview } from "local/camera"`.
@@ -309,7 +310,7 @@ in each `No double for` message. An unanswered call fails the test, even
 when the `app.ts` function catches the rejection, wins a race without it
 or does not await it.
 
-To share state across calls on iOS, see [Keep a client for one iOS session](https://exact.expo.dev/docs/learn/typescript#keep-a-client-for-one-ios-session).
+To share state across calls on iOS, see [Keep a client for one iOS session](../docs/site/pages/typescript.md#keep-a-client-for-one-ios-session).
 
 ### Keep 64-bit IDs and revisions exact
 
@@ -515,9 +516,16 @@ version of the library or raise the app minimum and rebuild.
 
 Choose libraries without manifest components, `uses-feature` declarations,
 native shared objects, embedded assets, consumer shrinker rules or Prefab
-files. The builder reports unsupported contributions and missing approvals
-together. Each entry names the package and the path inside the archive
-and explains how to resolve the problem.
+files. The same manifest rules apply to the module's own
+`android/AndroidManifest.xml`. The builder reports unsupported contributions
+and missing approvals together. Each entry names the package and the
+manifest or archive path and explains how to resolve the problem.
+
+To find manifest problems before packaging, run `exact check android` or
+`exact build android --plan`. Both read the manifests of selected app-owned
+modules and of the AARs beside their Kotlin providers, and report missing
+permission approvals. Neither runs Gradle. A full build also checks the
+other archive entries and the libraries Gradle produces.
 
 To use a Gradle library, keep the Kotlin adapter alongside a standalone
 `android/SDK/` project. Supply a Java library or an Android library with
@@ -1000,6 +1008,188 @@ redirects against that list. Use the
 to report when the main page loads or fails. Decide whether to allow new
 windows in the [UI delegate](https://developer.apple.com/documentation/webkit/wkuidelegate).
 In `destroy()`, stop loading and set both delegates to `nil`.
+
+If the widget can switch documents, add `prop requestID: number` and
+include `requestID` in both event payloads. In Contract, increment the ID
+for each load or retry, even when returning to the same URL. Keep the ID
+when only the tint changes.
+
+In Swift, start a load only when the ID changes. Pair the ID with the
+`WKNavigation` returned by `load` and ignore callbacks for other
+navigations. Return the paired ID with each event. The selection can
+change after Swift emits the event, so check that the ID still matches
+in Contract before changing state. The native views recipe in the Contract
+reference shows both checks under “Matching delayed events to a page load”.
+
+#### Fit a short HTML note to the pane on iOS and macOS
+
+For a `WKWebView` between native rows, set the width in Contract and leave
+the height automatic. Call `events.intrinsicSize` with **the assigned width
+and the height measured at that width**. Exact uses the last pair as an
+aspect ratio until the next report. A 320 × 120 note can briefly occupy
+640 × 240 after a resize. If the text now needs 60 points, send 640 × 60.
+
+The built-in reader's measurement helper is internal. This widget measures
+a block of trusted HTML from the app. It assumes static content in normal
+flow, no viewport insets and no links or scripts. It passes input through
+so the outer Contract view handles scrolling.
+
+Add `"local/note"` to `packages` in `app.json`. In
+`modules/note/module.contract`, declare the HTML fragment.
+
+```text
+module:
+  view inline-note:
+    prop html: string
+```
+
+In `app.contract`, give WebKit a one-point minimum so it can lay out
+before the first measurement.
+
+```text
+use inline-note from "local/note"
+
+component App:
+  state narrow = false
+  state note = "Keep your <strong>receipt</strong> until the return period ends."
+  action shorten:
+    note = "All done."
+  action resize:
+    narrow = !narrow
+  view:
+    scroll overflow-y="scroll" width="100%" height="100%":
+      column width=(narrow ? 160 : 320):
+        button "Change width" press=resize
+        inline-note html=note width="100%" min-height=1
+        button "Shorten note" press=shorten
+```
+
+Put the shared provider in `modules/note/apple/Note.swift`. A change in
+the pane's width can happen without a prop update. Check `bounds.width`
+after native layout and when the current navigation finishes. Ignore
+height-only changes so applying a report cannot start a measurement loop.
+
+```swift
+import ExactAppModules
+import WebKit
+
+final class NoteModule: ExactModule {
+  override class var views: [String: ExactNativeFactory] {
+    [Note.tag: Note.factory { _, events in Note(events: events) }]
+  }
+}
+
+private final class Note: LocalNote_InlineNote {
+  private let page = NotePage()
+  override var view: ExactNativeView { page }
+
+  override func update(_ props: Props) {
+    page.show(props.html, events: events)
+  }
+
+  override func destroy() {
+    page.events = nil
+    page.navigationDelegate = nil
+    page.stopLoading()
+  }
+}
+
+private final class NotePage: WKWebView, WKNavigationDelegate {
+  weak var events: ExactNativeEvents?
+  private var navigation: WKNavigation?
+  private var ready = false
+  private var lastWidth: CGFloat = 0
+  private var request = 0
+
+  func show(_ html: String, events: ExactNativeEvents) {
+    self.events = events
+    request += 1
+    ready = false
+    navigationDelegate = self
+    #if os(iOS)
+      isUserInteractionEnabled = false
+      scrollView.contentInsetAdjustmentBehavior = .never
+    #endif
+    navigation = loadHTMLString(
+      """
+      <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+      <style>body{margin:0;font:18px/24px system-ui}main{display:flow-root}</style>
+      <main>\(html)</main>
+      """, baseURL: nil)
+  }
+
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    guard let navigation, navigation === self.navigation else { return }
+    ready = true
+    lastWidth = 0
+    measure()
+  }
+
+  #if os(iOS)
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      measure()
+    }
+  #else
+    override func layout() {
+      super.layout()
+      measure()
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  #endif
+
+  private func measure() {
+    let width = bounds.width
+    guard ready, events != nil, width != lastWidth else { return }
+    lastWidth = width
+    request += 1
+    guard width > 0 else { return }
+    readHeight(width, request, attempt: 0)
+  }
+
+  private func readHeight(_ width: CGFloat, _ stamp: Int, attempt: Int) {
+    guard stamp == request, events != nil, bounds.width == width else { return }
+    callAsyncJavaScript(
+      """
+      const box = document.querySelector("main").getBoundingClientRect();
+      if (Math.abs(innerWidth - width) >= 1 || Math.abs(box.width - width) >= 1) return null;
+      return Math.max(1, Math.ceil(box.height));
+      """, arguments: ["width": width], in: nil, in: .defaultClient
+    ) { [weak self] result in
+      guard let self, self.request == stamp, self.bounds.width == width,
+        case .success(let value) = result
+      else { return }
+      if value is NSNull, attempt < 8 {
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(1 << attempt)) {
+          [weak self] in self?.readHeight(width, stamp, attempt: attempt + 1)
+        }
+        return
+      }
+      guard let h = value as? NSNumber, h.doubleValue.isFinite, h.doubleValue > 0 else { return }
+      self.events?.intrinsicSize(CGSize(width: width, height: h.doubleValue))
+    }
+  }
+}
+```
+
+At the initial scale, one CSS pixel is one point. WebKit can report a
+640-point viewport while the text still wraps at 320 points. Check both
+the viewport and the full-width `main` box, allowing for rounding. Read
+the box height in the same turn. The document's scroll height can include
+the old viewport and prevent shrinkage.
+
+A hidden document can miss animation frames. Swift retries a width
+mismatch up to eight times, doubling the delay from 1 to 128 milliseconds.
+If the widths still disagree, it sends nothing.
+
+The navigation check ignores a previous load. The request number rejects
+late measurements even if the pane returns to the same width. Clearing
+`events` on teardown stops delivery when the row retires.
+
+Press **Change width** twice. The lower button should move down and
+then back up. Press **Shorten note** at the original width. The button
+should move up again as the new document fits on one line.
 
 ## Ask for access
 

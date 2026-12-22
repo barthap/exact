@@ -39,9 +39,7 @@ impl BuilderIdentity {
             .envs(PROCESS_START_ENV)
             .output()
             .map_err(|e| format!("cannot inspect the host builder: {e}; restore ps"))?;
-        if output.status.code() == Some(1) {
-            return Ok(false);
-        }
+        return_if!(output.status.code() == Some(1) => Ok(false));
         let unreadable = "cannot inspect the host builder; check ps";
         reject_if!(!output.status.success() => unreadable.into());
         let record = std::str::from_utf8(&output.stdout).map_err(|_| unreadable)?;
@@ -155,9 +153,7 @@ fn claim_host_build_with(
         std::thread::sleep(remaining.min(Duration::from_millis(100)));
     }
     let lock = BuilderLock(lock);
-    if host.exists() {
-        return Ok(None);
-    }
+    return_if!(host.exists() => Ok(None));
     let holder = pending.join(BUILDER_HOLDER);
     match fs::read(&holder) {
         Ok(record) => {
@@ -202,11 +198,11 @@ fn workspace(work: &Path) -> Result<()> {
 }
 
 pub(super) fn prepare_for(
-    kind: ResidentKind,
+    recipe: Recipe,
     mut stage: impl FnMut(&str) -> Result<()>,
 ) -> Result<Prepared> {
     let workspace_root = root();
-    let recipe = Recipe::new(kind);
+    let kind = recipe.kind;
     let env: BTreeMap<_, _> = std::env::vars_os().collect();
     let read =
         catalogue::ReadFiles::with_cargo_home(&workspace_root, cargo_home(&workspace_root, &env));
@@ -227,7 +223,7 @@ pub(super) fn prepare_for(
     let building = if host.exists() {
         None
     } else {
-        reject_if!(kind == ResidentKind::Core && super::catalogue::declared("cache:apple-resident") =>
+        reject_if!(kind == ResidentKind::Core && !recipe.live_transport && super::catalogue::declared("cache:apple-resident") =>
             Failure::environment(format!("resident simulator host {key} was not published; rerun the resident_host publisher")));
         claim_host_build(&host, &key)?
     };
@@ -274,7 +270,7 @@ pub(super) fn prepare_for(
     );
     rust_args.extend(strings(&[
         "--config",
-        &format!("build.rustflags={}", recipe.rust_flags(true, true)),
+        &format!("build.rustflags={}", recipe.rust_flags(true, None)),
     ]));
     if kind == ResidentKind::Calls {
         rust_args.extend(strings(&["--features", "app-calls"]));
@@ -313,9 +309,9 @@ pub(super) fn prepare_for(
             reference: false,
         },
         ("host", &root().join("apple/development/app.contract")),
+        recipe.live_transport,
         false,
-        false,
-        Some(("host", &work, kind)),
+        Some(("host", &work, &recipe)),
         BuildAction::RecordSwift {
             selection: &mut swift,
             archive: Some(&archive),

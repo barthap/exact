@@ -354,7 +354,14 @@ class ScreenController: LaunchScreen {
       super.viewWillTransition(to: size, with: coordinator)
       guard
         rotatesViewport(from: view.bounds.size, to: size, transform: coordinator.targetTransform)
-      else { return }
+      else {
+        if size != view.bounds.size {
+          coordinator.animate(alongsideTransition: { [weak self] _ in
+            self?.sessions.forEach { $0.flushWindowResize() }
+          })
+        }
+        return
+      }
       for session in sessions where usesOwnerViewport(session) {
         let prior = session.bounds.size
         session.rotatingFrom = prior
@@ -365,10 +372,10 @@ class ScreenController: LaunchScreen {
     }
 
     func fitViewport(_ session: SessionView, cover: Bool) {
+      guard let idx = sessions.firstIndex(where: { $0 === session }) else { return }
       let raw =
         cover || usesOwnerViewport(session) ? view.bounds : view.safeAreaLayoutGuide.layoutFrame
       let area = keepsViewportHeight(session) ? raw : keyboardAdjustedArea(raw)
-      let idx = sessions.firstIndex(where: { $0 === session }) ?? 0
       _ = session.resize(slot(idx, of: area))
     }
   #endif
@@ -583,7 +590,7 @@ class ScreenController: LaunchScreen {
       // An adopted route or presented sheet can inherit its controller's style after host layout.
       override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
-        if previous?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previous) {
           host?.scheduleAppearanceRefresh()
         }
       }

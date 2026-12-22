@@ -336,6 +336,7 @@ private func decodeChromeItemSpec(_ raw: String) -> (String, String, String) {
   return (readField(), readField(), readField())
 }
 
+private func resizingColumns(_: some UIView) -> Bool { false }
 @MainActor func hidesNavigationBar(_ host: SessionView, _ entries: [ExactSceneEntry]) -> Bool {
   host.barHidden(entries.last, depth: entries.count)
 }
@@ -384,7 +385,13 @@ extension SessionView {
       let c = controllers[e.visit]
     else { return nil }
     let content = chromeRect(e)
-    let whole = c.view.bounds
+    var whole = c.view.bounds
+    if e.column != 0, resizingColumns(self) {
+      // UIKit can clip the old detail to a shrinking window. Only the part
+      // of each inset inside the session can reduce the new viewport.
+      let window = c.view.convert(bounds, from: self)
+      whole = whole.intersection(window.union(content))
+    }
     // The viewport pays only the platform's insets. An authored outlet may occupy
     // part of the session; feeding its height back into layout shrinks it each turn.
     return bounds.inset(
@@ -668,6 +675,8 @@ extension SessionView {
   ) -> ExactSceneChrome? {
     let row = chrome(node)
     if !arrangementOwnsBar(self, c) {
+      // UIKit reads both settings when it installs a stack or begins a push.
+      if row?.large == 1, !bar.prefersLargeTitles { bar.prefersLargeTitles = true }
       c.navigationItem.largeTitleDisplayMode = row?.large == 1 ? .always : .never
     }
     syncBlankLargeTitle(self, c, node)
@@ -718,7 +727,9 @@ extension SessionView {
     guard let s = snapshot else { return }
     for modalGroup in modalEntryGroups() {
       guard let nav = modals.navigation[modalGroup.group] else { continue }
-      applyBar(nav, modalGroup.entries, s) {
+      // Let UIKit choose the initial title height at the presented sheet size.
+      let layout = nav.viewIfLoaded?.window != nil || nav.sheetPresentationController == nil
+      applyBar(nav, modalGroup.entries, s, layout: layout) {
         deferPendingModalBarHidden(self, group: modalGroup.group, hidden: $0)
       }
     }
@@ -733,7 +744,7 @@ extension SessionView {
   }
   func applyBar(
     _ nav: UINavigationController, _ entries: [ExactSceneEntry], _ s: Snapshot,
-    column: Bool = false, deferHidden: (Bool) -> Bool = { _ in false }
+    column: Bool = false, layout: Bool = true, deferHidden: (Bool) -> Bool = { _ in false }
   ) {
     // A pushed page can hide its bar without changing the result root's title style.
     let results = column ? searchDetailRoot(nav) : nil
@@ -781,7 +792,7 @@ extension SessionView {
     if !hidden && nav.isNavigationBarHidden {
       nav.setNavigationBarHidden(false, animated: false)
     }
-    nav.view.layoutIfNeeded()
+    if layout { nav.view.layoutIfNeeded() }
     if !hidden { restoreBarEdge(nav) }
   }
   func applyNavigationChrome(

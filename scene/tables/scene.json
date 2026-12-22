@@ -929,6 +929,22 @@
       "name": "customRadioGroup",
       "uikit": "",
       "source": "A radio group with appearance: none keeps its individual buttons even when each button has a platform face."
+    },
+    {
+      "name": "sortAscending",
+      "prop": "accessibilitySort",
+      "feature": "mac_table",
+      "word": "ascending",
+      "uikit": "",
+      "source": "The AppKit workspace header indicates ascending order (LLP 1115.002)."
+    },
+    {
+      "name": "sortDescending",
+      "prop": "accessibilitySort",
+      "feature": "mac_table",
+      "word": "descending",
+      "uikit": "",
+      "source": "The AppKit workspace header indicates descending order (LLP 1115.002)."
     }
   ],
   "relations": [
@@ -1777,8 +1793,8 @@
         [
           "grouped_edges",
           "u32",
-          [0, 31],
-          "LLP 1263.004. Bit 0 requests a grouped row separator. Bits 1 and 2 reserve the top and bottom edges for the author. Bit 3 requests the native list size on an image. Bit 4 marks a generated swipe to delete."
+          [0, 255],
+          "LLP 1263.004. Bit 0 requests a grouped row separator. Bits 1 and 2 reserve the top and bottom edges for the author. Bit 3 requests the native list size on an image. Bit 4 marks a generated swipe to delete. Bits 5 and 6 select the UIKit grouped ground and card fill. Bit 7 selects the system separator at the card edges."
         ]
       ],
       "key": [
@@ -3507,6 +3523,7 @@
     {
       "name": "Shortcut",
       "rows": "shortcuts",
+      "standalone": "shortcuts",
       "feature": "native",
       "presented": true,
       "key": [
@@ -3817,6 +3834,8 @@
     {
       "name": "AdvisoryTitle",
       "rows": "advisory_titles",
+      "standalone": "advisory",
+      "source": "UIKit builds with button hints publish aria-description on buttons and pressables. Other builds publish title.",
       "feature": "native",
       "presented": true,
       "key": [
@@ -4698,6 +4717,7 @@
     {
       "name": "MarkdownRuns",
       "rows": "markdown_runs",
+      "standalone": "markdown_labels",
       "feature": "native",
       "presented": true,
       "key": [
@@ -5456,6 +5476,7 @@
     },
     {
       "name": "MarkdownRun",
+      "standalone": "markdown_labels",
       "feature": "native",
       "fields": [
         [
@@ -5653,6 +5674,9 @@
   },
   "audio_version_bit": 65536,
   "hatches_version_bit": 131072,
+  "shortcuts_version_bit": 262144,
+  "advisory_version_bit": 524288,
+  "markdown_labels_version_bit": 1048576,
   "native_version": 295,
   "admission_version": 296,
   "field_traits": {

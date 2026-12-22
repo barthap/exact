@@ -105,7 +105,7 @@ impl CoreLayoutDriver {
     fn grouped_length(
         &mut self,
         value: StyleValue,
-        mounted: impl FnOnce([i32; 2]) -> i32,
+        mounted: impl FnOnce([i32; 3]) -> i32,
     ) -> Result<LengthValue, CoreFault> {
         let (fallback, inset) = match value {
             StyleValue::ControllerMargin(x) => (x, 0),
@@ -151,13 +151,13 @@ impl CoreLayoutDriver {
         style: &ComputedStyle,
     ) -> Result<BoxStyle, CoreFault> {
         let uniform_border = style.border.length(0)?.unwrap_or(0).max(0);
-        let painted = style.painted_border();
-        let border = if uniform_border == 0 && painted == [0.0; 4] {
+        let sides = style.layout_border();
+        let border = if uniform_border == 0 && sides == [0.0; 4] {
             LayoutSides::default()
         } else {
             let border_side = |i: usize| -> Result<LayoutUnit, CoreFault> {
                 let sum = uniform_border
-                    .checked_add(exact_core::layout_seam::point_units(painted[i])?)
+                    .checked_add(exact_core::layout_seam::point_units(sides[i])?)
                     .ok_or(CoreFault::IntegerOverflow)?;
                 Ok(LayoutUnit::from_raw(sum))
             };
@@ -283,8 +283,7 @@ impl CoreLayoutDriver {
         };
         if style.margin != [StyleValue::Length(0); 4] {
             out.margin = [
-                // A headerless first section starts at the controller’s list origin.
-                self.grouped_length(style.margin[0], |_| 0)?,
+                self.grouped_length(style.margin[0], |m| m[2])?,
                 self.grouped_length(style.margin[1], |m| m[1])?,
                 self.box_length(style.margin[2], true, LengthValue::Px(0.))?,
                 self.grouped_length(style.margin[3], |m| m[0])?,

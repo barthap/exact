@@ -104,6 +104,77 @@ fn ringed(host: &Host, name: &str) -> bool {
 }
 
 #[test]
+fn seeded_keyboard_focus_after_a_click_survives_prevent_default() {
+    let source = r#"component App:
+  action move(key: string):
+    if key == "ArrowDown":
+      focus("second")
+      preventDefault()
+  view:
+    column keydown=move:
+      button "First" testId="first" width=100 height=40
+      button "Second" testId="second" width=100 height=40
+"#;
+    let mut host = support::boot(source, (160, 100));
+    host.keys_are(Keys::Keyboard);
+    click_on(&mut host, "first");
+    assert!(!ringed(&host, "first"));
+    host.stroke("Control", Default::default(), false).unwrap();
+    host.frame().unwrap();
+    assert!(!ringed(&host, "first"));
+    host.stroke("ArrowDown", Default::default(), false).unwrap();
+    host.frame().unwrap();
+    assert_eq!(focused(&host), "second");
+    assert!(ringed(&host, "second"));
+    click_on(&mut host, "first");
+    assert!(!ringed(&host, "first"));
+}
+
+#[test]
+fn seeded_a_held_button_needs_the_same_id_until_release() {
+    let source = r#"component App:
+  state turn = 0
+  state count = 0
+  action add:
+    count = count + 1
+  action step(key: string):
+    if key == "ArrowDown" || key == "ArrowUp":
+      turn = turn == 0 ? 1 : 0
+      preventDefault()
+    if key == "ArrowLeft":
+      preventDefault()
+  view:
+    column keydown=step:
+      button "Add" id=`add-${turn}` press=add testId="add" width=100 height=40
+      button "Next" press=add aria-keyshortcuts="F3"
+      text `${count}` testId="count"
+"#;
+    let mut host = support::boot(source, (160, 100));
+    host.keys_are(Keys::Keyboard);
+    let (x, y) = centre(&host, "add");
+    let first = host.find("add-0").unwrap();
+    host.pointer_down(x, y).unwrap();
+    for (key, id) in [("ArrowDown", "add-1"), ("ArrowUp", "add-0")] {
+        host.stroke(key, Default::default(), false).unwrap();
+        host.frame().unwrap();
+        assert_eq!(host.focus(), Some(first));
+        assert_eq!(host.find(id), Some(first));
+        assert!(host.pointer_pressed());
+    }
+    host.pointer_up(x, y).unwrap();
+    host.frame().unwrap();
+    assert_eq!(text(&host, "count"), "0");
+    host.pointer_down(x, y).unwrap();
+    for key in ["Control", "ArrowLeft", "F3"] {
+        host.stroke(key, Default::default(), false).unwrap();
+        host.frame().unwrap();
+    }
+    host.pointer_up(x, y).unwrap();
+    host.frame().unwrap();
+    assert_eq!(text(&host, "count"), "2");
+}
+
+#[test]
 fn a_click_presses_the_button_under_it_and_a_key_then_shows_the_focus() {
     let mut host = boot();
     let at = centre(&host, "ask");

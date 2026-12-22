@@ -688,3 +688,70 @@ component App
         assert!(!out.contains("UIArrangementViewController"));
     }
 }
+
+#[test]
+fn reserved_regions_select_the_allocation_without_the_hierarchy() {
+    let source = r#"
+type Region = { active: bool }
+type Box = { available: bool, regions: Region[]? }
+component App
+  resource box = exactGeometry("probe") as shape Box
+  view
+    text `${box.available}` id="probe"
+"#;
+    for enabled in [true, false] {
+        let source = source.replace(
+            ", regions: Region[]?",
+            if enabled { ", regions: Region[]?" } else { "" },
+        );
+        let policy = owner_policy(&contract::compile(&source).unwrap());
+        assert_eq!(policy.reserved, enabled);
+        assert_eq!(policy.samples_bands(), enabled);
+        assert_eq!(policy.enabled, enabled);
+        assert!(!policy.chain && !policy.keyboard_guide && !policy.regions);
+    }
+}
+
+#[test]
+fn routed_grouped_lists_read_controller_margins_without_custom_insets() {
+    for (style, section, expected) in [
+        ("plain", "", false),
+        ("grouped", "", true),
+        ("grouped", "loop", true),
+        ("inset-grouped", "", true),
+        ("inset-grouped", "margin-top=12", true),
+    ] {
+        let source = r#"
+routes nav:
+  home "/"
+component App:
+  action back:
+    nav = back(nav)
+  view:
+    main navigationKey=`${top(nav).id}` navigationBack="back" width="100%" height="100%":
+      for e in stack(nav) key=e.id:
+        column navigationKey=`${e.id}` navigationScroll="places" position="absolute" inset=0:
+          header:
+            text "Places" role="heading" aria-level=1
+          list id="places" listStyle="STYLE" height=300:
+            BODY
+"#;
+        let body = if section == "loop" {
+            "for n in range(2) key=n:\n              section:\n                row height=52".into()
+        } else {
+            format!("section {section}:\n              row height=52")
+        };
+        let plan =
+            contract::compile(&source.replace("STYLE", style).replace("BODY", &body)).unwrap();
+        let fixed = owner_policy(&plan);
+        let loaded = exact_apple_session::inset_readers::inset_readers(&plan);
+        assert_eq!(fixed.reports_owners(), expected, "{style}");
+        assert_eq!(loaded.controller, expected, "{style}");
+        assert!(!loaded.scroll_credit && !loaded.padding && !loaded.regions);
+    }
+    let standalone = contract::compile(
+        "component App:\n  view:\n    list listStyle=\"inset-grouped\":\n      section:\n        row height=52\n",
+    ).unwrap();
+    assert!(!owner_policy(&standalone).reports_owners());
+    assert!(!exact_apple_session::inset_readers::inset_readers(&standalone).controller);
+}

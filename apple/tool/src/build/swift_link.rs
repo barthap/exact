@@ -217,6 +217,7 @@ pub(super) fn select_opt_in_hosts(
     sources.swift(hooks.hatches, "native-views/HatchHost");
     sources.swift(hooks.select_control, "swift/Select");
     sources.swift(hooks.slider, "swift/Slider");
+    hooks.slider_text = hooks.slider && (reloadable || exact_core_plan::needs_slider_text(plan));
     sources.swift(hooks.switch_control, "swift/Switch");
     sources.swift(
         hooks.file_picker || hooks.date_picker.day,
@@ -326,7 +327,7 @@ pub(super) struct SwiftLinkInputs<'a> {
     pub launch_marks: bool,
     pub launch_link: bool,
     pub multiple_scenes: bool,
-    pub resident: Option<(&'a str, &'a Path, ResidentKind)>,
+    pub resident: Option<&'a prebuilt::Recipe>,
     pub canvas_product: Option<&'a canvas::CanvasProduct>,
     pub origin: Option<&'a origin::Origin>,
     pub probe: Option<origin_product::Probe<'a>>,
@@ -421,7 +422,7 @@ pub(super) fn compile_and_link(
             sources.push(root().join("apple/native-views/ModuleCarrier.swift"));
         }
     }
-    if ctx.resident.is_some_and(|(_, _, kind)| kind.calls()) {
+    if ctx.resident.is_some_and(|recipe| recipe.kind.calls()) {
         sources.push(root().join("apple/development/AppCalls.swift"));
         bridge += &format!(
             "#include \"{}\"\n",
@@ -534,9 +535,9 @@ pub(super) fn compile_and_link(
     for directory in [ctx.out.to_path_buf(), root().join("apple/include")] {
         args.extend(["-I".into(), directory.display().to_string()]);
     }
-    let ordinary_resident = ctx.resident.filter(|(_, _, kind)| !kind.draws());
-    if let Some((_, _, kind)) = ordinary_resident {
-        args.extend(prebuilt::Recipe::new(kind).ordinary_swift_flags());
+    let ordinary_resident = ctx.resident.filter(|recipe| !recipe.kind.draws());
+    if let Some(recipe) = ordinary_resident {
+        args.extend(recipe.ordinary_swift_flags());
     }
     if let Some(canvas) = ctx.canvas_product {
         args.extend(canvas.configuration.swift_input_flags());
@@ -591,12 +592,12 @@ pub(super) fn compile_and_link(
             args.extend(strings(&["-Xlinker", "-no_function_starts"]));
         }
     }
-    if let Some((_, _, kind)) = ctx.resident.filter(|(_, _, kind)| kind.draws()) {
+    if let Some(recipe) = ctx.resident.filter(|recipe| recipe.kind.draws()) {
         args.extend(
             ctx.canvas_product
                 .expect("resident Canvas product")
                 .configuration
-                .resident_swift_defines(kind),
+                .resident_swift_defines(recipe.kind),
         );
     } else if per_app {
         let transport = sources.iter().any(|p| p.ends_with("TransportHost.swift"));
@@ -813,9 +814,7 @@ fn macos_release_link_flags(unsigned: bool, inputs: &[PathBuf]) -> Result<Vec<St
 // Let Swift resolve conditional compilation and visibility. Only public C
 // functions can be app hooks. The two AppKit callbacks belong to the host.
 fn macos_swift_exports(inputs: &[PathBuf]) -> Result<std::collections::BTreeSet<String>> {
-    if inputs.is_empty() {
-        return Ok(Default::default());
-    }
+    return_if!(inputs.is_empty() => Ok(Default::default()));
     let mut args = strings(&["-gUm"]);
     args.extend(inputs.iter().map(|p| p.display().to_string()));
     let symbols = run("/usr/bin/nm", &args)?;
@@ -826,12 +825,10 @@ fn macos_swift_exports(inputs: &[PathBuf]) -> Result<std::collections::BTreeSet<
             // nm can print attributes such as [no dead strip] before the name.
             let symbol = definition.split_whitespace().next_back()?;
             let name = symbol.strip_prefix('_')?;
-            if matches!(
+            return_if!(matches!(
                 name,
                 "main" | "exact_mac_bundled_plan" | "exact_mac_probe_failure"
-            ) {
-                return None;
-            }
+            ) => None);
             let valid = name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
                 && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_');
             valid.then(|| symbol.to_owned())
@@ -894,7 +891,7 @@ fn link_and_finalize(
                 target,
                 catalogue,
                 piece,
-                (ctx.probe.is_some(), origin, ctx.hooks.clock),
+                (ctx.probe.is_some(), origin, &ctx.hooks),
                 ctx.delivery_json.is_some(),
                 development,
             )?;

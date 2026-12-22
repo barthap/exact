@@ -1,6 +1,117 @@
 use super::*;
 
 #[test]
+fn seeded_percent_binds_before_division_and_keeps_skipped_branches_lazy() {
+    let app = open(
+        "25\t=A1%\t=5/A1%\t=(A1+25)%\t=1-15%\n\
+         =-10%\t=SUM(A1:A1)%\t=IF(1,50%,1/0%)\t=IF(0,%1,2)\t=100%%\n\
+         =1/0%\t=ROUND(1.25,1)%\t=IF(50%>B1,1,0)\t=IF(0,A3%,2)\t=5%2",
+    );
+    for (cell, expected) in [
+        ("B1", "0.25"),
+        ("C1", "20"),
+        ("D1", "0.5"),
+        ("E1", "0.85"),
+        ("A2", "-0.1"),
+        ("B2", "0.25"),
+        ("C2", "0.5"),
+        ("D2", "#ERROR!"),
+        ("E2", "0.01"),
+        ("A3", "#DIV/0!"),
+        ("B3", "0.013"),
+        ("C3", "1"),
+        ("D3", "2"),
+        ("E3", "#ERROR!"),
+    ] {
+        assert_eq!(
+            app.host.text(&format!("value-{cell}")).as_deref(),
+            Some(expected),
+            "{cell}"
+        );
+    }
+}
+
+#[test]
+fn seeded_round_checks_decimal_ties_and_evaluates_only_the_chosen_branch() {
+    let app = open(
+        "=ROUND(1.005,2)\t=ROUND(-1.005,2)\t=ROUND(125,-1)\t=ROUND(-150,-2)\t=ROUND(0.00000015,7)\n\
+         =ROUND(A1+1,1+1)\t=ROUND(25.6,0)\t=IF(0,ROUND(1/0,1),2)\t=ROUND(4/0,2)\t=ROUND(1,)\n\
+         =IF(1,2,ROUND(1))\t=ROUND(SUM(A1:B1),0)\t=IF(ROUND(0.1+0.2,2)=0.3,1,0)\t=ROUND(-9.995,2)\t=ROUND(950,-2.9)",
+    );
+    for (address, expected) in [
+        ("A1", "1.01"),
+        ("B1", "-1.01"),
+        ("C1", "130"),
+        ("D1", "-200"),
+        ("E1", "2e-7"),
+        ("A2", "2.01"),
+        ("B2", "26"),
+        ("C2", "2"),
+        ("D2", "#DIV/0!"),
+        ("E2", "#ERROR!"),
+        ("A3", "#ERROR!"),
+        ("B3", "0"),
+        ("C3", "1"),
+        ("D3", "-10"),
+        ("E3", "1000"),
+    ] {
+        assert_eq!(
+            app.host.text(&format!("value-{address}")).as_deref(),
+            Some(expected),
+            "{address}"
+        );
+    }
+}
+
+#[test]
+fn seeded_round_fills_and_reopens_each_fee_before_summing() {
+    let original = include_str!("../../../../apps/sheet/Tickets.tsv").trim_end();
+    let input = original
+        .replace("=ROUND(D3*4.5%,2)", "")
+        .replace("=ROUND(D4*4.5%,2)", "");
+    let (mut app, rx) = open_with_wake(&input);
+    click(&mut app, "E2");
+    for _ in 0..2 {
+        app.dispatch(
+            Input::Stroke(
+                "ArrowDown",
+                Held {
+                    shift: true,
+                    ..Held::default()
+                },
+                false,
+            ),
+            |f, _| Ok(f),
+        )
+        .unwrap();
+    }
+    click(&mut app, "fill-down");
+    settle(&mut app, &rx);
+    let check = |app: &Display<Table>| {
+        for (address, expected) in [
+            ("E2", "0.59"),
+            ("E3", "0.77"),
+            ("E4", "-0.18"),
+            ("E5", "1.18"),
+            ("F5", "24.82"),
+        ] {
+            assert_eq!(
+                app.host.text(&format!("value-{address}")).as_deref(),
+                Some(expected),
+                "{address}"
+            );
+        }
+    };
+    check(&app);
+    let saved = export(&mut app);
+    assert_eq!(saved, original);
+    check(&open(&saved));
+    click(&mut app, "undo");
+    settle(&mut app, &rx);
+    assert_eq!(export(&mut app), input);
+}
+
+#[test]
 fn seeded_if_checks_syntax_before_reads_and_compares_unrounded_numbers() {
     let nested = format!("{}1{}", "IF(0,0,".repeat(25), ")".repeat(25));
     let huge = "9".repeat(170);
