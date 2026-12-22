@@ -1023,59 +1023,106 @@ pub(super) struct LengthTemplate<'a> {
     pub source: math::Source,
 }
 
+pub(super) fn is_length(id: StyleId) -> bool {
+    id == StyleId::FontSize || super::style_operand(id).is_some_and(|p| p.font_relative_length())
+}
+
+/// A scalar reader cannot parse a calculation. Link each returned template
+/// or refuse the binding, including when a different arm has a reader.
 pub(super) fn open_lengths<'a>(
     plan: &'a Plan,
     binding: &BindingsRow,
-    parse: fn(&Plan, &BindingsRow, &Value) -> Option<Declaration>,
+    parse: exact_core_plan::StyleLink,
+    arm: &mut impl FnMut(&Value, Declaration) -> Option<()>,
 ) -> Option<Vec<LengthTemplate<'a>>> {
-    use exact_plan::{Opcode, StrId};
+    use exact_plan::{bytecode, Opcode as Op, StrId};
     let mut out = Vec::new();
-    let id = StyleId::from_bit(u32::from(binding.id))?;
-    if !super::style_operand(id)?.accepts_math_input() {
+    let id = StyleId::from_bit(binding.id.into())?;
+    if !is_length(id) {
         return Some(out);
     }
-    let font = id == StyleId::FontSize;
-    let code = plan.code_at(binding.expr);
-    let mut reader = exact_plan::bytes::Reader::new(&code);
+    let mut bake = |value: Value| {
+        if super::parse_scalar_open(plan, binding, &value).is_none() {
+            match parse(plan, binding, &value) {
+                Some(d @ Declaration::Set(_)) => arm(&value, d)?,
+                _ if value.as_str()?.contains('(') => return None,
+                _ => {}
+            }
+        }
+        Some(())
+    };
+    let expr = exact_core_plan::value_expr(plan, binding).unwrap_or(binding.expr);
+    let row = BindingsRow { expr, ..*binding };
+    if let Some(value) = exact_core_plan::fixed_template(plan, &row) {
+        bake(value)?;
+        return Some(out);
+    }
+    let code = plan.code_at(expr);
+    let steps = bytecode::instructions(&code)
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
     let mut prefix = None;
-    while !reader.is_empty() {
-        let (op, args) = exact_core_eval::instruction(&mut reader).ok()?;
-        if op == Opcode::Str {
-            let text = plan.str(StrId(args[0] as u32));
-            if (font && text.contains('('))
-                || text.starts_with("calc(")
-                || matches!(text, "min(" | "max(")
-            {
-                prefix = Some(text);
+    let mut joined = false;
+    for (i, step) in steps.iter().enumerate() {
+        let tail = &steps[i + 1..];
+        match step.op {
+            Op::Str => {
+                let text = plan.str(StrId(step.args[0] as u32));
+                if returns(tail) {
+                    bake(Value::str(text))?;
+                } else if !joined && text.contains('(') && !text.ends_with(')') {
+                    prefix = Some((text, i + 1));
+                }
             }
-        }
-        if op != Opcode::Concat {
-            continue;
-        }
-        let Some(head) = prefix.take() else { continue };
-        let mut tail = exact_plan::bytes::Reader::new(&code[reader.position()..]);
-        let (Opcode::Str, args) = exact_core_eval::instruction(&mut tail).ok()? else {
-            continue;
-        };
-        if exact_core_eval::instruction(&mut tail).ok()?.0 != Opcode::Concat
-            || !returns(&code, reader.position() + tail.position())
-        {
-            continue;
-        }
-        let suffix = plan.str(StrId(args[0] as u32));
-        if font {
-            if let Some(tree) = exact_kernel_style::style::calc::font_size_template(head, suffix) {
-                out.push(LengthTemplate {
-                    prefix: head,
-                    suffix,
-                    subtract: false,
-                    source: math::Source::FontTemplate(tree),
-                });
+            // A branch can choose the numeric input before the first join.
+            Op::JumpIfFalse | Op::Jump | Op::BindLocal if joined => {
+                prefix = None;
+                joined = false;
             }
-        } else if let Some(term) =
-            length_template(head, suffix, |s| parse(plan, binding, &Value::str(s)))
-        {
-            out.push(term);
+            Op::Concat if prefix.is_some() && returns(tail) => {
+                let (head, start) = prefix.take()?;
+                joined = false;
+                let [input @ .., join, end] = &steps[start..i] else {
+                    return None;
+                };
+                if join.op != Op::Concat
+                    || end.op != Op::Str
+                    || input.iter().any(|s| s.op == Op::Concat)
+                {
+                    return None;
+                }
+                let suffix = plan.str(StrId(end.args[0] as u32));
+                if !super::style_operand(id)?.accepts_math_input() {
+                    return None;
+                }
+                if id == StyleId::FontSize {
+                    let tree = exact_kernel_style::style::calc::font_size_template(head, suffix)?;
+                    out.push(LengthTemplate {
+                        prefix: head,
+                        suffix,
+                        subtract: false,
+                        source: math::Source::FontTemplate(tree),
+                    });
+                } else if let Some(term) =
+                    length_template(head, suffix, |text| parse(plan, binding, &Value::str(text)))
+                {
+                    out.push(term);
+                } else {
+                    // A string derive can supply one of several complete CSS lengths.
+                    let [part] = input else { return None };
+                    let index = part.args[0] as u32;
+                    if part.op != Op::LoadDerive || plan.component_prop(index).is_some() {
+                        return None;
+                    }
+                    let expr = plan.derives.get(index as usize)?.body;
+                    let row = BindingsRow { expr, ..*binding };
+                    super::binding_closed_values(plan, &row, |v| {
+                        bake(Value::str(&format!("{head}{}{suffix}", v.as_str()?)))
+                    })?;
+                }
+            }
+            Op::Concat => joined = prefix.is_some(),
+            _ => {}
         }
     }
     Some(out)
@@ -1083,19 +1130,15 @@ pub(super) fn open_lengths<'a>(
 
 // A helper drops its locals and a branch may jump over its alternative.
 // Never select a host reader from a predicate or a partial concatenation.
-fn returns(code: &[u8], mut at: usize) -> bool {
+fn returns(mut tail: &[exact_plan::bytecode::Instruction]) -> bool {
     use exact_plan::Opcode;
-    while let Some(rest) = code.get(at..) {
-        let mut reader = exact_plan::bytes::Reader::new(rest);
-        let Ok((op, args)) = exact_core_eval::instruction(&mut reader) else {
-            return false;
-        };
-        match op {
+    while let Some((step, rest)) = tail.split_first() {
+        tail = match step.op {
             Opcode::Return => return true,
-            Opcode::DropLocal => at += reader.position(),
-            Opcode::Jump if args[0] > at as u64 => at = args[0] as usize,
+            Opcode::DropLocal => rest,
+            Opcode::Jump => &rest[rest.partition_point(|s| s.pc < step.args[0] as usize)..],
             _ => return false,
-        }
+        };
     }
     false
 }
@@ -1162,38 +1205,6 @@ pub(super) fn open_roles(
         }
         if step.op == Opcode::Str {
             word = Some(StrId(step.args[0] as u32));
-        }
-    }
-    Some(())
-}
-
-/// A numeric padding expression can share a class choice with a local
-/// inset or a platform length. The scalar fallback cannot read those names.
-/// Emit only strings returned directly, never operands of a predicate.
-pub(super) fn open_padding(
-    plan: &Plan,
-    binding: &BindingsRow,
-    parse: fn(&Plan, &BindingsRow, &Value) -> Option<Declaration>,
-    arm: &mut impl FnMut(&Value, Declaration) -> Option<()>,
-) -> Option<()> {
-    use exact_plan::{Opcode, StrId};
-    use StyleValue::{Inset, Length, Math};
-    let property = StyleId::from_bit(binding.id.into()).and_then(super::style_operand);
-    if property.and_then(|p| p.padding_side()).is_none() {
-        return Some(());
-    }
-    let code = plan.code_at(binding.expr);
-    let mut reader = exact_plan::bytes::Reader::new(&code);
-    while !reader.is_empty() {
-        let (op, args) = exact_core_eval::instruction(&mut reader).ok()?;
-        if op != Opcode::Str || !returns(&code, reader.position()) {
-            continue;
-        }
-        let value = Value::str(plan.str(StrId(args[0] as u32)));
-        if let Some(d @ Declaration::Set(Math(_) | Inset(_) | Length(_))) =
-            parse(plan, binding, &value)
-        {
-            arm(&value, d)?;
         }
     }
     Some(())

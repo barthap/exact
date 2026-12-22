@@ -5,6 +5,20 @@ use std::{fs, path::Path};
 // The first source includes the fragment, the second omits or replaces it.
 pub const UIKIT: &[(&str, &str, &str, &str)] = &[
     (
+        "box-lengths",
+        r#"component App:
+  state count = 0
+  action more:
+    count = count + 1
+  view:
+    column padding-top=(count == 0 ? "24px" : `calc(10vw + ${count}px)`):
+      view testId="box" width=10 height=200 margin-left=(count == 0 ? "6px" : `calc(20vw - ${count}px)`) max-height=(count == 0 ? "32px" : `calc(30vw + ${count}px)`)
+      button "More" press=more testId="more"
+"#,
+        "${count}",
+        "0",
+    ),
+    (
         "selection-group",
         r#"component App:
   state active = true

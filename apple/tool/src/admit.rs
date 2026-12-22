@@ -79,21 +79,20 @@ pub fn format_refusal_guidance(raw: &str) -> (Option<String>, Option<String>) {
 #[cfg(test)]
 pub(crate) use link::emit_uikit as ios_links;
 
-fn paint_sites(
-    plan: &Plan,
+fn style_sites<'a>(
+    plan: &'a Plan,
     gaps: &[exact_core_plan::AdmissionSite],
-) -> Vec<(NodesId, exact_plan::BindingsId)> {
+) -> impl Iterator<Item = (NodesId, exact_plan::BindingsId)> + 'a {
     use exact_core_plan::AdmissionSite::{Binding, NodeBinding};
     let gaps: BTreeSet<_> = gaps.iter().copied().collect();
     plan.nodes
         .iter()
         .enumerate()
         .flat_map(|(i, node)| node.bindings.iter().map(move |id| (NodesId(i as u32), id)))
-        .filter(|&(node, id)| gaps.contains(&Binding(id)) || gaps.contains(&NodeBinding(node, id)))
-        .collect()
+        .filter(move |&(n, id)| gaps.contains(&Binding(id)) || gaps.contains(&NodeBinding(n, id)))
 }
 
-pub(crate) fn paint_failure(
+pub(crate) fn style_failure(
     plan: &Plan,
     map: &contract::SourceMap,
     gaps: &[exact_core_plan::AdmissionSite],
@@ -101,8 +100,7 @@ pub(crate) fn paint_failure(
 ) -> Option<crate::Failure> {
     return_if!(gaps.is_empty() => None);
     let sources: BTreeMap<_, _> = map.compiled_sources().collect();
-    let findings: Vec<_> = paint_sites(plan, gaps)
-        .into_iter()
+    let mut findings: Vec<_> = style_sites(plan, gaps)
         .filter_map(|(node, id)| {
             let binding = plan.binding(id);
             let (file, span) = map.binding_source(node.0 as usize, binding.kind, binding.id)?;
@@ -111,10 +109,11 @@ pub(crate) fn paint_failure(
             let mut finding = crate::failure::check_failed(reason, &["exact", "check", "ios"])
                 .range(Range::in_text(file.to_string_lossy(), text, start, end));
             finding.actual = Some("style-binding.computed".into());
-            finding.expected = Some(link::uikit_paint_repair(&binding).into());
+            finding.expected = Some(link::uikit_style_repair(&binding).into());
             Some(finding)
         })
         .collect();
+    findings.dedup();
     (!findings.is_empty()).then_some(crate::Failure::Admission(findings))
 }
 
@@ -453,7 +452,7 @@ pub fn check_ios_plan(
         || link::plan_uses_refresh(plan)
         || selection::viewport(plan);
 
-    let mut paint_gaps = Vec::new();
+    let mut style_gaps = Vec::new();
     if let Err(err) = link::emit_apple_with_sites(
         plan,
         images,
@@ -461,16 +460,16 @@ pub fn check_ios_plan(
         exact_core_plan::AdmissionHost::UIKit,
         native_hints.then_some(scene_admission),
         false,
-        &mut paint_gaps,
+        &mut style_gaps,
     ) {
-        if !paint_gaps.is_empty() {
+        if !style_gaps.is_empty() {
             let before = refusals.len();
-            for (node, id) in paint_sites(plan, &paint_gaps) {
+            for (node, id) in style_sites(plan, &style_gaps) {
                 refusals.push(IosAdmissionRefusal {
                     range: None,
                     key: Some("style-binding.computed".into()),
                     message: err.clone(),
-                    guidance: Some(link::uikit_paint_repair(&plan.binding(id)).into()),
+                    guidance: Some(link::uikit_style_repair(&plan.binding(id)).into()),
                     nodes: vec![node],
                     binding: Some(id),
                 });

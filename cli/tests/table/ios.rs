@@ -1,6 +1,29 @@
 use super::{finding, finding_sites, run};
 
 #[test]
+fn ios_reports_each_unlinked_gap_at_its_authored_span() {
+    let source = r#"component App:
+  state n = 0
+  view:
+    column gap=(n == 0 ? "24px" : `calc(10vw + ${n}px)`):
+      row row-gap=`calc(10vw + ${n}px)`
+"#;
+    let check = |src: &str| run("exact check ios", &[("app.contract", src.as_bytes())]).0;
+    let errors = check(source).findings;
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    for (error, name) in errors.iter().zip(["gap", "row-gap"]) {
+        let range = error.range.as_ref().unwrap();
+        assert_eq!(&source[range.start..range.end], name);
+        assert_eq!(error.actual.as_deref(), Some("style-binding.computed"));
+        assert!(error.expected.as_ref().unwrap().contains("pixel"));
+    }
+    assert_eq!(
+        check(&source.replace("`calc(10vw + ${n}px)`", "`${n}px`")).exit_code,
+        0
+    );
+}
+
+#[test]
 fn ios_locates_a_refused_filter_and_accepts_the_suggested_blur() {
     let source = r#"component App:
   state query = " "

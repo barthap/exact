@@ -495,10 +495,8 @@ pub(super) fn check_source(
                 Err(errors) => {
                     for error in errors {
                         if let Some(mut range) = error.range {
-                            range.file = rel_display(
-                                &request.cwd,
-                                &app_dir.join(range.file).to_string_lossy(),
-                            );
+                            let file = app_dir.join(range.file);
+                            range.file = rel_display(&request.cwd, &file.to_string_lossy());
                             findings.push(admit::host_finding(
                                 error.message,
                                 error.key,
@@ -563,10 +561,13 @@ pub(super) fn check_source(
         let previous = findings.len();
         let mut refuse = |message: String, key: Option<String>, hint: Option<String>, sites| {
             let ranges = admit::refusal_ranges(&ctx, key.as_deref(), &sites);
-            if admit::reported_host_style(&findings[..previous], key.as_deref(), &ranges) {
-                return;
+            let reported =
+                admit::reported_host_style(&findings[..previous], key.as_deref(), &ranges);
+            // Adjacent longhands from one shorthand can point to the same declaration.
+            let finding = admit::host_finding(message, key, hint, ranges);
+            if !reported && (finding.range.is_none() || findings.last() != Some(&finding)) {
+                findings.push(finding);
             }
-            findings.push(admit::host_finding(message, key, hint, ranges));
         };
         if host == "linux" {
             if !is_origin {

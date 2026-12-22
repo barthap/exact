@@ -32,7 +32,7 @@ pub use native::{
     app_clipboard_writer, check_android_commands, check_android_source_plan, clipboard_writer,
     emit_android, emit_appkit, emit_appkit_development, emit_apple_with_sites,
     emit_module_development, emit_native, emit_native_with_colours, emit_uikit,
-    emit_uikit_development, enable_plan_updates, uikit_filter_repair, uikit_paint_repair,
+    emit_uikit_development, enable_plan_updates, uikit_filter_repair, uikit_style_repair,
     PresenterRefusal, PresenterRefusal as AndroidPresenterRefusal, UIKIT_FILTER_REPAIR,
     UIKIT_PAINT_REPAIR,
 };
@@ -626,8 +626,8 @@ fn link_product<const EMIT: bool>(
         sites,
     )
     .unwrap_or_else(|| ("None".into(), false));
-    if host == AdmissionHost::UIKit && !sites.is_empty() {
-        return Err(native::paint_refusal(p, sites));
+    if !sites.is_empty() {
+        return Err(native::style_refusal(p, sites));
     }
     let mut data = "None".to_owned();
     if uses_data {
@@ -836,7 +836,7 @@ fn style_entries(
     terminal_surface: bool,
     base_links: Links,
     host: AdmissionHost,
-    paint_gaps: &mut Vec<AdmissionSite>,
+    style_gaps: &mut Vec<AdmissionSite>,
 ) -> Option<(String, bool)> {
     use exact_kernel_style::StyleId;
     use paint::PaintField as F;
@@ -1170,6 +1170,7 @@ fn style_entries(
                     open_srgb = true;
                     style::open_roles(p, &b, parse_fn, &mut arm)?;
                 }
+                let binding = exact_plan::BindingsId(index as u32);
                 if native::supports_open_paint(host, id, field) {
                     // Identical alternatives also reach the open reader. Resolve border
                     // keywords before the sRGB fallback, even without a palette.
@@ -1188,12 +1189,13 @@ fn style_entries(
                     root_paint |= matches!(field, Some(F::Corner(_)));
                     open_scalar = true;
                 } else if paint {
-                    paint_gaps.push(AdmissionSite::Binding(exact_plan::BindingsId(index as u32)));
+                    if host == AdmissionHost::UIKit {
+                        style_gaps.push(AdmissionSite::Binding(binding));
+                    }
                 } else if operand.is_some_and(exact_core_plan::open_style_supported) {
                     computed = true;
                     open_scalar = true;
                     // Regional rows need the mounted table even without baked constants.
-                    let binding = exact_plan::BindingsId(index as u32);
                     if id.codec() == exact_kernel_style::StyleCodec::Dimension
                         && !id.refuses_percent()
                         && exact_core_plan::may_return_unit(p, &b, "%")
@@ -1211,17 +1213,11 @@ fn style_entries(
                         }
                         continue;
                     }
-                    if let Some(v) = exact_core_plan::fixed_template(p, &b) {
-                        if let Some(
-                            d @ Declaration::Set(StyleValue::Math(_) | StyleValue::Inset(_)),
-                        ) = parse_fn(p, &b, &v)
-                        {
-                            arm(&v, d)?;
-                            continue;
-                        }
-                    }
-                    style::open_padding(p, &b, parse_fn, &mut arm)?;
-                    for term in style::open_lengths(p, &b, parse_fn)? {
+                    let Some(terms) = style::open_lengths(p, &b, parse_fn, &mut arm) else {
+                        style_gaps.push(AdmissionSite::Binding(binding));
+                        continue;
+                    };
+                    for term in terms {
                         let (prefix, suffix, subtract) = (term.prefix, term.suffix, term.subtract);
                         table_choices.insert(binding);
                         let root = u16::try_from(link_math(term.source, &mut insets)?).ok()?;
@@ -1264,7 +1260,7 @@ fn style_entries(
             arm(&v, d)?;
         }
     }
-    if !styled {
+    if !styled || !style_gaps.is_empty() {
         return None;
     }
     let borders = selected(borders, "Some(exact_core_plan::read_border)");
