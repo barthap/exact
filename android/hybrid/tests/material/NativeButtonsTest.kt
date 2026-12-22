@@ -225,6 +225,25 @@ class NativeButtonsTest {
         check(sent == listOf(button.id))
     }
 
+    @Test fun navigationRetiresQueuedAndHeldPageTaps() {
+        val tab = SceneNode(3).apply {
+            role = ROLE_TAB
+            flags = FLAG_PRESSABLE
+        }
+        scene.nodes[tab.id] = tab
+        touch(MotionEvent.ACTION_DOWN)
+        touch(MotionEvent.ACTION_UP)
+        touch(MotionEvent.ACTION_DOWN)
+        press.begin(tab)()
+        touch(MotionEvent.ACTION_UP)
+        update()
+        check(sent == listOf(tab.id)) { "Navigation dispatched $sent" }
+        touch(MotionEvent.ACTION_DOWN, 500)
+        touch(MotionEvent.ACTION_UP)
+        update()
+        check(sent == listOf(tab.id, button.id))
+    }
+
     @Test fun compositionCancelsStaleActionsAndKeepsAnUnchangedNavigationPress() {
         val field = SceneNode(3).apply {
             kind = KIND_FIELD
