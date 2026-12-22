@@ -87,6 +87,7 @@ impl Libraries {
             stage
                 .args(["-I", "-c", STAGE])
                 .arg(scratch.path())
+                .arg(super::resources::aar_paths())
                 .args(artifacts);
             let bytes = super::output(&mut stage, id)?;
             result = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
@@ -228,10 +229,11 @@ fn manifest(input: Manifest, api: u32, requests: &mut Requests, errors: &mut Vec
 
 const STAGE: &str = r#"
 from pathlib import Path
-import hashlib, io, json, os, re, sys, zipfile
+import hashlib, io, json, os, re, shutil, sys, zipfile
 import xml.etree.ElementTree as ET
 
 scratch = Path(sys.argv[1])
+resource_path = re.compile(sys.argv[2])
 out = scratch.parent
 manifests = []
 refusals = []
@@ -256,16 +258,16 @@ def resources(z, source, data, xml):
     base = out / '.resources' / digest
     extract = not base.exists() and not refusals
     for e in entries:
-        name = e.filename
-        if not re.fullmatch(r'res/(?:values|anim|animator|color|drawable|font|interpolator|layout|menu|mipmap|navigation|raw|transition|xml)(?:-[a-zA-Z0-9_+-]+)?/[a-zA-Z0-9_+-]+(?:[.]9)?[.](?:xml|png|jpg|jpeg|webp|gif|ttf|otf|json|txt|ogg|wav|mp3)', name):
+        name = e.orig_filename
+        if not resource_path.fullmatch(name):
             refuse(source + '!/' + name, 'unsupported Android resource path', 'Use a library with supported resource paths')
             continue
         if not extract:
             continue
         target = base / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        with target.open('xb') as f:
-            f.write(z.read(e))
+        with z.open(e) as src, target.open('xb') as dst:
+            shutil.copyfileobj(src, dst)
 
 def stage(source, data, product=False, nested=False):
     if source == 'AndroidManifest.xml':
@@ -341,7 +343,7 @@ def locked(graph):
     product = Path(graph['product'])
     stage(product.name, product.read_bytes(), True)
 
-for path in map(Path, sys.argv[2:]):
+for path in map(Path, sys.argv[3:]):
     stage(path.name, path.read_bytes())
 if (scratch/'graph.json').is_file():
     locked(json.loads((scratch/'graph.json').read_text()))

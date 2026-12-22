@@ -513,6 +513,9 @@ resources with `aapt2`. Two strings named `line-end` and `line_end` both
 generate `R.string.line_end`. The build stops if two resources share a field.
 If you see this error, give each resource its library’s prefix.
 
+Read `res/raw/regions.pb` with `R.raw.regions`. To supply a French version,
+put it in `res/raw-fr`. You can also use `.binarypb` or leave off the extension.
+
 An AAR cannot raise the app's minimum Android API. The default is 29.
 If your library needs Android 11 and you can drop support for Android 10,
 set `host.android.minSdkVersion` to the integer `30` in `app.json`.

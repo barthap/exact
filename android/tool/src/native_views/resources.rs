@@ -1,11 +1,29 @@
 //! AAPT2 resolves Android library resource names and emits the IDs consumed by the final APK.
 use crate::{verify, Result};
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+use std::sync::LazyLock;
+
+const MEDIA: &str = "(?:xml|png|jpg|jpeg|webp|gif|ttf|otf|json|txt|ogg|wav|mp3)";
+const PART: &str = "[A-Za-z0-9_+-]+";
+const RAW_DATA: &str = r"raw(?:-[A-Za-z0-9_+-]+)?/[A-Za-z0-9_]+(?:\.(?:binary)?pb)?";
+
+pub(super) fn aar_paths() -> String {
+    let kinds = "values|anim|animator|color|drawable|font|interpolator|layout|menu|mipmap|navigation|raw|transition|xml";
+    format!(r"res/(?:(?:{kinds})(?:-{PART})?/{PART}(?:\.9)?\.{MEDIA}|{RAW_DATA})")
+}
+
+// Values XML files become table entries. Check the paths AAPT2 emits in the APK.
+static APK_PATH: LazyLock<Regex> = LazyLock::new(|| {
+    let stem = r"(?:[A-Za-z0-9_][A-Za-z0-9._]*\.)?";
+    Regex::new(&format!(r"^res/(?:{PART}/{stem}{MEDIA}|{RAW_DATA})$"))
+        .expect("Android resource path rule")
+});
 
 #[derive(Default)]
 pub(super) struct Resources(pub(super) BTreeMap<String, super::libraries::Pin>);
@@ -161,30 +179,7 @@ impl Receipt {
     }
 
     pub(crate) fn record(&mut self, item: &verify::Entry<'_>) -> Result<()> {
-        const EXTENSIONS: &[&str] = &[
-            "png", "jpg", "jpeg", "webp", "gif", "xml", "ttf", "otf", "json", "txt", "ogg", "wav",
-            "mp3",
-        ];
-        if item.name != "resources.arsc"
-            && !item.name.strip_prefix("res/").is_some_and(|rest| {
-                let Some((folder, file)) = rest.split_once('/') else {
-                    return false;
-                };
-                !folder.is_empty()
-                    && !file.is_empty()
-                    && !file.starts_with('.')
-                    && folder
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'+'))
-                    && file
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_'))
-                    && file
-                        .rsplit('.')
-                        .next()
-                        .is_some_and(|ext| EXTENSIONS.contains(&ext))
-            })
-        {
+        if item.name != "resources.arsc" && !APK_PATH.is_match(item.name) {
             bail!("unsupported Android APK resource {}", item.name);
         }
         let value = format!(

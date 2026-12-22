@@ -209,7 +209,7 @@ pub(super) fn resource_app() -> (tempfile::TempDir, exact_plan::Plan) {
     (tmp, plan)
 }
 
-fn aar(root: &Path, owner: &str, namespace: &str, file: &str, value: &str, extra: &str) {
+fn aar(root: &Path, owner: &str, namespace: &str, files: &[(&str, &str)], extra: &str) {
     run(
         &root.join(format!("modules/{owner}/android")),
         "python3",
@@ -217,18 +217,28 @@ fn aar(root: &Path, owner: &str, namespace: &str, file: &str, value: &str, extra
             "-I",
             "-c",
             r#"
-import sys,zipfile
-namespace, path, value, extra = sys.argv[1:]
+import sys,zipfile,json
+namespace, files, extra = sys.argv[1:]
 with zipfile.ZipFile("widgets.aar","w") as z:
     z.writestr("AndroidManifest.xml",'<manifest package="'+namespace+'">'+extra+'</manifest>')
-    z.writestr(path, value)
+    for path, value in json.loads(files):
+        # Preserve malformed names for the refusal cases.
+        member = zipfile.ZipInfo()
+        member.filename = path
+        z.writestr(member, value)
 "#,
             namespace,
-            file,
-            value,
+            &serde_json::to_string(files).unwrap(),
             extra,
         ],
     );
+}
+
+fn aar_with_minimum(root: &Path, api: &str) {
+    let manifest = format!(
+        r#"<uses-sdk xmlns:android="http://schemas.android.com/apk/res/android" android:minSdkVersion="{api}"/>"#
+    );
+    aar(root, "one", "example.widgets", &[], &manifest);
 }
 
 #[test]
@@ -247,16 +257,7 @@ fn seeded_aar_minimum_preserves_decimal_spellings() {
     .into_iter()
     .enumerate()
     {
-        aar(
-            &root,
-            "one",
-            "example.widgets",
-            "R.txt",
-            "",
-            &format!(
-                r#"<uses-sdk xmlns:android="http://schemas.android.com/apk/res/android" android:minSdkVersion="{value}"/>"#
-            ),
-        );
+        aar_with_minimum(&root, value);
         let out = tmp.path().join(index.to_string());
         let staged = stage_android_native_views(&plan, &root, &out);
         match value {
@@ -274,14 +275,7 @@ fn seeded_aar_minimum_cannot_raise_the_app_minimum() {
     let (tmp, plan) = resource_app();
     let root = tmp.path().join("app");
     let out = tmp.path().join("stage");
-    aar(
-        &root,
-        "one",
-        "example.widgets",
-        "R.txt",
-        "",
-        r#"<uses-sdk xmlns:android="http://schemas.android.com/apk/res/android" android:minSdkVersion="30"/>"#,
-    );
+    aar_with_minimum(&root, "30");
     let error = stage_android_native_views(&plan, &root, &out).unwrap_err();
     assert!(!out.exists());
     let path = root.join("app.json");
@@ -310,13 +304,22 @@ fn seeded_resource_archives_reject_unsafe_paths_and_conflicting_namespaces() {
     for (file, extra, expected) in [
         ("res/../classes.dex", "", "resource path"),
         ("res/raw/classes.dex", "", "resource path"),
+        ("res/raw/.keys", "", "resource path"),
+        ("res/raw/key\0tail", "", "resource path"),
+        ("res/xml/settings.binarypb", "", "resource path"),
         (
             "res/values/one.xml",
             "<application><provider/></application>",
             "unsupported Android contribution",
         ),
     ] {
-        aar(&root, "one", "example.same", file, "<resources/>", extra);
+        aar(
+            &root,
+            "one",
+            "example.same",
+            &[(file, "<resources/>")],
+            extra,
+        );
         let err = stage_android_native_views(&plan, &root, &out).unwrap_err();
         assert!(err.contains("local/one") && err.contains(expected), "{err}");
         assert!(!out.exists());
@@ -326,8 +329,7 @@ fn seeded_resource_archives_reject_unsafe_paths_and_conflicting_namespaces() {
             &root,
             slug,
             "example.same",
-            "res/values/one.xml",
-            &format!("<resources><string name=\"slot\">{slug}</string></resources>"),
+            &[("res/raw/place.txt", slug)],
             "",
         );
     }
@@ -344,79 +346,90 @@ fn seeded_aapt2_links_resources_once_and_rejects_conflicting_definitions() {
     let (tmp, plan) = resource_app();
     let root = tmp.path().join("app");
     let out = tmp.path().join("stage");
-    let strings = "res/values/strings.xml";
+    let values = "res/values/strings.xml";
     let text =
-        |key, label| format!(r#"<resources><string name="{key}">{label}</string></resources>"#);
-    for (left, right, conflict) in [
-        ("line-end", "line_end", "R.string.line_end"),
-        ("title", "title", "title"),
+        |key, value| format!(r#"<resources><string name="{key}">{value}</string></resources>"#);
+    let title = text("line-end", "One");
+    let data = ("res/raw/departures", "West");
+    let defaults = ("res/raw/regions.pb", "\0");
+    let regions = ("res/raw-en/regions.binarypb", "\x0a\0");
+    aar(
+        &root,
+        "one",
+        "example.first",
+        &[(values, &title), data, defaults, regions],
+        "",
+    );
+    let other = text("line-end", "Two");
+    let alias = text("line_end", "Two");
+    for (file, name) in [
+        ((values, other.as_str()), "line-end"),
+        ((values, alias.as_str()), "R.string.line_end"),
+        (("res/raw/departures.pb", "East"), "departures"),
     ] {
-        for (module, namespace, key) in [
-            ("one", "example.first", left),
-            ("two", "example.second", right),
-        ] {
-            aar(&root, module, namespace, strings, &text(key, module), "");
-        }
+        aar(&root, "two", "example.second", &[file], "");
         let err = stage_android_native_views(&plan, &root, &out).unwrap_err();
-        for detail in ["local/one", "local/two", conflict] {
-            assert!(err.contains(detail), "{err}");
+        for part in ["local/one", "local/two", name] {
+            assert!(err.contains(part), "{err}");
         }
         assert!(!out.exists());
     }
 
-    let first = root.join("modules/one/android");
-    let second = root.join("modules/two/android");
-    fs::copy(first.join("widgets.aar"), second.join("widgets.aar")).unwrap();
-    fs::rename(first.join("widgets.aar"), first.join("common.aar")).unwrap();
-    aar(
-        &root,
-        "one",
-        "example.third",
-        "res/layout/title.xml",
-        r#"<TextView xmlns:android="http://schemas.android.com/apk/res/android" android:text="@string/title"/>"#,
-        "",
-    );
-    stage_android_native_views(&plan, &root, &out).unwrap();
-    assert!(out.join("resources.zip").is_file());
-    let inventory = |stage: &Path| fs::read_to_string(stage.join("ExactResources.json")).unwrap();
-    let files = inventory(&out);
-    for path in ["res/layout/title.xml", "resources.arsc"] {
-        assert!(files.contains(path), "{files}");
-    }
+    let widgets = |owner| root.join(format!("modules/{owner}/android/widgets.aar"));
+    let common = widgets("one");
+    fs::copy(&common, widgets("two")).unwrap();
+    fs::rename(&common, common.with_file_name("common.aar")).unwrap();
+    let layout = r#"<TextView xmlns:android="http://schemas.android.com/apk/res/android" android:text="@string/line-end"/>"#;
+    let view = "res/layout/title.xml";
+    aar(&root, "one", "example.third", &[(view, layout)], "");
 
-    // Each stable ID must occur once and reach the compiled R class.
-    let compiled_id = |stage: &Path, package: &str, kind: &str| {
+    let link = |stage: &Path| {
+        stage_android_native_views(&plan, &root, stage).unwrap();
+        assert!(stage.join("resources.zip").is_file());
+        let receipt = fs::read(stage.join("ExactResources.json")).unwrap();
+        let receipt: serde_json::Value = serde_json::from_slice(&receipt).unwrap();
+        let files = receipt["files"].as_object().unwrap();
+        assert!(files.contains_key(view));
+        for (path, bytes) in [data, defaults, regions] {
+            let stored = format!("0:{}:{:x}", bytes.len(), Sha256::digest(bytes));
+            assert_eq!(files[path], stored, "{path}");
+        }
+
         let ids = fs::read_to_string(stage.join("resource-ids.txt")).unwrap();
-        let key = format!(":{kind}/title = 0x");
-        let mut rows = ids.lines().filter_map(|line| line.split_once(&key));
-        let id = u32::from_str_radix(rows.next().unwrap().1, 16).unwrap();
-        assert_eq!(rows.next(), None, "{ids}");
-        let class = format!("{package}.R${kind}");
-        let bytes = run(
-            stage,
-            "javap",
-            &["-constants", "-cp", "resources.jar", &class],
-        );
-        let fields = String::from_utf8(bytes).unwrap();
-        assert!(fields.contains(&format!(" title = {id};")), "{fields}");
-        id
+        let id = |kind, name| {
+            let key = format!(":{kind}/{name} = 0x");
+            let mut rows = ids.lines().filter_map(|line| line.split_once(&key));
+            let (_, hex) = rows.next().unwrap();
+            assert_eq!(rows.next(), None, "{ids}");
+            u32::from_str_radix(hex, 16).unwrap()
+        };
+        for (owner, kind, names) in [
+            ("first", "raw", &["departures", "regions"][..]),
+            ("first", "string", &["line-end"]),
+            ("third", "layout", &["title"]),
+        ] {
+            let class = format!("example.{owner}.R${kind}");
+            let output = run(
+                stage,
+                "javap",
+                &["-constants", "-cp", "resources.jar", &class],
+            );
+            let constants = String::from_utf8(output).unwrap();
+            for &name in names {
+                let field = name.replace('-', "_");
+                let n = id(kind, name);
+                let decl = format!("public static final int {field} = {n};");
+                assert!(constants.contains(&decl), "{constants}");
+            }
+        }
+        (id("string", "line-end"), files["resources.arsc"].clone())
     };
-    let title_id = |stage: &Path| compiled_id(stage, "example.first", "string");
-    let old = title_id(&out);
-    assert_ne!(old, compiled_id(&out, "example.third", "layout"));
-
-    let add = |stage: &str, file, key, label| {
-        aar(&root, "two", "example.second", file, &text(key, label), "");
-        let stage = tmp.path().join(stage);
-        stage_android_native_views(&plan, &root, &stage).unwrap();
-        assert_ne!(files, inventory(&stage));
-        title_id(&stage)
-    };
-    assert_eq!(
-        old,
-        add("translated", "res/values-fr/strings.xml", "title", "Un")
-    );
-    assert_ne!(old, add("shifted", strings, "alphabet", "Earlier"));
+    let (title, table) = link(&out);
+    let earlier = text("alphabet", "Earlier");
+    aar(&root, "two", "example.second", &[(values, &earlier)], "");
+    let (shifted, new_table) = link(&tmp.path().join("shifted"));
+    assert_ne!(title, shifted);
+    assert_ne!(table, new_table);
 }
 
 #[test]

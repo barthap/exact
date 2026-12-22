@@ -1552,6 +1552,7 @@ dependencies = [
  "exact-vector",
  "flate2",
  "libc",
+ "regex",
  "ring",
  "roxmltree",
  "serde",
