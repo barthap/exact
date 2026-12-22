@@ -1342,7 +1342,7 @@ fn owner_backpressure_wakes_for_the_final_clear_without_a_revision() {
     h.worker.update_owner(id, Some(sample)).unwrap();
     assert_eq!(h.worker.update_owner(id, None), Err(Verdict::QueueFull));
     assert_eq!(
-        h.worker.attach_inspector(12, id, true),
+        h.worker.place_inspector(12, id, Some(1)),
         Err(Verdict::QueueFull)
     );
     let acked = h.worker.acknowledge(ack(7));
@@ -1353,7 +1353,7 @@ fn owner_backpressure_wakes_for_the_final_clear_without_a_revision() {
     assert!(h.worker.drain().revision.unwrap().is_none());
     let mut geometry = SheetGeometry::default();
     geometry.presenter_safe.top = 19.;
-    h.worker.attach_inspector(12, id, true).unwrap();
+    h.worker.place_inspector(12, id, Some(1)).unwrap();
     barrier(&h.worker);
     let mut frames = WindowFrames::default();
     frames.content_safe.top = 8.;
@@ -1361,7 +1361,7 @@ fn owner_backpressure_wakes_for_the_final_clear_without_a_revision() {
         .update_column(id, sample, geometry, frames)
         .unwrap();
     barrier(&h.worker);
-    h.worker.attach_inspector(12, id, false).unwrap();
+    h.worker.place_inspector(12, id, None).unwrap();
     barrier(&h.worker);
     h.worker.update_sheet(id, sample, geometry).unwrap();
     barrier(&h.worker);
@@ -1390,9 +1390,9 @@ fn owner_backpressure_wakes_for_the_final_clear_without_a_revision() {
             "Back",
             "owner 9 4 Some(22.0)",
             "ack 7",
-            "inspector 12 9 4 true",
+            "inspector 12 9 4 Some(1)",
             "column 9 4 22 19 8",
-            "inspector 12 9 4 false",
+            "inspector 12 9 4 None",
             "sheet 9 4 22 19",
             "scroll 10 9 4 Some((-2.5, -4.5, 432.25))",
             "scroll 11 9 4 None",
