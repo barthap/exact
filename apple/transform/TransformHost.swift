@@ -434,7 +434,8 @@ private final class PresentationPolicy {
       var values = previous[id] ?? [:]
       let now = layer.convertTime(CACurrentMediaTime(), from: nil)
       func update(
-        _ key: String, _ value: CGFloat, _ timing: ExactSceneTransitionTiming, layout: Bool = false
+        _ key: String, _ value: CGFloat, _ timing: ExactSceneTransitionTiming, layout: Bool = false,
+        anchor: (key: String, fraction: CGFloat)? = nil
       ) {
         let old = values.updateValue(value, forKey: key)
         let name = "exact." + key
@@ -442,6 +443,7 @@ private final class PresentationPolicy {
         let mirrors = key == "opacity" && layer === layers.last ? fadingShadows : []
         func cancel() {
           layer.removeAnimation(forKey: name)
+          if let anchor { layer.removeAnimation(forKey: "exact." + anchor.key) }
           for shadow in mirrors { shadow.removeAnimation(forKey: name) }
         }
         if UIAccessibility.isReduceMotionEnabled || timing.disabled { return cancel() }
@@ -464,6 +466,15 @@ private final class PresentationPolicy {
         if (transformsOnly || key == "opacity") && timing.delay == 0 { animation.beginTime = 0 }
         layer.add(animation, forKey: name)
         for shadow in mirrors { shadow.add(animation, forKey: name) }
+        // The editor can scroll between publications. Offset its material's live position
+        // by the animated size difference so the visible origin follows every scroll.
+        if let anchor, let start = from as? CGFloat {
+          animation.keyPath = anchor.key
+          animation.isAdditive = true
+          animation.fromValue = (start - value) * anchor.fraction
+          animation.toValue = timing.duration == 0 ? animation.fromValue : 0
+          layer.add(animation, forKey: "exact." + anchor.key)
+        }
       }
       if transformsOnly {
         if row.transitions & 32 != 0 {
@@ -492,16 +503,18 @@ private final class PresentationPolicy {
         if row.transitions & 2 != 0, layer !== backdrop {
           update(keys[2], CGFloat(layer.opacity), row.opacity_timing)
         }
-        if row.transitions & 16 != 0 {
-          cancelFoldAnimations(host, layer, verticalOnly: false)
-          update(keys[5], layer.bounds.height, row.layout_timing, layout: true)
-          update(keys[6], layer.position.y, row.layout_timing, layout: true)
-          update(keys[7], layer.bounds.width, row.layout_timing, layout: true)
-          update(keys[8], layer.position.x, row.layout_timing, layout: true)
-        } else if row.transitions & 8 != 0 {
-          cancelFoldAnimations(host, layer, verticalOnly: true)
-          update(keys[5], layer.bounds.height, row.height_timing)
-          update(keys[6], layer.position.y, row.height_timing)
+        if row.transitions & 24 != 0 {
+          let layout = row.transitions & 16 != 0
+          let timing = layout ? row.layout_timing : row.height_timing
+          cancelFoldAnimations(host, layer, verticalOnly: !layout)
+          func axis(_ index: Int, _ size: CGFloat, _ position: CGFloat, _ fraction: CGFloat) {
+            let center = keys[index + 1]
+            let anchor = layer === backdrop ? (center, fraction) : nil
+            update(keys[index], size, timing, layout: layout, anchor: anchor)
+            if anchor == nil { update(center, position, timing, layout: layout) }
+          }
+          axis(5, layer.bounds.height, layer.position.y, layer.anchorPoint.y)
+          if layout { axis(7, layer.bounds.width, layer.position.x, layer.anchorPoint.x) }
         }
       }
       previous[id] = values

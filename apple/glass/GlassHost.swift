@@ -94,15 +94,9 @@ func layoutTextMaterial(_ editor: UITextView) {
 final class GlassHost {
   private final class Entry {
     let effectView: GlassEffectView
-    var isGroup: Bool
-    var configured: Bool = false
-    var material: UInt32 = 0
-    var groupMode: UInt32 = 0
-    var groupSpacing: Float = 0
-    var interactive: Bool = false
-    var tinted: Bool = false
-    var tintLight: UInt32 = 0
-    var tintDark: UInt32 = 0
+    let isGroup: Bool
+    var material: ExactSceneMaterial?
+    var interactive = false
 
     init(effectView: GlassEffectView, isGroup: Bool) {
       self.effectView = effectView
@@ -221,28 +215,22 @@ final class GlassHost {
       session.remountMaterialChildren(of: id)
     }
 
+    let previous = entry.material
     let needsUpdate =
-      !entry.configured
-      || entry.material != row.material
-      || entry.groupMode != row.group
-      || entry.groupSpacing != row.group_spacing
+      previous?.material != row.material
+      || previous?.group != row.group
+      || previous?.group_spacing != row.group_spacing
       || entry.interactive != isInteractive
-      || entry.tinted != (row.tinted != 0)
-      || entry.tintLight != row.tint_light
-      || entry.tintDark != row.tint_dark
+      || previous?.tinted != row.tinted
+      || previous?.tint_light != row.tint_light
+      || previous?.tint_dark != row.tint_dark
 
     if !isInteractive || !isGlassMaterial(row.material) || isGroup {
       entry.effectView.cancelContact()
     }
     if needsUpdate {
-      entry.configured = true
-      entry.material = row.material
-      entry.groupMode = row.group
-      entry.groupSpacing = row.group_spacing
+      entry.material = row
       entry.interactive = isInteractive
-      entry.tinted = row.tinted != 0
-      entry.tintLight = row.tint_light
-      entry.tintDark = row.tint_dark
       let hasVisibleTint =
         row.tinted != 0 && ((row.tint_light & 0xFF) != 0 || (row.tint_dark & 0xFF) != 0)
       let tint =

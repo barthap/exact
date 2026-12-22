@@ -42,13 +42,22 @@ extension SessionView {
       }
       return abs(face.bounds.width - width) < 1 && abs(face.bounds.height - height) < 1
         && abs(effect.bounds.width - width) < 1 && abs(effect.bounds.height - height) < 1
-        && abs(effect.frame.minX) < 1 && abs(effect.frame.minY) < 1
+        && abs(effect.frame.minX - face.bounds.minX) < 1
+        && abs(effect.frame.minY - face.bounds.minY) < 1
     }
     resize(160, 40)
+    host.bounds.origin = CGPoint(x: 15, y: 42)
+    resize(160, 40)
+    check(follows(160, 40), "the backdrop moved after scrolling and an unrelated publication")
     resize(240, 80, scale: 0.8)
     host.layer.timeOffset += 0.5
     CATransaction.flush()
     check(follows(200, 60), "the material jumped to the final size")
+    // A scrolling text view repositions the material between scene publications.
+    host.bounds.origin = CGPoint(x: 26, y: 68)
+    glass.frame = host.bounds
+    CATransaction.flush()
+    check(follows(200, 60), "scrolling displaced the material during layout")
     check(
       glass.layer.animation(forKey: "exact.opacity") == nil
         && glass.layer.animation(forKey: "exact.transform.scale.x") == nil,
@@ -63,6 +72,7 @@ extension SessionView {
     backdrops[id] = glass.layer
     row.transitions = 8
     resize(160, 40)
+    host.bounds.origin.y = 99
     resize(160, 60)
     host.layer.timeOffset += 0.5
     CATransaction.flush()
