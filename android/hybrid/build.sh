@@ -1218,13 +1218,10 @@ compile_host() {
     if [ "$has_local_calls" = 0 ]; then
         rm -f "$stage/classes/exact/android/ExactLocalCallsStubKt.class"
     fi
-    if [ "$has_wall_clock" != "1" ]; then
-        rm -f "$stage/classes/exact/android/ExactWallClockStubKt.class"
-    fi
-    if [ "$has_page" != "1" ]; then
-        rm -f "$stage/classes/exact/android/ExactPageStubKt.class"
-    fi
-    rm -f "$stage/classes/exact/android/ExactControlsStubKt.class"
+    # Inline stubs leave unused facades only when their feature is absent.
+    rm -f "$stage/classes/exact/android/ExactWallClockStubKt.class" \
+        "$stage/classes/exact/android/ExactPageStubKt.class" \
+        "$stage/classes/exact/android/ExactControlsStubKt.class"
     if [ "$has_native_views" = "0" ]; then
         # All stub helpers in ExactNativeViewHostStub.kt are inline; remove the unreferenced
         # facade class so D8 fallback builds also ship zero native-view or stub classes (P9).
