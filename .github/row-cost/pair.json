@@ -1,22 +1,29 @@
 {
   "before": {
-    "pin": "6aa340cd9f96574854c04dcc0ff0cb70face29a0",
-    "tree": "f7c8d5ff90ce5b157f3178e03afc2a307c1c0d32"
+    "pin": "3280613fd66ae71b7f8693b01b8df652f01f95a6",
+    "tree": "86c70ade28c7642761e672a04168d26eace13f50"
   },
   "after": {
-    "pin": "af77324f67d78c0589c6bf097eb721bf4d0a7c77",
-    "tree": "1633719bd43c1c31dc2af306eea8ca6b649b3ad1"
+    "pin": "cd0299db883d9aee25442ab437139ccddccf369c",
+    "tree": "f1936b4261561e666e1deb465c1c1728e0d29e69"
   },
   "groups": {
-    "plain": [
+    "days": [
+      "reported",
+      "navrichboth",
+      "navrichbandboth"
+    ],
+    "late": [
+      "navlateboth",
+      "navlatebandboth",
+      "colors"
+    ],
+    "device": [
       "hello",
       "counter",
-      "reported"
-    ],
-    "lists": [
-      "rooms",
-      "shop",
-      "presses"
+      "reported",
+      "colors",
+      "navrichboth"
     ],
     "budgets": []
   },
