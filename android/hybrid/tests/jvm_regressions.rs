@@ -400,7 +400,7 @@ object PlainStubParityTest {
             "OpenUrlNative.class",
             "PageNative.class",
             "MotionNative.class",
-            "MotionPreference.class",
+            "MotionActivity.class",
         ] {
             assert_eq!(host.join(name).exists(), selected, "{name} in {classes:?}");
         }
@@ -413,7 +413,17 @@ object PlainStubParityTest {
         );
         assert_eq!(activity.contains("OpenUrlKt.drainOpenUrls:"), selected);
         assert!(!activity.contains("OpenUrlStubKt."));
-        assert_eq!(activity.contains("exact.android.PageActivity"), selected);
+        assert_eq!(activity.contains("exact.android.MotionActivity"), selected);
+        assert_eq!(activity.contains("Method bindMotion"), selected);
+        assert_eq!(activity.contains("Method launchMotion"), selected);
+        assert!(!activity.contains("java.lang.Object motion;"));
+        if selected {
+            let motion = run_checked(
+                jdk.command("javap").arg(host.join("MotionActivity.class")),
+                "javap MotionActivity",
+            );
+            assert!(motion.contains("extends exact.android.PageActivity"));
+        }
         assert_eq!(activity.contains("Method bindPage"), selected);
         assert!(!activity.contains("ExactPageStubKt."));
         assert!(!activity.contains("MotionPreferenceStubKt."));

@@ -85,10 +85,7 @@ pub fn plan_uses_native_tab_bar(p: &Plan) -> bool {
 }
 
 fn word_binding_active(p: &Plan, b: &exact_plan::BindingsRow, pred: fn(&str) -> bool) -> bool {
-    if literal_none(p, b) {
-        return false;
-    }
-    any_word(p, b, pred)
+    !literal_none(p, b) && any_word(p, b, pred)
 }
 
 fn any_word(p: &Plan, b: &BindingsRow, pred: impl Fn(&str) -> bool) -> bool {
@@ -510,8 +507,7 @@ pub fn plan_uses_paragraphs(p: &Plan) -> bool {
 
 /// Whether `p` declares any inline `<svg>` vector node (`vectors.bin`).
 pub fn plan_uses_vectors(p: &Plan) -> bool {
-    let svg = NodeType::Svg as u8;
-    p.nodes.iter().any(|n| n.node_type == svg)
+    p.nodes.iter().any(|n| n.node_type == NodeType::Svg as u8)
 }
 
 /// Whether `p` declares any `href` property binding that can resolve to an external URL
@@ -621,13 +617,9 @@ pub fn refresh_sites(p: &Plan) -> impl Iterator<Item = exact_core_plan::Admissio
         })
 }
 
-pub fn plan_uses_reduced_motion(plan: &Plan) -> bool {
-    plan.resources.iter().any(|row| {
-        plan.str(row.source) == "exactViewport"
-            && plan
-                .type_(row.ty)
-                .fields
-                .iter()
-                .any(|id| plan.str(plan.field(id).name) == "prefersReducedMotion")
+pub fn plan_uses_reduced_motion(p: &Plan) -> bool {
+    p.resources.iter().any(|row| {
+        p.str(row.source) == "exactViewport"
+            && p.field_index(row.ty, "prefersReducedMotion").is_some()
     })
 }

@@ -25,7 +25,7 @@ internal fun presentationHandler(looper: Looper): Handler = Handler.createAsync(
  * Android Activity hosting the hybrid HWUI canvas and native platform primitives (LLP 1207 Q2).
  * All native library loading, plan decoding, layout, and network work run off the UI thread (P2).
  */
-class ExactActivity : PageActivity() {
+class ExactActivity : MotionActivity() {
     // One FIFO for every owner result. A pending traversal can still draw a ready scene.
     private val presentations = presentationHandler(Looper.getMainLooper())
 
@@ -92,7 +92,6 @@ class ExactActivity : PageActivity() {
     private lateinit var windowInsets: ExactWindowInsets
     private var darkMode = false
     private var activityResumed = false
-    private val motion = motionPreference(owner, { sessionHandle }, ::nowMs) { drainOwner() }
     private val clipboard = if (ExactClipboardWriter.selected) {
         ExactClipboardWriter(this, owner, { sessionHandle }, { appHandle })
     } else null
@@ -130,6 +129,7 @@ class ExactActivity : PageActivity() {
         }
         if (EXACT_LOCAL_CALLS) localCalls?.restoreRequests(savedInstanceState)
         if (EXACT_WALL_CLOCK) wallClock?.register()
+        if (EXACT_REDUCED_MOTION) bindMotion(owner, { sessionHandle }, ::nowMs) { drainOwner() }
         bootStartMs = SystemClock.uptimeMillis()
 
         darkMode = isNightMode(resources.configuration)
@@ -232,7 +232,7 @@ class ExactActivity : PageActivity() {
                 sized = initialWindow
                 // Before the first revision is taken: a plan without cover is laid out in the safe area.
                 syncViewportFit(h)
-                motion.launchMotion(h)
+                if (EXACT_REDUCED_MOTION) launchMotion(h)
                 if (bootDark) {
                     Native.setDark(h, true)
                 }
@@ -620,7 +620,6 @@ class ExactActivity : PageActivity() {
         if (::canvasView.isInitialized) canvasView.onSurfaceActivityChanged(false)
         if (::dialogHost.isInitialized) dialogHost.onActivityActiveChanged(false)
         deadlineWake.onPause()
-        motion.pauseMotion()
         if (EXACT_WALL_CLOCK) wallClock?.onPause()
         syncBackCallback()
         if (::canvasView.isInitialized) canvasView.cancelPredictiveBackImmediate(clearGestureFence = true)
@@ -649,7 +648,6 @@ class ExactActivity : PageActivity() {
         if (EXACT_NATIVE_VIEWS_ENABLED) nativeViewHost?.onResumeNativeViewHost()
         worldHost.onResume()
         deadlineWake.onResume()
-        motion.resumeMotion()
         if (EXACT_WALL_CLOCK) wallClock?.onResume()
         syncDynamicPalette()
         syncAuthFenceAsync()
