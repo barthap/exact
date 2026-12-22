@@ -1,8 +1,8 @@
-name: Can the installed app open the next signed card?
+name: Where the signed card appears
 'on':
   push:
     branches:
-    - checks/use-the-file-the-app-signed-056e3a
+    - checks/how-far-the-card-moved-056e3a
     paths:
     - .github/workflows/installed-ios.yml
     - .github/installed-ios/**
@@ -10,24 +10,16 @@ permissions: {}
 jobs:
   open:
     if: github.repository == 'expo/exact'
-    name: Open ${{ matrix.case }}
+    name: Open three offers on the same phone
     runs-on: xcode-27
     timeout-minutes: 240
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        case:
-        - style
-        - calendar
     env:
-      CASE: ${{ matrix.case }}
       SUITE: fit
       GUIDE: 723cdb6028e356a078eee426d1cab4e5b9833b48
       PRODUCT: 3280613fd66ae71b7f8693b01b8df652f01f95a6
       TREE: 86c70ade28c7642761e672a04168d26eace13f50
       PARENT: 1cc2fdb929a272987c6fa9ef9e84f0af18821ada
-      TESTS: 0f6cfdb0d729385578e05f8daee5c9a42afde9ef
+      TESTS: e968ca2adf5e25e544eb65474f1d81dfa3e4e101
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       RUSTUP_TOOLCHAIN: 1.100.1
       CARGO_PROFILE_TEST_DEBUG: '0'
@@ -90,57 +82,28 @@ jobs:
       if: ${{ !cancelled() && steps.setup.outcome != 'skipped' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
-        name: setup-${{ matrix.case }}
+        name: setup-style
         path: |
           ${{ runner.temp }}/results/setup
           ${{ runner.temp }}/inputs.json
         if-no-files-found: error
         retention-days: 7
-    - name: Check the calendar compilers
-      if: matrix.case == 'calendar'
-      env:
-        EXACT_TS_TOOLS_DIR: ${{ runner.temp }}/ts-tools
-      run: |
-        set -euo pipefail
-        cd "$RUNNER_TEMP/recipe/compiler"
-        cache="${XDG_CACHE_HOME:-$HOME/.cache}/exact/ts-tools/esbuild-0.28.2-tsc-7.0.2"
-        if [[ -x "$cache/bin/esbuild" && -x "$cache/lib/tsc" ]]; then
-          ln -s "$cache" "$EXACT_TS_TOOLS_DIR"
-        else
-          npm ci --ignore-scripts --no-audit --no-fund
-          mkdir "$EXACT_TS_TOOLS_DIR"
-          ln -s "$PWD/node_modules/@esbuild/darwin-arm64/bin" "$EXACT_TS_TOOLS_DIR/bin"
-          ln -s "$PWD/node_modules/@typescript/typescript-darwin-arm64/lib" "$EXACT_TS_TOOLS_DIR/lib"
-        fi
-        cd "$EXACT_TS_TOOLS_DIR"
-        # Check esbuild, tsc and its full set of type declarations before use.
-        export LC_ALL=C
-        shopt -s dotglob
-        manifest=$(shasum -a 256 bin/* lib/* | shasum -a 256 | cut -d" " -f1)
-        echo "Calendar compilers $manifest"
-        test "$manifest" = 7e89daf6c1ac78e5a9e86bcb1484fc24d7b2bb5f5acc632973469b36906dfc8f
     - name: Open the app
       id: test
-      env:
-        EXACT_TS_TOOLS_DIR: ${{ runner.temp }}/ts-tools
       run: |
         set -euo pipefail
         p="$RUNNER_TEMP/recipe"
-        results="$RUNNER_TEMP/results/$CASE"
-        case "$CASE" in
-          style|calendar)
-            rustup component add --toolchain "$RUSTUP_TOOLCHAIN" rustfmt
-            mkdir "$results"
-            python3 -I -B "$p/calendar.py" "$CASE" "$p" "$results" ;;
-          *) exit 2 ;;
-        esac
+        results="$RUNNER_TEMP/results/style"
+        rustup component add --toolchain "$RUSTUP_TOOLCHAIN" rustfmt
+        mkdir "$results"
+        python3 -I -B "$p/calendar.py" style "$p" "$results"
     - name: Read the simulator state
       if: failure() && steps.test.outcome == 'failure'
       run: |
         python3 -I -B - <<'PY'
         import json, os, subprocess
         from pathlib import Path
-        folder = Path(os.environ["RUNNER_TEMP"], "results", os.environ["CASE"])
+        folder = Path(os.environ["RUNNER_TEMP"], "results", "style")
         folder.mkdir(parents=True, exist_ok=True)
         for name, argv in [
             ("devices", ["xcrun", "simctl", "list", "devices", "--json"]),
@@ -162,7 +125,7 @@ jobs:
       if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
-        name: opens-${{ matrix.case }}
-        path: ${{ runner.temp }}/results/${{ matrix.case }}
+        name: opens-style
+        path: ${{ runner.temp }}/results/style
         if-no-files-found: error
         retention-days: 7

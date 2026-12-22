@@ -442,6 +442,7 @@ fn open_offers(
         launches: 0,
     };
     let mut launches = Vec::new();
+    let mut first_y = None;
     enum Open {
         Stage(usize),
         Accept(usize),
@@ -483,24 +484,11 @@ fn open_offers(
             (false, 0) => "Today",
             (false, _) => "Home",
         };
-        let texts = launch.screen(label);
-        if calendar {
-            let heading = if turn == 0 { "Calendar" } else { "Diary" };
-            let stale = if turn == 0 { "Today" } else { "Away" };
-            assert!(texts.iter().any(|t| t == heading) && !texts.iter().any(|t| t == stale));
-        } else {
-            assert_eq!(launch.texts(), [label]);
-            assert_eq!(texts, [label]);
-        }
         assert!(alive(launch.pid));
         let dir = root.join(format!("launch-{}", turn + 1));
         put(
             &dir.join("first-frame.json"),
             serde_json::to_vec(&launch.tree).unwrap(),
-        );
-        put(
-            &dir.join("visible.json"),
-            fs::read(&launch.tree_path).unwrap(),
         );
         put(&dir.join("process"), launch.pid.to_string());
         let photo = |name: &str| {
@@ -514,6 +502,7 @@ fn open_offers(
             .unwrap();
         };
         photo("on-screen.png");
+        let texts = launch.screen(label);
 
         let staged = matches!(step, Stage(_));
         let record = app.until("active signed offer", 45, |r| {
@@ -563,6 +552,20 @@ fn open_offers(
         assert!(alive(launch.pid));
         assert_eq!(launch.screen(label), texts);
         photo("settled.png");
+        let bytes = fs::read(&launch.tree_path).unwrap();
+        put(&dir.join("visible.json"), &bytes);
+        if calendar {
+            let heading = if turn == 0 { "Calendar" } else { "Diary" };
+            let stale = if turn == 0 { "Today" } else { "Away" };
+            assert!(texts.iter().any(|t| t == heading) && !texts.iter().any(|t| t == stale));
+        } else {
+            let settled: Value = serde_json::from_slice(&bytes).unwrap();
+            let start_y = *first_y.get_or_insert_with(|| label_y(&launch.tree, label));
+            // The fourth launch opens the change from 24 to 32 points of padding.
+            let expected = if turn >= 3 { start_y + 8.0 } else { start_y };
+            assert_eq!(label_y(&launch.tree, label), expected);
+            assert_eq!(label_y(&settled, label), expected);
+        }
         assert_eq!(inventory(installed), present);
         verify(installed);
         app.stop(&launch);
@@ -572,4 +575,20 @@ fn open_offers(
         &root.join("opened.json"),
         serde_json::to_vec(&launches).unwrap(),
     );
+}
+
+fn label_y(tree: &Value, name: &str) -> f64 {
+    let [session] = tree["sessions"].as_array().unwrap().as_slice() else {
+        panic!("expected one session in {tree}");
+    };
+    assert_eq!(session["refusal"], "");
+    let mut labels = session["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|node| node["fontSize"].as_f64().unwrap() > 0.0);
+    let label = labels.next().expect("the card has one label");
+    assert_eq!(label["text"], name);
+    assert_eq!(labels.next(), None);
+    label["frame"][1].as_f64().unwrap()
 }

@@ -42,7 +42,7 @@ The CLI runs with the build's own `linked-expressions.json`. It checks the chang
 | Offer | What to check |
 | --- | --- |
 | Rename the card | The first launch of the update says **Home**. |
-| Increase the inner padding to 32 points | The text moves down. The release already uses 32 points on its outer column. |
+| Increase the inner padding to 32 points | Look eight points lower for **Home**. The release already uses 32 points on its outer column. |
 | Change red to blue and **Home** to **Later** | The sender checks the expression bytes. The app rejects the style and shows **Home** on that same launch. |
 
-See `offers/blue/selected.stdout` for the limits of `exact push --check --ios-build` and `launch-6/quarantine.json` for the rejected revision. The test checks every installed file against the original after each launch.
+See `offers/blue/selected.stdout` for the limits of `exact push --check --ios-build` and `launch-6/quarantine.json` for the rejected revision. Compare `launch-3` with `launch-4` to see how far the text moved. Each folder has the first frame, the settled view and both screenshots. The test checks every installed file against the original after each launch.
