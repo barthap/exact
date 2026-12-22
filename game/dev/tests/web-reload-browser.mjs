@@ -113,7 +113,7 @@ try {
   const htmlFile = 'web/index.html';
   mkdirSync(join(cacheRoot, 'web'));
   writeFileSync(join(cacheRoot, htmlFile), '');
-  for (const initial of ['  ', undefined]) {
+  for (const [initial, width] of [['  ', 100], [undefined, 50]]) {
     const startup = startWebReloadServer({
       files: ['web/app.mjs'],
       game: { ...game, dir: cacheRoot }, cacheRoot, htmlFile, defaultArgs: { paused: false, stride: 4 },
@@ -125,7 +125,8 @@ try {
       assert(await waiting.locator('canvas').count() > 0, 'an incomplete page needs the fallback canvas');
       await waiting.waitForFunction(() => window.__exactReload);
       assert.equal(await waiting.title(), '');
-      const repaired = '<!doctype html><title>Ready</title><body style="margin:0"><canvas style="width:100%;height:200px"></canvas>';
+      const repaired = `<!doctype html><title>Ready</title><style>body > canvas {width:${width}%;height:200px}</style>
+        <body style="margin:0"><canvas></canvas>`;
       startup.setPage(new Map([[htmlFile, repaired], ['web/app.mjs', '']]), 'ready');
       startup.broadcast('generation', {
         gen: 1, pageDigest: 'ready', wasmUrl: '/gen/1/fixture.wasm', schemaUrl: '/gen/1/schema.mjs',
@@ -137,7 +138,7 @@ try {
         const { x, y, width, height } = c.getBoundingClientRect();
         return [x, y, width, height];
       }));
-      assert.deepEqual(boxes[0].slice(2), [680, 200], 'the canvas can follow only the width of its parent');
+      assert.deepEqual(boxes[0].slice(2), [680 * width / 100, 200], 'the canvas width must resolve against its original parent');
       assert.deepEqual(boxes[1], boxes[0], 'the presentation must cover exactly the input canvas');
     } finally {
       await waiting.close();
@@ -180,9 +181,8 @@ try {
   assert.equal(gen1Event.tick, 0);
 
   const dom1 = await page.evaluate(() => {
-    const wrapper = document.querySelector('[data-exact-reload-wrapper]');
-    const canvases = [...wrapper.querySelectorAll('canvas')];
-    const gen1Canvas = wrapper.querySelector('canvas[data-exact-reload-gen="1"]');
+    const canvases = [...document.querySelectorAll('canvas')];
+    const gen1Canvas = document.querySelector('canvas[data-exact-reload-gen="1"]');
     return {
       canvasCount: canvases.length,
       authorUntagged: !canvases[0].dataset.exactReloadGen,
@@ -212,7 +212,7 @@ try {
   assert.deepEqual(contacts.at(-1)[0].view_size, [box.width * 64, box.height * 64]);
 
   // 2. Focus author canvas, send real keyboard input, and verify real ticks advance.
-  await page.locator('[data-exact-reload-wrapper] > canvas:first-of-type').focus();
+  await page.locator('canvas').first().focus();
   // A plain page can suppress browser scrolling without swallowing its game key.
   await page.evaluate(() => document.addEventListener('keydown', event => event.preventDefault(),
     { capture: true, once: true }));
@@ -254,12 +254,11 @@ try {
   }
 
   const dom2 = await page.evaluate(() => {
-    const wrapper = document.querySelector('[data-exact-reload-wrapper]');
     return {
-      canvasCount: wrapper.querySelectorAll('canvas').length,
-      hasGen1: Boolean(wrapper.querySelector('canvas[data-exact-reload-gen="1"]')),
+      canvasCount: document.querySelectorAll('canvas').length,
+      hasGen1: Boolean(document.querySelector('canvas[data-exact-reload-gen="1"]')),
       gen2Visible:
-        wrapper.querySelector('canvas[data-exact-reload-gen="2"]')?.style.visibility === 'visible',
+        document.querySelector('canvas[data-exact-reload-gen="2"]')?.style.visibility === 'visible',
     };
   });
   assert.equal(dom2.canvasCount, 2);

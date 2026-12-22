@@ -104,24 +104,14 @@ export function mountReloadShell(authorCanvas, options, { keyMap, defaultArgs },
   // The shared focus-out check requires a DOM container.
   if (options.keyTarget === window) options = { ...options, keyTarget: document };
   const ready = Promise.withResolvers();
-  const wrapper = document.createElement('div');
-  wrapper.dataset.exactReloadWrapper = 'true';
-  wrapper.style.position = 'relative';
-  wrapper.style.display = 'inline-grid';
-  // A 100% canvas and an intrinsic canvas can start at the same size.
-  // Measure once in a different box before transferring any surface.
-  const width = authorCanvas.clientWidth + 1;
-  const height = authorCanvas.clientHeight + 1;
-  wrapper.style.width = `${width}px`;
-  wrapper.style.height = `${height}px`;
-  const focused = document.activeElement === authorCanvas;
-  authorCanvas.before(wrapper);
-  wrapper.appendChild(authorCanvas);
-  const fillsWidth = authorCanvas.clientWidth === width;
-  const fillsHeight = authorCanvas.clientHeight === height;
-  wrapper.style.width = fillsWidth ? '100%' : '';
-  wrapper.style.height = fillsHeight ? '100%' : '';
-  if (focused) authorCanvas.focus({ preventScroll: true });
+  // Keep percentages and parent selectors on the original canvas. Only the
+  // presentation surface is out of flow.
+  const anchor = CSS.supports('width: anchor-size(width)') && `--game-${crypto.randomUUID()}`;
+  const previousAnchor = authorCanvas.style.anchorName;
+  if (anchor) {
+    const names = getComputedStyle(authorCanvas).anchorName;
+    authorCanvas.style.anchorName = names === 'none' ? anchor : `${names}, ${anchor}`;
+  }
 
   const statusBar = document.createElement('div');
   statusBar.dataset.exactReloadStatus = 'true';
@@ -129,7 +119,7 @@ export function mountReloadShell(authorCanvas, options, { keyMap, defaultArgs },
   statusBar.style.padding = '6px 8px';
   statusBar.style.whiteSpace = 'pre-wrap';
   statusBar.style.opacity = '0.85';
-  wrapper.insertAdjacentElement('afterend', statusBar);
+  authorCanvas.after(statusBar);
 
   let lastStatus = '';
   const setStatus = text => {
@@ -195,6 +185,12 @@ export function mountReloadShell(authorCanvas, options, { keyMap, defaultArgs },
     const view = active;
     if (!view || hold || view.resizing) return;
     const { width, height } = authorCanvas.getBoundingClientRect();
+    if (!anchor) {
+      Object.assign(view.canvas.style, {
+        left: `${authorCanvas.offsetLeft}px`, top: `${authorCanvas.offsetTop}px`,
+        width: `${width}px`, height: `${height}px`,
+      });
+    }
     const size = { width, height, scale: scale() };
     if (!width || !height || JSON.stringify(size) === JSON.stringify(view.size)) return;
     view.size = size;
@@ -241,6 +237,7 @@ export function mountReloadShell(authorCanvas, options, { keyMap, defaultArgs },
       resized();
     }
     ratioChanged();
+    if (!anchor) listen(window, 'resize', resized);
     bind({
       canvas: authorCanvas, options, keys: keyMap, BRIDGE: bridge,
       held: heldCodes, contacts, buttons, listen, request, failure,
@@ -301,13 +298,16 @@ export function mountReloadShell(authorCanvas, options, { keyMap, defaultArgs },
     const { gen, wasmUrl, schemaUrl } = genInfo;
     const canvas = document.createElement('canvas');
     canvas.dataset.exactReloadGen = String(gen);
-    canvas.style.position = 'absolute';
-    canvas.style.inset = '0';
-    canvas.style.width = '100%';
-    canvas.style.height = '100%';
-    canvas.style.pointerEvents = 'none';
-    canvas.style.visibility = 'hidden';
-    wrapper.appendChild(canvas);
+    Object.assign(canvas.style, {
+      all: 'initial', position: 'absolute', pointerEvents: 'none', visibility: 'hidden',
+    });
+    if (anchor) {
+      canvas.style.positionAnchor = anchor;
+      canvas.style.inset = 'anchor(top) auto auto anchor(left)';
+      canvas.style.width = 'anchor-size(width)';
+      canvas.style.height = 'anchor-size(height)';
+    }
+    authorCanvas.after(canvas);
     const offscreen = canvas.transferControlToOffscreen();
     const client = createWorkerClient('/dev/web-worker.mjs');
     const rect = authorCanvas.getBoundingClientRect();
@@ -481,7 +481,7 @@ export function mountReloadShell(authorCanvas, options, { keyMap, defaultArgs },
       active?.canvas?.remove();
       active = null;
       statusBar.remove();
-      wrapper.replaceWith(authorCanvas);
+      if (anchor) authorCanvas.style.anchorName = previousAnchor;
     },
   };
   return shell;
