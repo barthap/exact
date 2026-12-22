@@ -755,7 +755,7 @@ fn variable_font_weights_match_in_the_label_and_worker() {
     .unwrap();
     let source = root.join("apple/fonts/FontsHost.swift");
     let probe = root.join("apple/tool/tests/typography/VariableWeight.swift");
-    compile_swift(&[&source, &probe], &[], &bin);
+    compile_swift(&[&source, &probe], &["TYPOGRAPHY"], &bin);
     let sim = acquire_simulator().expect("an iOS simulator for font resolution");
     let result = run_on_sim(&sim, &bin);
     assert!(result.status.success(), "{result:?}");

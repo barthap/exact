@@ -455,13 +455,13 @@ extension SessionView {
   func resolveSessionFontFamily(_ id: UInt32, fallback: UIFont) -> UIFont {
     #if TYPOGRAPHY
       guard let row = textStyle(id), row.family >= 3 else { return fallback }
-      let effectiveWeight: UInt32 =
-        row.weight != 0
-        ? row.weight
-        : (fallback.fontDescriptor.symbolicTraits.contains(.traitBold) ? 700 : 0)
+      // The scene carries a heading's weight on Heading and leaves TextStyle.weight unset.
+      let heading: ExactSceneHeading? = row.weight == 0 ? snapshot?.row(id, .heading) : nil
+      let weight = heading?.weight ?? row.weight
+      let bold = weight == 0 && fallback.fontDescriptor.symbolicTraits.contains(.traitBold)
       let tabular = row.numeric == SceneKernelFontVariantNumeric.tabularnums.rawValue
       return customFontsHost.resolveUIFont(
-        family: row.family, size: fallback.pointSize, weight: effectiveWeight, slant: row.slant,
+        family: row.family, size: fallback.pointSize, weight: bold ? 700 : weight, slant: row.slant,
         tabular: tabular) ?? fallback
     #else
       return fallback
