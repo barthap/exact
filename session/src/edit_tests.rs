@@ -196,17 +196,43 @@ fn missing_captured_data_is_relative_to_the_declaring_source() {
     let entry = app
         .write("use Child from \"./cards/child.contract\"\ncomponent App\n  view\n    Child()\n");
     fs::create_dir(app.0.join("cards")).unwrap();
-    fs::write(
-        app.0.join("cards/child.contract"),
-        "data items: string[] from \"./items.json\"\ncomponent Child\n  view\n    text \"Ready\"\n",
-    )
-    .unwrap();
-    let error = contract::compile_path(&entry).unwrap_err();
-    assert_eq!(error.id, "data-unreadable", "{error}");
-    let refusal = compile_refusal(error, &app.0, Some("iOS"));
+    for (spec, captured) in [
+        ("./items.json", Some("cards/items.json")),
+        ("../items.json", Some("items.json")),
+        ("../../uncaptured-items.json", None),
+    ] {
+        fs::write(
+            app.0.join("cards/child.contract"),
+            format!("data items: string[] from \"{spec}\"\ncomponent Child\n  view\n    text \"Ready\"\n"),
+        )
+        .unwrap();
+        let error = contract::compile_path(&entry).unwrap_err();
+        assert_eq!(error.id, "data-unreadable", "{error}");
+        let refusal = compile_refusal(error, &app.0, Some("iOS"));
+        let message = refusal.message();
+        if let Some(path) = captured {
+            assert!(message.contains(&format!("input {path}:")), "{message}");
+            assert!(message.contains("restore"), "{message}");
+        } else {
+            assert!(message.contains(spec), "{message}");
+            assert!(!message.contains("reopen"), "{message}");
+        }
+        assert!(!message.contains(app.0.to_str().unwrap()), "{message}");
+    }
+}
+
+#[test]
+fn input_outside_the_capture_keeps_a_relative_name_without_host_recovery() {
+    let app = WriterApp::new("outside-source");
+    let other = app.0.parent().unwrap().join("sibling").join("ui.contract");
+    let refusal = input_refusal(&app.0, Some("iOS"), &other, "unreadable");
     let message = refusal.message();
-    assert!(message.contains("input cards/items.json:"), "{message}");
-    assert!(message.contains("restore") && !message.contains(app.0.to_str().unwrap()));
+    let relative = Path::new("..").join("sibling").join("ui.contract");
+    assert!(
+        message.contains(&relative.display().to_string()),
+        "{message}"
+    );
+    assert!(!message.contains("reopen") && !message.contains(app.0.to_str().unwrap()));
 }
 
 #[test]

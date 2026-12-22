@@ -1271,9 +1271,7 @@ pub fn mapped_source_with_design(
 ) -> Result<exact_session_host::CompiledStyle, contract::CompileError> {
     let mut session = contract::CompileSession::new();
     session.set_contract_overlays(texts);
-    if let Some((design_path, design_text)) = design {
-        session.set_design_overlay(Some((design_path.to_path_buf(), design_text.into())));
-    }
+    session.set_design_overlay(design.map(|(file, text)| (file.to_owned(), text.into())));
     mapped_source_in(&mut session, entry, path)
 }
 
@@ -1328,6 +1326,7 @@ pub fn restored_token_value(design: &str, name: &str) -> Option<String> {
 /// gets the carrier's recovery instruction.
 pub fn compile_refusal(error: contract::CompileError, app: &Path, host: Option<&str>) -> Refusal {
     let message = &error.message;
+    let refused = || Refusal::Compile(format!("the edited app does not compile: {message}"));
     let input = match error.id.as_str() {
         "contract-use-unreadable" | "contract-unreadable" => {
             // An import has its range at the `use`; the read diagnostic names the target.
@@ -1354,7 +1353,16 @@ pub fn compile_refusal(error: contract::CompileError, app: &Path, host: Option<&
                 .split_once(" from \"")
                 .and_then(|(_, tail)| tail.rsplit_once("\"`: "));
             if let (Some(source), Some((name, reason))) = (&error.file, target) {
-                let path = source.with_file_name(name.trim_start_matches("./"));
+                let mut path = source.parent().unwrap_or(app).to_owned();
+                for part in name.split('/') {
+                    if part == ".." {
+                        if path == app || !path.pop() {
+                            return refused();
+                        }
+                    } else if part != "." {
+                        path.push(part);
+                    }
+                }
                 return input_refusal(app, host, &path, reason);
             }
             None
@@ -1379,7 +1387,7 @@ pub fn compile_refusal(error: contract::CompileError, app: &Path, host: Option<&
     }
     // Value and type ids also cover companion rules and compiler-supplied
     // repairs. The diagnostic has no structured property or repair field.
-    Refusal::Compile(format!("the edited app does not compile: {message}"))
+    refused()
 }
 
 /// Name the input whose actual read failed, including reads needed to prepare an edit.
@@ -1403,27 +1411,19 @@ pub fn input_refusal(app: &Path, host: Option<&str>, path: &Path, reason: &str) 
             relative.display()
         ));
     }
-    let outside;
-    let relative = match relative {
-        Some(relative) => relative,
-        None => {
-            let shared = root
-                .components()
-                .zip(path.components())
-                .take_while(|(from, to)| from == to)
-                .count();
-            outside = root
-                .components()
-                .skip(shared)
-                .map(|_| "..")
-                .collect::<PathBuf>()
-                .join(path.components().skip(shared).collect::<PathBuf>());
-            &outside
+    let mut outside = PathBuf::new();
+    if relative.is_none() {
+        for base in root.ancestors() {
+            if let Ok(suffix) = path.strip_prefix(base) {
+                outside.push(suffix);
+                break;
+            }
+            outside.push("..");
         }
-    };
+    }
     Refusal::Compile(format!(
         "the edited app does not compile: {}: {reason}. Restore the named source file or make it readable.",
-        relative.display()
+        relative.unwrap_or(&outside).display()
     ))
 }
 
