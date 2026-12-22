@@ -1428,35 +1428,6 @@ fn container_automation_hooks_prune_all_uiview_containers_and_support_scroll_onl
 mod scroll;
 
 #[test]
-fn motion_hooks_are_emitted_only_when_selected() {
-    let mut plain = String::new();
-    SwiftHooks::default().emit(&mut plain);
-    assert!(!plain.contains("syncMotionApplyHook"));
-    assert!(!plain.contains("pressCompletionHook"));
-    assert!(!plain.contains("restoreExitOrderHook"));
-    assert!(!plain.contains("MotionHost"));
-    assert!(!plain.contains("CATransform3DIsIdentity"));
-
-    let mut wired = String::new();
-    SwiftHooks {
-        motion: true,
-        ..SwiftHooks::default()
-    }
-    .emit(&mut wired);
-    assert!(wired.contains("func syncMotionApplyHook("));
-    assert!(wired.contains("func pressCompletionHook("));
-    assert!(wired.contains("func restoreExitOrderHook("));
-    assert!(wired.contains("func reapplyMotionTransformsHook("));
-    assert!(wired.contains("func prepareExitMotionHook("));
-    assert!(wired.contains("func retireMotionHook("));
-    assert!(wired.contains("func resetRecycledMotion("));
-    assert!(wired.contains("func resetPooledLayerMotion("));
-    assert!(wired.contains("func refreshMotionAppearanceHook("));
-    assert!(wired.contains("func closeMotionHost("));
-    assert!(wired.contains("CATransform3DIsIdentity(v.layer.transform)"));
-}
-
-#[test]
 fn the_launch_hooks_open_a_session_only_through_the_part_the_reference_app_omits() {
     let hooks = super::launch_hooks(false, false, false, false, false);
     assert!(hooks.contains("exact_session_open(session"));

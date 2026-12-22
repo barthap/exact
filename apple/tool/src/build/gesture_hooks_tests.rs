@@ -79,6 +79,35 @@ fn a_material_joins_layout_only_when_both_presenters_are_linked() {
 }
 
 #[test]
+fn motion_hooks_are_emitted_only_when_selected() {
+    let mut plain = String::new();
+    SwiftHooks::default().emit(&mut plain);
+    assert!(!plain.contains("syncMotionApplyHook"));
+    assert!(!plain.contains("pressCompletionHook"));
+    assert!(!plain.contains("restoreExitOrderHook"));
+    assert!(!plain.contains("MotionHost"));
+    assert!(!plain.contains("CATransform3DIsIdentity"));
+
+    let mut wired = String::new();
+    SwiftHooks {
+        motion: true,
+        ..SwiftHooks::default()
+    }
+    .emit(&mut wired);
+    assert!(wired.contains("func syncMotionApplyHook("));
+    assert!(wired.contains("func pressCompletionHook("));
+    assert!(wired.contains("func restoreExitOrderHook("));
+    assert!(wired.contains("func reapplyMotionTransformsHook("));
+    assert!(wired.contains("func prepareExitMotionHook("));
+    assert!(wired.contains("func retireMotionHook("));
+    assert!(wired.contains("func resetRecycledMotion("));
+    assert!(wired.contains("func resetPooledLayerMotion("));
+    assert!(wired.contains("func refreshMotionAppearanceHook("));
+    assert!(wired.contains("func closeMotionHost("));
+    assert!(wired.contains("CATransform3DIsIdentity(v.layer.transform)"));
+}
+
+#[test]
 fn gesture_samples_and_motion_channels_link_only_together() {
     for (gestures, motion) in [(false, false), (true, false), (false, true), (true, true)] {
         let mut links = String::new();
