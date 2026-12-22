@@ -336,19 +336,21 @@ extension MotionHost: AppleKeyframeTracks {
         anim.fillMode = .backwards
       }
       if tap && path == "backgroundColor" && !CFEqual(from as CFTypeRef, to as CFTypeRef) {
-        // A tap can select the row. Keep its pressed fill while the queued input
-        // turn publishes the new color. A new press or repaint replaces this curve.
+        // A pending frame can queue the selection update during acknowledgement.
+        // Resume behind that update only if the same release still owns the fill.
         let pending = FillRelease()
         anim.delegate = pending
         anim.speed = 0
-        DispatchQueue.main.async { [weak layer] in
-          guard let layer, layer.animation(forKey: key)?.delegate === pending else { return }
-          anim.delegate = nil
-          anim.speed = 1
-          if anim.beginTime <= layer.convertTime(CACurrentMediaTime(), from: nil) {
-            anim.beginTime = 0
+        afterFrameCommit { [weak layer] in
+          DispatchQueue.main.async {
+            guard let layer, layer.animation(forKey: key)?.delegate === pending else { return }
+            anim.delegate = nil
+            anim.speed = 1
+            if anim.beginTime <= layer.convertTime(CACurrentMediaTime(), from: nil) {
+              anim.beginTime = 0
+            }
+            layer.add(anim, forKey: key)
           }
-          layer.add(anim, forKey: key)
         }
       }
       layer.add(anim, forKey: key)

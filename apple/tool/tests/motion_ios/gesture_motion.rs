@@ -155,7 +155,7 @@ pub(super) fn checks() -> String {
   checkPressCurve(true)
   func drainTap() {{
     var drained = false
-    DispatchQueue.main.async {{ drained = true }}
+    afterFrameCommit {{ DispatchQueue.main.async {{ drained = true }} }}
     let deadline = Date().addingTimeInterval(2)
     while !drained && Date() < deadline {{
       RunLoop.main.run(mode: .default, before: deadline)
@@ -166,8 +166,27 @@ pub(super) fn checks() -> String {
   check(paintLayer.animation(forKey: pressFillKey) == nil,
     "a queued release hid the new selection")
   paintLayer.backgroundColor = oldFill
-  // Freeze layer time while the input queue runs so a valid release cannot expire.
+  // The pending frame acknowledgement queues a take before the frame commits.
   paintLayer.speed = 0
+  var followUp = false
+  let ack = CFRunLoopObserverCreateWithHandler(
+    nil, CFRunLoopActivity.beforeWaiting.rawValue, false, 1_500_000
+  ) {{ _, _ in
+    DispatchQueue.main.async {{
+      check(paintLayer.animation(forKey: pressFillKey)?.speed == 0,
+        "the release ran before the pending frame delivered its selection")
+      paintLayer.backgroundColor = pressedFill
+      session.syncMotionApply([btnId])
+      followUp = true
+    }}
+  }}
+  CFRunLoopAddObserver(CFRunLoopGetMain(), ack, .commonModes)
+  triggerEvent(control, .touchDown)
+  triggerEvent(control, .touchUpInside)
+  drainTap()
+  check(followUp && paintLayer.animation(forKey: pressFillKey) == nil,
+    "a late release hid the selection after presentation")
+  paintLayer.backgroundColor = oldFill
   triggerEvent(control, .touchDown)
   triggerEvent(control, .touchUpInside)
   drainTap()

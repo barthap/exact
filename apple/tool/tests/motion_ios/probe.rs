@@ -500,12 +500,14 @@ pub(crate) fn run_ios_simulator_motion_host_probe() {
     let round3_checks = round3::swift_checks();
     let exit_checks = include_str!("ExitSnapshots.swift");
     let motion_snapshot = include_str!("MotionSnapshot.swift");
+    let (frame_commit, _) = include_str!("../../../swift/App.swift")
+        .split_once("#if OBSERVATION")
+        .expect("frame observer");
 
     let harness = format!(
         r#"import Foundation
 import QuartzCore
-import UIKit
-
+{frame_commit}
 enum SceneTable: UInt32 {{
   case paint = 1
   case effect = 2

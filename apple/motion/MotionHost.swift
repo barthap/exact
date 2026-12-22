@@ -477,11 +477,7 @@ final class MotionHost: NSObject {
       control.removeTarget(self, action: nil, for: .allEvents)
     }
     let paintLayer = paintLayerFor(id, on: session)
-    removePressAnimations(from: view.layer)
-    clearShadowPress(id, on: session)
-    if let paintLayer {
-      removePressAnimations(from: paintLayer)
-    }
+    clearPressAnimations(id, on: session, view: view)
     if let state = animStates.removeValue(forKey: id) {
       for key in state.keys {
         removeKeyframe(key, view: view, paintLayer: paintLayer)
@@ -734,9 +730,9 @@ final class MotionHost: NSObject {
     CATransaction.commit()
   }
 
-  private func clearPressAnimations(_ id: UInt32, on session: SessionView) {
+  private func clearPressAnimations(_ id: UInt32, on session: SessionView, view: UIView? = nil) {
     clearShadowPress(id, on: session)
-    if let view = session.views[id] { removePressAnimations(from: view.layer) }
+    if let view = view ?? session.views[id] { removePressAnimations(from: view.layer) }
     if let paint = paintLayerFor(id, on: session) { removePressAnimations(from: paint) }
   }
 
