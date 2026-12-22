@@ -306,9 +306,11 @@ fn prepare_for(
     };
     // Check references in arms excluded by the caller's arguments before emitting the pruned plan.
     if let Some(unpruned) = source.1.unpruned() {
+        let mut admission = census::Census::default();
+        admission.unpruned = true;
         prepare_for(
             options,
-            &mut census::Census::default(),
+            &mut admission,
             None,
             cold_entries,
             drawing_transport,
@@ -345,6 +347,7 @@ fn prepare_for(
         } else {
             "The navigation bindings emitted no cold activation".into()
         };
+        census.unpruned = previous.unpruned;
         census.asset_cache = previous.asset_cache;
         census.app_bundle = previous.app_bundle;
         census.agent_manifest = previous.agent_manifest;
@@ -638,34 +641,6 @@ fn prepare_inner(
     .map_err(input_error(
         "Check the web settings in app.json and the referenced files under assets/",
     ))?;
-    let mut missing = BTreeMap::new();
-    for &(site, attr) in &collected.missing {
-        let (_, attribute) = missing.entry(map.node(site)).or_insert((site, attr));
-        if *attribute != attr {
-            *attribute = "src and poster";
-        }
-    }
-    for (node, (site, attribute)) in missing {
-        let range = provenance::range(map, site, app).ok();
-        let element = node
-            .and_then(|(file, _)| {
-                let r = range.as_ref()?;
-                compiled_text.get(file)?.get(r.start..r.end)
-            })
-            .unwrap_or("this element");
-        let message =
-            format!("The web build cannot publish every file named by {attribute} in {element}");
-        let mut error = refusal(
-            INPUT,
-            message,
-            r#"Choose between whole paths, for example `(name == "red" ? "assets/red.png" : "assets/blue.png")`"#,
-        );
-        error.range = range;
-        census.additional_refusals.push(error);
-    }
-    if let Some(last) = census.additional_refusals.pop() {
-        return Err(last.into());
-    }
     #[cfg(test)]
     {
         census.asset_work = (collected.reads, collected.hashed);
@@ -1014,6 +989,7 @@ fn prepare_inner(
         viewport_meta: &viewport_meta,
         preview_head: &preview_head,
         app_head: &collected.head,
+        published: plan.facts.asset_urls.values().map(String::as_str).collect(),
         fonts: &fonts,
         title,
         lang,
@@ -1065,6 +1041,7 @@ fn prepare_inner(
         route_records,
         readonly_sites,
         control_needs,
+        media,
         elements,
         region_links,
         mut activations,
@@ -1188,6 +1165,40 @@ fn prepare_inner(
     let paths = &plan.facts.route_options.external_paths;
     if let Some(refusal) = output::external_collision(paths, names) {
         return Err(refusal);
+    }
+    if !census.unpruned && census.refusals.is_empty() {
+        use std::collections::BTreeSet;
+        let mut missing = BTreeMap::new();
+        for (site, attr, path) in media {
+            if !files.contains_key(&path) && !routes::external(&plan, &format!("/{path}")) {
+                let (_, attribute, paths) =
+                    missing
+                        .entry(map.node(site))
+                        .or_insert((site, attr, BTreeSet::new()));
+                if *attribute != attr {
+                    *attribute = "src and poster";
+                }
+                paths.insert(path);
+            }
+        }
+        for (node, (site, attribute, paths)) in missing {
+            let range = ranges
+                .range(site, app)
+                .map_err(input_error("Restore the source of the media element"))?;
+            let element = node
+                .and_then(|(file, _)| compiled_text.get(file)?.get(range.start..range.end))
+                .unwrap_or("this element");
+            let paths = paths.into_iter().collect::<Vec<_>>().join(", ");
+            let error = refusal(
+                INPUT,
+                format!("The web build is missing {paths} for {attribute} in {element}"),
+                r#"Name each file with a literal. Choose between whole paths, for example `(name == "red" ? "assets/red.png" : "assets/blue.png")`"#,
+            );
+            census.additional_refusals.push(error.range(range));
+        }
+        if let Some(last) = census.additional_refusals.pop() {
+            return Err(last.into());
+        }
     }
     OpenStage::Publish.report(options, census)?;
     let lowering_witness = Some(witness::build_witness_for_files(&compiled, &files, &hash));

@@ -18,6 +18,7 @@ pub(crate) struct Shared<'a> {
     pub(crate) viewport_meta: &'a Result<String, Diagnostic>,
     pub(crate) preview_head: &'a str,
     pub(crate) app_head: &'a str,
+    pub(crate) published: BTreeSet<&'a str>,
     pub(crate) fonts: &'a str,
     pub(crate) title: &'a str,
     pub(crate) lang: &'a str,
@@ -50,6 +51,7 @@ pub(crate) struct Out {
     pub(crate) route_records: Vec<native_route::RouteRecord>,
     pub(crate) readonly_sites: BTreeSet<usize>,
     pub(crate) control_needs: BTreeMap<String, control::Needs>,
+    pub(crate) media: BTreeSet<(usize, &'static str, String)>,
     pub(crate) elements: BTreeMap<String, exact_diag::Range>,
     pub(crate) region_links: BTreeMap<String, Vec<String>>,
     pub(crate) activations: BTreeMap<String, std::ops::Range<usize>>,
@@ -503,6 +505,13 @@ pub(crate) fn project(
         if page.control_needs.early_input.is_some() || !page.control_needs.union.is_empty() {
             out.control_needs.insert(file.clone(), page.control_needs);
         }
+        if census.embed.is_none() {
+            for (site, attr, src) in page.media {
+                if let Some(path) = assets::unpublished_path(url, &src, &shared.published) {
+                    out.media.insert((site, attr, path));
+                }
+            }
+        }
         for (path, range) in page.elements {
             out.elements.insert(format!("{url}#{path}"), range);
         }
@@ -696,6 +705,7 @@ impl Out {
         self.route_records.extend(part.route_records);
         self.readonly_sites.extend(part.readonly_sites);
         self.control_needs.extend(part.control_needs);
+        self.media.extend(part.media);
         self.elements.extend(part.elements);
         self.region_links.extend(part.region_links);
         self.activations.extend(part.activations);

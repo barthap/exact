@@ -72,6 +72,7 @@ pub(crate) struct Page {
     pub paired_paint: bool,
     pub destructive_ink: props::destructive::Ink,
     pub head: exact_plan_kernel_helpers::head::Head,
+    pub media: crate::assets::Requests,
     pub hero_preloads: Vec<String>,
     pub elements: BTreeMap<String, Range>,
     pub region_links: Vec<String>,
@@ -1007,7 +1008,9 @@ fn open(
             continue;
         }
         let mut attribute = || {
-            props::attribute_at(plan, runner, node, id, value, (tag, namespace), ids).map_err(needs)
+            let media = &mut page.media;
+            props::attribute_at(plan, runner, node, id, value, (tag, namespace), ids, media)
+                .map_err(needs)
         };
         let result = (|| -> Result<(), Box<Diagnostic>> {
             match id {

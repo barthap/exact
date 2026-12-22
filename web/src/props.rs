@@ -636,12 +636,13 @@ fn inert(id: PropId) -> bool {
 }
 
 pub(crate) fn attribute(
-    plan: Option<&Plan>,
+    document: Option<(&Plan, usize, &mut crate::assets::Requests)>,
     id: PropId,
     value: &PropValue,
     tag: &str,
     namespace: &str,
 ) -> Result<String, String> {
+    let plan = document.as_ref().map(|d| d.0);
     if matches!(id, PropId::ScrollTop | PropId::ScrollLeft) && plan.is_some() {
         return Ok(String::new());
     }
@@ -699,7 +700,13 @@ pub(crate) fn attribute(
         _ => value.as_str().ok_or_else(bad)?.to_string(),
     };
     let text = printer.static_text(plan, text, namespace)?;
-    Ok(html_attribute(name, &text))
+    let attr = html_attribute(name, &text);
+    if let Some((_, site, requests)) = document {
+        if matches!(printer, Printer::Image | Printer::Media) || tag == "image" && name == "href" {
+            requests.push((site, name, text));
+        }
+    }
+    Ok(attr)
 }
 
 impl Printer {
@@ -1312,6 +1319,7 @@ pub(crate) fn attribute_at(
     value: &PropValue,
     (tag, ns): (&str, &str),
     ids: &mut MountedIds,
+    requests: &mut crate::assets::Requests,
 ) -> Result<String, String> {
     if tag == "input"
         && id == PropId::Type
@@ -1418,7 +1426,7 @@ pub(crate) fn attribute_at(
     {
         return Ok(String::new());
     }
-    let mut out = attribute(Some(plan), id, value, tag, ns)?;
+    let mut out = attribute(Some((plan, site, requests)), id, value, tag, ns)?;
     if id == PropId::Destructive && tag == "button" && destructive::has_local_color(plan, site) {
         out.push_str(" data-exact-own-ink");
     }

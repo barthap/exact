@@ -19,30 +19,13 @@ fn conditional_photos_visit_each_instruction_once() {
     )
     .unwrap();
     let plan = Plan::new(&compiled);
-    let mut walker = AssetWalker::new(&plan);
-    walker.run(plan.derives[0].body, None);
-    assert_eq!(walker.out, ["assets/a", "assets/b", "assets/c", "assets/d"]);
-}
-
-#[test]
-fn only_the_selected_path_before_a_query_or_fragment_needs_a_whole_file() {
-    let source = r#"type Photo = { file: string, caption: string }
-component App:
-  state name = "red"
-  state folder = "/assets/icons/"
-  derive photo = Photo(file=`assets/icon.svg#${name}`, caption=`${folder}${name}.png`)
-  view:
-    image photo.file alt=photo.caption
-"#;
-    assert_eq!(walk_images(source).0, ["assets/icon.svg#"]);
-    assert!(
-        walk_images(&source.replace("image photo.file", "image photo.caption"))
-            .0
-            .is_empty()
+    let flow = analyze_flow(&plan, plan.derives[0].body).unwrap();
+    assert_eq!(
+        flow.returned.strings,
+        ["assets/a", "assets/b", "assets/c", "assets/d"]
+            .map(String::from)
+            .into()
     );
-    assert!(walk_images(&source.replace("icon.svg#", "icon-"))
-        .0
-        .is_empty());
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -60,11 +43,8 @@ fn walk_images(source: &str) -> (Vec<String>, Visits) {
         .filter(|b| b.kind == BindingKind::Prop && b.id == PropId::ImageSource as u16)
         .map(|b| (b.expr, None))
         .collect();
-    let mut walker = AssetWalker::new(&plan);
-    for (expr, arm) in seeds.into_iter().rev() {
-        walker.run(expr, arm);
-    }
-    (walker.out, walker.visits)
+    let mut walker = AssetWalker::new(&plan, &seeds);
+    (walker.run(), walker.visits)
 }
 
 #[test]

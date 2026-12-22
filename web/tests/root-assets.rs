@@ -62,8 +62,8 @@ fn seeded_computed_image_path_is_reported_before_publication() {
     name = name == "picture" ? "other" : "picture"
   view:
     column:
-      image "assets/picture.svg" alt="Literal"
       image `assets/${name}.svg` alt="Computed"
+      image "assets/other.svg" alt="Literal"
       button "Swap" press=swap
 "#;
     std::fs::copy(app.join("assets/picture.svg"), app.join("assets/other.svg")).unwrap();
@@ -74,12 +74,16 @@ fn seeded_computed_image_path_is_reported_before_publication() {
         assert_eq!(findings.len(), 1, "{findings:?}");
         let finding = &findings[0];
         assert_eq!(finding.id, "web.input-invalid");
-        assert_eq!(finding.range.as_ref().unwrap().line, 8);
+        assert_eq!(finding.range.as_ref().unwrap().line, 7);
         assert!(
             finding.message.contains("`assets/${name}.svg`"),
             "{finding:?}"
         );
         assert!(finding.message.contains("src"), "{finding:?}");
+        assert!(
+            finding.message.contains("assets/picture.svg"),
+            "{finding:?}"
+        );
         assert!(finding.fixes[0].title.contains(r#"name == "red""#));
         assert!(
             finding.fixes[0].title.contains("whole paths"),
@@ -88,16 +92,6 @@ fn seeded_computed_image_path_is_reported_before_publication() {
     }
     assert_eq!(built.exit_code, 1);
     assert!(!out.exists());
-
-    for button in [
-        r#"button "Swap" disabled=true press=swap"#,
-        r#"button "Swap" display="none" press=swap"#,
-        r#"button "Swap" inert=true press=swap"#,
-    ] {
-        let guarded = source.replace(r#"button "Swap" press=swap"#, button);
-        let findings = exact_static_web::check_source(&entry, &guarded);
-        assert!(findings.is_empty(), "{button} {findings:?}");
-    }
 
     let fixed = source.replace(
         "`assets/${name}.svg`",
@@ -118,13 +112,17 @@ fn seeded_asset_findings_follow_consumers_in_source_order() {
     let dir = fixture();
     let app = dir.path();
     let entry = app.join("app.contract");
-    let source = r#"component App:
+    let source = r#"routes nav:
+  home "/" render=build:
+    detail "/detail" render=build
+component App:
   state name = "picture"
   state folder = "assets"
-  derive file = `${folder}/${name}.svg`
+  derive file = `${folder}/${name}.svg?v=2#part`
   view:
     column:
-      image file alt="First"
+      if top(nav).name == "detail":
+        image file alt="First"
       image file alt="Second"
       video src=`assets/${name}.mp4` poster=`assets/${name}.svg`
       audio src=`assets/${name}.wav`
@@ -137,7 +135,9 @@ fn seeded_asset_findings_follow_consumers_in_source_order() {
             .iter()
             .map(|d| d.range.as_ref().unwrap().line)
             .collect();
-        assert_eq!(lines, [7, 8, 9, 10], "{findings:?}");
+        assert_eq!(lines, [11, 12, 13, 14], "{findings:?}");
+        assert!(findings[0].message.contains("assets/picture.svg"));
+        assert!(!findings[0].message.contains("?v="));
         let expressions = [
             "image file",
             "image file",
@@ -151,97 +151,45 @@ fn seeded_asset_findings_follow_consumers_in_source_order() {
 }
 
 #[test]
-fn seeded_published_paths_survive_composition_and_state_updates() {
-    let dir = fixture();
-    let app = dir.path();
-    let entry = app.join("app.contract");
-    let source = r##"component App:
-  state name = "picture"
-  state file = "assets/picture.svg"
-  state hash = "#icon"
-  derive suffix = name == "picture" ? `?v=${name}` : hash
-  action swap:
-    file = file + suffix
-    name = name == "picture" ? "other" : "picture"
-  view:
-    column:
-      image file alt="Selected"
-      image `assets/${name}.svg` alt="Computed"
-      image "assets/other.svg" alt="Other"
-      button "Swap" press=swap
-"##;
-    std::fs::copy(app.join("assets/picture.svg"), app.join("assets/other.svg")).unwrap();
-    std::fs::write(&entry, source).unwrap();
-    let built = build(app, &app.join("site"));
-    assert_eq!(built.exit_code, 0, "{:?}", built.findings);
-    // The first press appends a query. Every later suffix stays inside it.
-    let late_suffix = source.replace("#icon", ".bak");
-    let findings = exact_static_web::check_source(&entry, &late_suffix);
-    assert!(findings.is_empty(), "{findings:?}");
-    let one_write = source.replace("    file = file + suffix", "");
-    let changed_file = source
-        .replace(r#"    name = name == "picture" ? "other" : "picture""#, "")
-        .replace("file + suffix", r#"file + ".bak""#);
-    for (line, bad) in [
-        (11, changed_file),
-        (
-            12,
-            one_write.replace("assets/other.svg", "assets/picture.svg"),
-        ),
-        (
-            12,
-            one_write.replace(
-                "`assets/${name}.svg`",
-                r#"`assets/picture.svg${name == "picture" ? "?v=1" : ".bak"}`"#,
-            ),
-        ),
-    ] {
-        let findings = exact_static_web::check_source(&entry, &bad);
-        assert_eq!(findings.len(), 1, "{bad} {findings:?}");
-        assert_eq!(findings[0].id, "web.input-invalid");
-        assert_eq!(findings[0].range.as_ref().unwrap().line, line);
-    }
-}
-
-#[test]
-fn seeded_composed_paths_only_use_reachable_values() {
+fn seeded_only_media_in_the_rendered_document_needs_a_published_file() {
     let dir = fixture();
     let app = dir.path();
     let entry = app.join("app.contract");
     let source = r#"component App:
   state name = "picture"
-  state count = 1
-  state file = "assets/picture.svg"
-  state suffix = " ?v=2 "
   action swap:
-    name = name == "picture" ? "other" : "picture"
-    count = count == 1 ? 2 : 1
-    file = file + suffix.trim()
+    name = "other"
   view:
     column:
-      image file alt="Query"
-      image `assets/${name}-${name}.svg` alt="Repeated"
-      image `assets/${count}.svg` alt="Number"
-      if name == "picture":
-        image `assets/${name}.svg` alt="Guarded"
-      image "assets/picture-picture.svg" alt=""
-      image "assets/other-other.svg" alt=""
-      image "assets/1.svg" alt=""
-      image "assets/2.svg" alt=""
-      button "Swap" press=swap
+      image `assets/${name}.svg?v=1#icon` alt="Computed"
+      image "assets/picture.svg" alt="Seed" fetchpriority="high"
+      if name == "other":
+        image `assets/${name}.svg` alt="Later"
+      column popover="manual":
+        button "Swap" press=swap
 "#;
-    for stem in ["picture-picture", "other-other", "1", "2"] {
-        std::fs::copy(
-            app.join("assets/picture.svg"),
-            app.join(format!("assets/{stem}.svg")),
-        )
-        .unwrap();
+    std::fs::copy(app.join("assets/picture.svg"), app.join("assets/other.svg")).unwrap();
+    for (i, src) in [source.to_owned(), source.replace(" popover=\"manual\"", "")]
+        .iter()
+        .enumerate()
+    {
+        std::fs::write(&entry, src).unwrap();
+        let findings = exact_static_web::check_source(&entry, src);
+        assert!(findings.is_empty(), "{findings:?}");
+        let out = app.join(format!("site-{i}"));
+        let built = build(app, &out);
+        assert_eq!(built.exit_code, 0, "{:?}", built.findings);
+        let file = published_asset(&out, "picture", "svg");
+        let name = file.file_name().unwrap().to_str().unwrap();
+        let html = std::fs::read_to_string(out.join("index.html")).unwrap();
+        assert!(html.contains(&format!(r#"src="/assets/{name}?v=1#icon""#)));
+        assert!(html.contains(&format!(r#"as="image" href="/assets/{name}""#)));
+        assert_eq!(std::fs::read_dir(out.join("assets")).unwrap().count(), 1);
+        let alias = name.replacen("picture", "%70icture", 1);
+        let alias = src.replace("assets/${name}.svg", &format!("./assets/{alias}"));
+        let findings = exact_static_web::check_source(&entry, &alias);
+        assert!(findings.is_empty(), "{findings:?}");
     }
-    std::fs::write(&entry, source).unwrap();
-    let findings = exact_static_web::check_source(&entry, source);
-    assert!(findings.is_empty(), "{findings:?}");
-    let built = build(app, &app.join("site"));
-    assert_eq!(built.exit_code, 0, "{:?}", built.findings);
 }
 
 #[test]
