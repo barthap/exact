@@ -463,12 +463,8 @@ final class MotionHost: NSObject {
   func resetRecycled(_ id: UInt32, _ view: UIView, on session: SessionView) {
     self.session = session
     if tapped == id { tapped = nil }
-    if let old = pressStates.removeValue(forKey: id) {
-      old.control?.removeTarget(self, action: nil, for: .allEvents)
-    }
-    if let control = view as? UIControl {
-      control.removeTarget(self, action: nil, for: .allEvents)
-    }
+    pressStates.removeValue(forKey: id)?.control?.removeTarget(self, action: nil, for: .allEvents)
+    (view as? UIControl)?.removeTarget(self, action: nil, for: .allEvents)
     let paintLayer = paintLayerFor(id, on: session)
     clearPressAnimations(id, on: session, view: view)
     if let state = animStates.removeValue(forKey: id) {
@@ -536,24 +532,20 @@ final class MotionHost: NSObject {
       return
     }
     let control = session.views[id] as? UIControl
-    let previousRow = pressStates[id]?.row
     var state = pressStates[id] ?? PressState(row: row)
+    let previousRow = state.row
     state.row = row
     let retained = state.control === control
     if !retained {
       if tapped == id { tapped = nil }
       state.control?.removeTarget(self, action: nil, for: .allEvents)
       state.control = control
-      if let control {
-        control.addTarget(
-          self, action: #selector(handlePressDown(_:)), for: [.touchDown, .touchDragEnter]
-        )
-        control.addTarget(self, action: #selector(handlePressTap(_:)), for: .touchUpInside)
-        control.addTarget(
-          self, action: #selector(handlePressUp(_:)),
-          for: [.touchUpOutside, .touchCancel, .touchDragExit]
-        )
-      }
+      control?.addTarget(
+        self, action: #selector(handlePressDown), for: [.touchDown, .touchDragEnter])
+      control?.addTarget(self, action: #selector(handlePressTap), for: .touchUpInside)
+      control?.addTarget(
+        self, action: #selector(handlePressUp),
+        for: [.touchUpOutside, .touchCancel, .touchDragExit])
       state.pressedAt = nil
     }
     guard let control,
@@ -565,21 +557,17 @@ final class MotionHost: NSObject {
       pressStates[id] = state
       clearPressAnimations(id, on: session)
       if wasPressed {
-        applyPressVisual(id, row: previousRow ?? row, pressed: false, animated: false, on: session)
+        applyPressVisual(id, row: previousRow, pressed: false, animated: false, on: session)
       }
       return
     }
     pressStates[id] = state
     if state.isPressed {
-      if let prev = previousRow {
-        let channelMask =
-          MotionPressFlag.hasOpacity | MotionPressFlag.hasScale | MotionPressFlag.hasBg
-        let droppedFlags = (prev.flags & ~row.flags) & channelMask
-        if droppedFlags != 0 {
-          var droppedRow = prev
-          droppedRow.flags = droppedFlags
-          applyPressVisual(id, row: droppedRow, pressed: false, animated: false, on: session)
-        }
+      var dropped = previousRow
+      let channels = MotionPressFlag.hasOpacity | MotionPressFlag.hasScale | MotionPressFlag.hasBg
+      dropped.flags &= ~row.flags & channels
+      if dropped.flags != 0 {
+        applyPressVisual(id, row: dropped, pressed: false, animated: false, on: session)
       }
       applyPressVisual(id, row: row, pressed: true, animated: false, on: session)
     } else if isReduceMotionEnabled {
@@ -598,9 +586,8 @@ final class MotionHost: NSObject {
 
   @objc private func handlePressDown(_ control: UIControl) {
     guard let session, control.isEnabled, control.isUserInteractionEnabled else { return }
-    let id = UInt32(bitPattern: Int32(truncatingIfNeeded: control.tag))
-    guard var state = pressStates[id], state.control === control else { return }
-    if state.isPressed { return }
+    let id = UInt32(truncatingIfNeeded: control.tag)
+    guard var state = pressStates[id], state.control === control, !state.isPressed else { return }
     tapped = nil
     state.pressedAt = CACurrentMediaTime()
     state.fillRelease = state.row.flags & MotionPressFlag.hasBg != 0 ? FillRelease() : nil
@@ -613,7 +600,7 @@ final class MotionHost: NSObject {
 
   private func finishPress(_ control: UIControl, tap: Bool) {
     guard let session else { return }
-    let id = UInt32(bitPattern: Int32(truncatingIfNeeded: control.tag))
+    let id = UInt32(truncatingIfNeeded: control.tag)
     guard var state = pressStates[id], state.control === control, let start = state.pressedAt else {
       return
     }
