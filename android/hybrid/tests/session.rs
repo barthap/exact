@@ -1134,6 +1134,76 @@ fn sibling_paint_order_tracks_rank_changes_and_keeps_labels_in_source_order() {
 
 #[cfg(exact_native)]
 #[test]
+fn a_scheme_change_dispatches_requests_and_retires_the_previous_demand() {
+    let plan = compile_plan(
+        r#"type Scheme = { prefersColorScheme: string }
+type Palette = { title: string }
+source day() -> Palette:
+  url "https://example.org/day"
+source night() -> Palette:
+  url "https://example.org/night"
+component App:
+  resource vp = exactViewport() as shape Scheme
+  resource morning = day() when vp.prefersColorScheme == "light" as shape Palette else empty()
+  resource evening = night() when vp.prefersColorScheme == "dark" as shape Palette else empty()
+  view:
+    text `${morning.title}${evening.title}`
+"#,
+    );
+    let mut session = Session::boot(
+        &plan,
+        1,
+        exact_engine_api::DEFAULT_VIEWPORT,
+        SafeAreaInsets::default(),
+        FixedMeasure,
+    )
+    .unwrap();
+    let first = session.take_http_requests();
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].url, "https://example.org/day");
+    assert!(session.set_dark(true));
+    assert_eq!(session.take_aborted_http(), vec![first[0].id]);
+    let next = session.take_http_requests();
+    assert_eq!(next.len(), 1);
+    assert_eq!(next[0].url, "https://example.org/night");
+    assert!(!session.set_dark(true));
+    assert!(session.take_http_requests().is_empty());
+    assert!(session.take_aborted_http().is_empty());
+}
+
+#[test]
+fn a_refused_scheme_change_can_retry_after_layout_recovers() {
+    let plan = compile_plan(
+        r#"type Scheme = { prefersColorScheme: string }
+component App:
+  resource vp = exactViewport() as shape Scheme
+  view:
+    column width="100%":
+      if vp.prefersColorScheme == "dark":
+        text "abcdefghijkl" font-size=3000000
+      else:
+        text "day" testId="light"
+"#,
+    );
+    let mut viewport = Viewport {
+        width: 1.,
+        ..exact_engine_api::DEFAULT_VIEWPORT
+    };
+    let mut session =
+        Session::boot(&plan, 1, viewport, SafeAreaInsets::default(), FixedMeasure).unwrap();
+    let mut view = wire::Mirror::default();
+    view.apply(&session.take_and_acknowledge_delta().unwrap());
+    assert!(view.by_test_id("light").is_some());
+    assert!(!session.set_dark(true));
+    assert!(session.take_and_acknowledge_delta().is_none());
+    viewport.width = 25_000_000.;
+    assert!(session.resize(viewport, SafeAreaInsets::default(), 100));
+    assert!(session.set_dark(true));
+    view.apply(&session.take_and_acknowledge_delta().unwrap());
+    assert!(view.by_test_id("light").is_none());
+}
+
+#[test]
 fn viewport_scheme_matches_the_first_dark_frame_and_later_changes() {
     let plan = compile_plan(
         r#"type Sample = { prefersColorScheme: string, safeAreaTop: number }
