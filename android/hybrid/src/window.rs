@@ -327,6 +327,8 @@ impl Session {
         }
         let mut session = Self::from_engine(
             engine,
+            #[cfg(exact_rust_sources)]
+            inputs.source_provider,
             #[cfg(any(exact_wall_clock, not(exact_core_product)))]
             wall_clock,
         );

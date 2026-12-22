@@ -20,6 +20,7 @@ internal object IbexNative {
         insetBottom: Float,
         insetLeft: Float,
         measurer: TextMeasurer,
+        waker: AuthFenceWaker,
     ): Long
 
     @JvmStatic external fun createInAppWithIbc(
@@ -82,7 +83,7 @@ internal object ExactIbexBoot {
         return IbexNative.createWithKeptAndIbc(
             plan, keptBytes, ibcBytes,
             width, height, font, top, right, bottom, left,
-            measurer,
+            measurer, waker,
         )
     }
 }

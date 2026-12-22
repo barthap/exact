@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 #[cfg(exact_rust_sources)]
 use {
     exact_core_engine::{
-        sources::{IssuedSources, SourceResult, SourceSession, SourceTurn},
+        sources::{IssuedSources, SourceResult, SourceTurn},
         Capability,
     },
     exact_engine_api::{Call, Ticket},
@@ -162,6 +162,8 @@ pub struct Session {
     transport: QueueTransport,
     #[cfg(exact_rust_sources)]
     issued_sources: IssuedSources,
+    #[cfg(exact_rust_sources)]
+    provider: Option<(SourceWake, SourceProvider)>,
     #[cfg(all(target_os = "android", feature = "clipboard-writer"))]
     clipboard: clipboard::Writes,
     #[cfg(exact_android_open_url)]
@@ -247,9 +249,12 @@ pub struct BootInputs<'a> {
     pub material: Option<exact_core::style_ir::BodyFont>,
     pub kept: Option<&'a [u8]>,
     pub ibc: Option<Vec<u8>>,
-    /// Names in the order used by the calling application's Rust provider.
+    /// Explicit Rust drivers can supply names and drive SourceSession themselves.
+    /// The JNI launcher always pairs the names with a factory via with_linked_sources.
     #[cfg(exact_rust_sources)]
     pub rust_sources: &'a [&'a str],
+    #[cfg(exact_rust_sources)]
+    pub source_provider: Option<(SourceWake, SourceFactory)>,
     #[cfg(any(exact_wall_clock, not(exact_core_product)))]
     pub wall_clock: Option<WallClockSample>,
 }
@@ -257,17 +262,42 @@ pub struct BootInputs<'a> {
 #[cfg(all(exact_rust_sources, any(feature = "ibex-carrier", exact_local_calls)))]
 compile_error!("only one carrier may drain app sources");
 
-/// Supply the JNI launcher's fixed registration from the embedding crate.
+#[cfg(exact_rust_sources)]
+pub use exact_core_engine::sources::SourceSession;
+#[cfg(exact_rust_sources)]
+pub type SourceWake = std::sync::Arc<dyn Fn() + Send + Sync>;
+#[cfg(exact_rust_sources)]
+pub type SourceProvider = Box<dyn FnMut(&mut dyn SourceSession, u64)>;
+
+#[cfg(exact_rust_sources)]
+pub type SourceFactory = fn(SourceWake) -> SourceProvider;
+
+/// Link names and a per-session provider factory into the JNI launcher.
+/// The returned closure runs on the owner. Dispatch blocking work to a worker,
+/// enqueue each result before calling wake(), and stop the worker on drop.
 /// Link the application and host with the same Rust toolchain.
 #[cfg(exact_rust_sources)]
 #[macro_export]
 macro_rules! register_rust_sources {
-    ($names:expr) => {
+    ($names:expr, $factory:expr) => {
         #[unsafe(no_mangle)]
-        pub fn exact_android_rust_sources() -> &'static [&'static str] {
-            &$names
+        pub fn exact_android_source_factory() -> (&'static [&'static str], $crate::SourceFactory) {
+            (&$names, |wake| Box::new(($factory)(wake)))
         }
     };
+}
+
+#[cfg(exact_rust_sources)]
+impl BootInputs<'_> {
+    pub fn with_linked_sources(mut self, wake: SourceWake) -> Self {
+        unsafe extern "Rust" {
+            fn exact_android_source_factory() -> (&'static [&'static str], SourceFactory);
+        }
+        let (names, factory) = unsafe { exact_android_source_factory() };
+        self.rust_sources = names;
+        self.source_provider = Some((wake, factory));
+        self
+    }
 }
 
 #[cfg(exact_rust_sources)]
@@ -281,7 +311,7 @@ impl Session {
 impl SourceSession for Session {
     fn take_source_calls(&mut self, now_ms: u64) -> Vec<Call<Capability>> {
         self.drain_engine();
-        self.pump_loader(now_ms);
+        self.service_loader(now_ms);
         self.sources().take_source_calls(now_ms)
     }
     fn take_source_cancels(&mut self) -> Vec<Ticket> {
@@ -292,7 +322,7 @@ impl SourceSession for Session {
         self.drain_engine();
         let verdict = self.sources().complete_source(cap, result, now_ms);
         self.drain_engine();
-        self.pump_loader(now_ms);
+        self.service_loader(now_ms);
         verdict
     }
     fn publish_surface(&mut self, name: &str, json: &str) -> Verdict {
@@ -434,6 +464,8 @@ impl Session {
         };
         let mut out = Self::from_engine(
             engine,
+            #[cfg(exact_rust_sources)]
+            inputs.source_provider,
             #[cfg(any(exact_wall_clock, not(exact_core_product)))]
             wall_clock,
         );
@@ -447,6 +479,7 @@ impl Session {
 
     pub(crate) fn from_engine(
         #[allow(unused_mut)] mut engine: core_engine::CoreEngine,
+        #[cfg(exact_rust_sources)] provider: Option<(SourceWake, SourceFactory)>,
         #[cfg(any(exact_wall_clock, not(exact_core_product)))]
         wall_clock: exact_core_plan::host_facts::HostFacts,
     ) -> Self {
@@ -483,6 +516,17 @@ impl Session {
             transport: QueueTransport::new(),
             #[cfg(exact_rust_sources)]
             issued_sources: IssuedSources::default(),
+            #[cfg(exact_rust_sources)]
+            provider: provider.map(|(wake, factory)| {
+                // Workers never retain the Activity after this session goes away.
+                let weak = std::sync::Arc::downgrade(&wake);
+                let pump = factory(std::sync::Arc::new(move || {
+                    if let Some(owner) = weak.upgrade() {
+                        owner();
+                    }
+                }));
+                (wake, pump)
+            }),
             #[cfg(all(target_os = "android", feature = "clipboard-writer"))]
             clipboard: Default::default(),
             #[cfg(exact_android_open_url)]
@@ -596,7 +640,27 @@ impl Session {
         true
     }
 
+    /// Service the Android owner callback, including replies queued while idle.
+    pub fn owner_wake(&mut self, now_ms: u64) -> bool {
+        let changed = self.sync_auth_fence_at(now_ms);
+        #[cfg(exact_rust_sources)]
+        if !changed && self.provider.is_some() {
+            self.pump_loader(now_ms);
+            return true;
+        }
+        changed
+    }
+
     pub(crate) fn pump_loader(&mut self, now_ms: u64) {
+        self.service_loader(now_ms);
+        #[cfg(exact_rust_sources)]
+        if let Some(mut provider) = self.provider.take() {
+            (provider.1)(self, now_ms);
+            self.provider = Some(provider);
+        }
+    }
+
+    fn service_loader(&mut self, now_ms: u64) {
         #[cfg(all(exact_native, exact_dialogs))]
         {
             self.dialogs.last_now_ms = self.dialogs.last_now_ms.max(now_ms);

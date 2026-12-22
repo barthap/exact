@@ -75,6 +75,7 @@ pub unsafe extern "C" fn Java_exact_android_WallClockNative_create(
         font,
         super::safe_area(top, right, bottom, left),
         measurer,
+        waker,
     )
 }
 

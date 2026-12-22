@@ -398,6 +398,31 @@ export function summarizeNote(query: string): { title: string; words: number } {
         assert!(err_empty.contains("empty app.ibc"), "{err_empty}");
     }
 
+    #[cfg(exact_rust_sources)]
+    exact_android::register_rust_sources!(["greet"], |wake: exact_android::SourceWake| {
+        let (send, replies) = std::sync::mpsc::channel();
+        move |session: &mut dyn SourceSession, now: u64| {
+            for (cap, bytes) in replies.try_iter() {
+                assert_eq!(
+                    session.complete_source(&cap, Ok(bytes), now),
+                    exact_engine_api::Verdict::Accepted
+                );
+            }
+            for call in session.take_source_calls(now) {
+                use exact_plan::Value;
+                assert_eq!(call.source, "greet");
+                assert_eq!(call.args, Value::list(vec![Value::str("alpha")]).to_bytes());
+                let (send, wake) = (send.clone(), wake.clone());
+                std::thread::spawn(move || {
+                    let value = Value::record(vec![Value::str("ALPHA")]);
+                    if send.send((call.capability, value.to_bytes())).is_ok() {
+                        wake();
+                    }
+                });
+            }
+        }
+    });
+
     #[test]
     fn http_to_source_to_http_chain_pumps_without_extra_events() {
         const CHAIN_CONTRACT: &str = r#"
@@ -433,10 +458,14 @@ export function greet(seed: string): { value: string } {
                     .expect("compile chain ts")
                     .bytes,
             ),
-            #[cfg(exact_rust_sources)]
-            rust_sources: &["greet"],
             ..Default::default()
         };
+        #[cfg(exact_rust_sources)]
+        let (notify, wakes) = std::sync::mpsc::channel();
+        #[cfg(exact_rust_sources)]
+        let inputs = inputs.with_linked_sources(std::sync::Arc::new(move || {
+            notify.send(std::thread::current().id()).unwrap();
+        }));
         let mut session = Session::boot_with_inputs(
             &plan,
             1,
@@ -459,20 +488,13 @@ export function greet(seed: string): { value: string } {
         ));
         #[cfg(exact_rust_sources)]
         {
-            use exact_plan::Value;
-            let calls = session.take_source_calls(10);
-            let [call] = calls.as_slice() else {
-                panic!("expected one call")
-            };
-            assert_eq!(call.source, "greet");
-            assert_eq!(call.args, Value::list(vec![Value::str("alpha")]).to_bytes());
             session.take_and_acknowledge_delta();
             assert!(session.take_http_requests().is_empty());
-            let value = Value::record(vec![Value::str("ALPHA")]);
-            assert_eq!(
-                session.complete_source(&call.capability, Ok(value.to_bytes()), 15),
-                exact_engine_api::Verdict::Accepted
-            );
+            let worker = wakes
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap();
+            assert_ne!(worker, std::thread::current().id());
+            assert!(session.owner_wake(15));
         }
         let reqs2 = session.take_http_requests();
         assert_eq!(reqs2.len(), 1, "source reply must queue the detail request");
@@ -492,6 +514,14 @@ export function greet(seed: string): { value: string } {
             texts.iter().any(|t| t == "Detail: loaded-ok"),
             "follow-on HTTP response must land; got {texts:?}"
         );
+        #[cfg(exact_rust_sources)]
+        {
+            drop(session);
+            assert_eq!(
+                wakes.recv_timeout(std::time::Duration::from_secs(5)),
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+            );
+        }
     }
 
     #[cfg(exact_rust_sources)]

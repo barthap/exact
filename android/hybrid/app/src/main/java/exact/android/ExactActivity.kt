@@ -166,7 +166,7 @@ class ExactActivity : PageActivity() {
             override fun onAuthFenceWake() {
                 owner.execute {
                     val h = sessionHandle
-                    if (h != 0L && Native.syncAuthFence(h)) {
+                    if (h != 0L && Native.syncAuthFence(h, nowMs())) {
                         drainOwner()
                     }
                 }
@@ -730,7 +730,7 @@ class ExactActivity : PageActivity() {
             val h = sessionHandle
             if (h != 0L) {
                 try {
-                    if (Native.syncAuthFence(h)) {
+                    if (Native.syncAuthFence(h, nowMs())) {
                         drainOwner()
                     }
                 } catch (_: UnsatisfiedLinkError) {

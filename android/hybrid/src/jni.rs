@@ -590,6 +590,7 @@ macro_rules! create_jni {
             inset_bottom: JFloat,
             inset_left: JFloat,
             measurer: JObject,
+            waker: JObject,
         ) -> JLong {
             create_with_kept_and_ibc_inner(
                 env,
@@ -603,6 +604,7 @@ macro_rules! create_jni {
                 font,
                 safe_area(inset_top, inset_right, inset_bottom, inset_left),
                 measurer,
+                waker,
             )
         }
     };
@@ -632,6 +634,7 @@ unsafe fn boot_inputs(
     ibc: Option<JByteArray>,
     font: JWindowFont,
     measurer: JObject,
+    _waker: JObject,
 ) -> Option<(crate::BootInputs<'_>, JFloat, JniMeasure)> {
     let code = read_byte_array(env, ibc.unwrap_or(ptr::null_mut()))?;
     if ibc.is_some() && code.is_empty() {
@@ -642,20 +645,15 @@ unsafe fn boot_inputs(
     let material = window_font(env, font)?;
     #[cfg(exact_material_type)]
     let font = material.points();
-    #[cfg(exact_rust_sources)]
-    unsafe extern "Rust" {
-        // The embedding crate defines this symbol with register_rust_sources!.
-        fn exact_android_rust_sources() -> &'static [&'static str];
-    }
     let inputs = crate::BootInputs {
-        #[cfg(exact_rust_sources)]
-        rust_sources: exact_android_rust_sources(),
         kept: (!kept.is_empty()).then_some(kept),
         ibc: ibc.map(|_| code),
         #[cfg(exact_material_type)]
         material: Some(material),
         ..Default::default()
     };
+    #[cfg(exact_rust_sources)]
+    let inputs = inputs.with_linked_sources(window::source_wake(env, _waker)?);
     Some((inputs, font, JniMeasure::new(env, measurer)?))
 }
 
@@ -671,6 +669,7 @@ unsafe fn create_with_kept_and_ibc_inner(
     font: JWindowFont,
     insets: SafeAreaInsets,
     measurer: JObject,
+    waker: JObject,
 ) -> JLong {
     let Some(plan) = read_byte_array(env, plan_bytes) else {
         return 0;
@@ -678,7 +677,8 @@ unsafe fn create_with_kept_and_ibc_inner(
     let Some(kept) = read_byte_array(env, kept_bytes) else {
         return 0;
     };
-    let Some((inputs, font, measure)) = boot_inputs(env, &kept, ibc_bytes, font, measurer) else {
+    let Some((inputs, font, measure)) = boot_inputs(env, &kept, ibc_bytes, font, measurer, waker)
+    else {
         return 0;
     };
     #[cfg(exact_wall_clock)]

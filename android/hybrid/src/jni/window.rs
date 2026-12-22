@@ -83,6 +83,12 @@ impl JniCallback {
     }
 }
 
+#[cfg(exact_rust_sources)]
+pub(super) unsafe fn source_wake(env: JNIEnv, obj: JObject) -> Option<crate::SourceWake> {
+    let callback = JniCallback::new(env, obj, b"onAuthFenceWake\0", b"()V\0")?;
+    Some(std::sync::Arc::new(move || unsafe { callback.wake() }))
+}
+
 impl Drop for JniCallback {
     fn drop(&mut self) {
         unsafe {
@@ -360,7 +366,8 @@ pub(super) unsafe fn create_in_app_with_kept_and_ibc_inner(
     let Some(kept) = read_byte_array(env, kept_bytes) else {
         return 0;
     };
-    let Some((inputs, font, measure)) = super::boot_inputs(env, &kept, ibc_bytes, font, measurer)
+    let Some((inputs, font, measure)) =
+        super::boot_inputs(env, &kept, ibc_bytes, font, measurer, wake_obj)
     else {
         return 0;
     };
@@ -440,9 +447,9 @@ session_jni!(Java_exact_android_Native_restoreNav(
 });
 
 session_jni!(Java_exact_android_Native_syncAuthFence(
-    _env, session: &mut Session
+    _env, session: &mut Session, now_ms: JLong,
 ) -> JBoolean, fallback(0) {
-    u8::from(session.sync_auth_fence())
+    u8::from(session.owner_wake(now_ms as u64))
 });
 
 session_jni!(Java_exact_android_Native_takeWindowIntents(
