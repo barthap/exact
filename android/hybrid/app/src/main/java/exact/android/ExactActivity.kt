@@ -27,11 +27,18 @@ internal class WindowScheme(initialDark: Boolean) {
     var requested = initialDark
     val pending: Boolean get() = requested != applied
 
-    fun commit(accept: (Boolean) -> Boolean): Boolean? {
-        val next = requested
-        if (!pending || !accept(next)) return null
-        applied = next
-        return next
+    private var queued: Boolean? = null
+
+    fun commit(paletteChanged: Boolean = false, accept: (Boolean) -> Boolean) {
+        val changed = pending && accept(requested)
+        if (changed) applied = requested
+        if (changed || paletteChanged) queued = applied
+    }
+
+    // A theme refresh publishes a whole scene after any earlier flight and command tails.
+    fun takeTheme(ready: Boolean): Boolean? {
+        if (!ready) return null
+        return queued.also { queued = null }
     }
 }
 
@@ -992,10 +999,7 @@ class ExactActivity : WakeActivity() {
         val h = sessionHandle
         if (h == 0L) return DrainOutcome.IDLE
         if (windowScheme.pending || paletteChanged) {
-            val changed = windowScheme.commit { Native.setDark(h, it, nowMs()) }
-            if (changed != null || paletteChanged) postOwnerResult {
-                if (!activityDestroyed) showTheme(changed ?: darkMode)
-            }
+            windowScheme.commit(paletteChanged) { Native.setDark(h, it, nowMs()) }
         }
         val delta = if (SCREEN_WAKE) takeWakeDelta(h) else Native.takeDelta(h)
         val flightSeq = if (delta != null) Native.inFlightSeq(h) else 0L
@@ -1069,6 +1073,7 @@ class ExactActivity : WakeActivity() {
             val rev = if (delta.size >= 13) headerBuf.long else 0L
             val gen = if (delta.size >= 13) headerBuf.int else 0
             val whole = if (delta.size >= 13) headerBuf.get().toInt() != 0 else true
+            val theme = windowScheme.takeTheme(ready = whole)
             postOwnerResult {
                 if (activityDestroyed) return@postOwnerResult
                 canvasView.syncAccessibilityTrackingBeforeDelta()
@@ -1098,6 +1103,7 @@ class ExactActivity : WakeActivity() {
                     applied = false
                     null
                 }
+                if (applied && theme != null) showTheme(theme)
                 if (applied && nvHost != null) {
                     val err = nvHost.publishNativeViewScene(
                         rev = rev,
@@ -1210,6 +1216,9 @@ class ExactActivity : WakeActivity() {
             return DrainOutcome.DELTA
         }
         val withheld = Native.hasPendingRevision(h)
+        windowScheme.takeTheme(ready = !withheld)?.let { theme ->
+            postOwnerResult { if (!activityDestroyed) showTheme(theme) }
+        }
         if (!withheld && settledFlightSeq > 0L) {
             val releaseSeq = settledFlightSeq + 1L
             postOwnerResult {

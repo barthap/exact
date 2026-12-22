@@ -6,17 +6,51 @@ import java.util.concurrent.TimeUnit
 internal fun testWindowScheme() {
     for (initial in listOf(false, true)) {
         val scheme = WindowScheme(initial)
-        check(scheme.commit { error("repeated initial scheme") } == null)
+        scheme.commit { error("repeated initial scheme") }
+        check(scheme.takeTheme(ready = true) == null)
         scheme.requested = !initial
-        check(scheme.commit { check(it != initial); false } == null)
-        check(scheme.pending)
-        check(scheme.commit { true } == !initial)
+        scheme.commit {
+            check(it != initial)
+            false
+        }
+        check(scheme.pending && scheme.takeTheme(ready = true) == null)
+
+        // A pending flight and its command-only follow-up still display the old scene.
+        val wakes = mutableListOf<Runnable>()
+        val results = OwnerResults { wakes.add(it) }
+        var chrome = initial
+        var scene = initial
+        results.post { check(chrome == scene) }
+        scheme.commit { true }
         check(!scheme.pending)
+        check(scheme.takeTheme(ready = false) == null)
+        results.beforeDraw()
+        check(scheme.takeTheme(ready = false) == null)
+        val theme = scheme.takeTheme(ready = true)
+        results.post {
+            scene = !initial
+            chrome = checkNotNull(theme)
+        }
+        check(chrome == initial && scene == initial)
+        wakes.forEach { it.run() }
+        check(chrome != initial && chrome == scene)
+        check(scheme.takeTheme(ready = true) == null)
+
         scheme.requested = initial
-        check(scheme.commit { false } == null)
+        scheme.commit { false }
         scheme.requested = !initial
         check(!scheme.pending)
-        check(scheme.commit { error("replayed a withdrawn request") } == null)
+        scheme.commit { error("replayed a withdrawn request") }
+        check(scheme.takeTheme(ready = true) == null)
+        scheme.commit(paletteChanged = true) { error("palette change requested a resize") }
+        check(scheme.takeTheme(ready = true) == !initial)
+
+        scheme.requested = initial
+        scheme.commit { true }
+        scheme.requested = !initial
+        scheme.commit { true }
+        check(scheme.takeTheme(ready = true) == !initial)
+        check(scheme.takeTheme(ready = true) == null)
     }
 }
 

@@ -121,14 +121,21 @@ component App:
     ] {
         if let Some(dark) = change {
             assert!(session.set_dark(dark));
+            assert!(session.take_delta().is_none());
+            assert!(session.has_pending_revision());
+            assert!(session.acknowledge_in_flight());
         }
-        view.apply(&session.take_and_acknowledge_delta().expect("scheme change"));
+        let delta = session.take_delta().expect("scheme change");
+        assert!(view.apply(delta).whole, "theme needs a whole frame");
         assert_eq!(
             view.nodes[&view.by_test_id("appearance").unwrap()].text,
             expected
         );
         assert!(!session.set_dark(change.unwrap_or(true)));
     }
+    assert!(session.acknowledge_in_flight());
+    assert!(session.take_delta().is_none());
+    assert!(!session.has_pending_revision());
 }
 
 #[test]
