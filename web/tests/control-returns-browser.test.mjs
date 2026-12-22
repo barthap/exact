@@ -187,7 +187,7 @@ async function compose(cdp, value) {
   await cdp.send('Input.imeSetComposition', {text:value,selectionStart:value.length,selectionEnd:value.length});
 }
 for (const mode of ['release','development']) {
-  test(`${mode} enabling a button expires presses on that button alone`, async () => {
+  test(`${mode} a stale press cannot activate a button or move focus`, async () => {
     const source = `component App:
   state locked = false
   state heard = ""
@@ -197,11 +197,11 @@ for (const mode of ['release','development']) {
     heard = heard + id
   view:
     column:
-      button "Remove" press=tap("A") destructive=true disabled=locked testId="a"
       button "Keep" press=tap("B") testId="b"
-      button "Toggle" press=toggle testId="toggle"
       if locked:
-        text "Locked"
+        button "Confirm" press=tap("C") testId="confirm"
+      button "Remove" press=tap("A") destructive=true disabled=locked testId="a"
+      button "Toggle" press=toggle testId="toggle"
       text heard testId="log"
 `;
     await drive(chromium, publish('enable', mode, source), async page => {
@@ -222,12 +222,24 @@ for (const mode of ['release','development']) {
       const {x,y,width,height} = await a.boundingBox();
       const touchPoints = [{x:x+width/2, y:y+height/2}];
       const cdp = await page.context().newCDPSession(page);
-      await cdp.send('Input.dispatchTouchEvent', {type:'touchStart',timestamp,touchPoints});
-      await cdp.send('Input.dispatchTouchEvent', {type:'touchEnd',touchPoints:[]});
+      const down = timestamp => cdp.send('Input.dispatchTouchEvent', {type:'touchStart', timestamp, touchPoints});
+      const up = () => cdp.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
+      await down(timestamp);
+      await up();
       expect(await text(page, 'log')).toBe('B');
+      await down();
+      await toggle(); // Confirm now occupies the original touch point.
+      await page.getByTestId('b').focus();
+      await up();
+      await page.keyboard.press('Space');
+      expect(await text(page, 'log')).toBe('BB');
+      await down();
+      await up();
+      expect(await text(page, 'log')).toBe('BBC');
+      await toggle();
       await a.click();
       await a.press('Enter');
-      expect(await text(page, 'log')).toBe('BAA');
+      expect(await text(page, 'log')).toBe('BBCAA');
     });
   });
   test(`${mode} a textarea can report a composition when its text stays the same`, async () => {
