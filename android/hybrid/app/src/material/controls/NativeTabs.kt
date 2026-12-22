@@ -37,7 +37,7 @@ internal class NativeTabs(
     private var night = 0
     private var items = emptyList<Item>()
     private var faces = emptyList<Face>()
-    private var pending: (() -> Unit)? = null
+    private var pending: Pair<Int, () -> Unit>? = null
     private val input = TabInput(parent, ::interrupt)
     private val slop = ViewConfiguration.get(parent.context).scaledTouchSlop
     private var startX = 0f
@@ -120,7 +120,7 @@ internal class NativeTabs(
                     if (key != KeyEvent.KEYCODE_ENTER && key != KeyEvent.KEYCODE_DPAD_CENTER &&
                         key != KeyEvent.KEYCODE_SPACE) return@setOnKeyListener false
                     if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                        pending = scene.nodes[item.id]?.let(press::begin)
+                        pending = scene.nodes[item.id]?.let { item.id to press.begin(it) }
                     }
                     false
                 }
@@ -129,7 +129,9 @@ internal class NativeTabs(
         fun select(menu: MenuItem) {
             if (bar !== view || !bar.hasWindowFocus() || !bar.isShown || !menu.isEnabled) return
             val node = scene.nodes[menu.itemId] ?: return
-            val release = pending ?: press.begin(node)
+            val held = pending
+            if (held != null && held.first != node.id) interrupt()
+            val release = pending?.second ?: press.begin(node)
             pending = null
             release()
         }
@@ -225,7 +227,7 @@ internal class NativeTabs(
                 }
                 startX = event.x
                 startY = event.y
-                pending = scene.nodes[item.id]?.let(press::begin)
+                pending = scene.nodes[item.id]?.let { item.id to press.begin(it) }
             }
             MotionEvent.ACTION_CANCEL -> interrupt()
             else -> {
@@ -239,7 +241,7 @@ internal class NativeTabs(
                     // Finish this gesture before a posted click can pick up another item's press.
                     val end = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
                     try { button.onTouchEvent(end) } finally { end.recycle() }
-                    if (pending != null) button.performClick()
+                    if (pending?.first == item.id) button.performClick()
                     return true
                 }
             }
@@ -252,6 +254,7 @@ internal class NativeTabs(
     fun observeSheet(source: View, event: MotionEvent) = input.observeSheet(source, event)
 
     override fun interrupt() {
+        pending?.let { view?.findViewById<View>(it.first)?.isPressed = false }
         pending = null
         view?.cancelPendingInputEvents()
         input.cancel()

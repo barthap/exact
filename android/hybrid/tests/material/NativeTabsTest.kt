@@ -4,6 +4,8 @@ import android.app.Activity
 import android.graphics.Insets
 import android.os.Build
 import android.os.Looper
+import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.View
 import android.view.View.MeasureSpec
 import android.view.WindowInsets
@@ -101,6 +103,25 @@ class NativeTabsTest {
         root.sync()
         next.performClick()
         check(!row.nativeControl && root.childCount == 1 && sent == listOf(20))
+    }
+
+    @Test fun anAccessibilityClickSupersedesAHeldKeyOnAnotherTab() {
+        scene.tabBar = row.id
+        root.sync()
+        layout(0)
+        val bar = root.getChildAt(1) as BottomNavigationView
+        check(bar.findViewById<View>(20).requestFocusFromTouch())
+        SystemClock.sleep(2)
+        val start = SystemClock.uptimeMillis()
+        fun key(action: Int) = root.dispatchKeyEvent(
+            KeyEvent(start, SystemClock.uptimeMillis(), action, KeyEvent.KEYCODE_ENTER, 0)
+        )
+        check(key(KeyEvent.ACTION_DOWN))
+        check(bar.findViewById<View>(30).performAccessibilityAction(
+            android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, null))
+        key(KeyEvent.ACTION_UP)
+        shadowOf(Looper.getMainLooper()).idle()
+        check(sent == listOf(30)) { "Expected only the spoken tab, got $sent" }
     }
 
     @Test fun theKeyboardAndPageResizeInOneSample() {
