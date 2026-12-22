@@ -29,6 +29,7 @@ extension SessionView {
     guard layer.paintedScheme != owner.traitCollection.userInterfaceStyle else { return }
     worked("scope-paint", id)
     style(id)
+    if owner is UIControl { syncMotionApplyHook(self, [id]) }
   }
 
   func resetRecycledColourScope(_ id: UInt32, _ view: UIView) {
@@ -143,3 +144,4 @@ extension SessionView {
 
 @inline(__always) private func refreshScopedShadow<T: UIView>(_: T, _: UInt32) {}
 @inline(__always) private func refreshScopedHatches<T: UIView>(_: T, _: Set<UInt32>) {}
+@inline(__always) private func syncMotionApplyHook(_: some UIView, _: Set<UInt32>) {}

@@ -295,12 +295,10 @@ extension MotionHost: AppleKeyframeTracks {
   @MainActor struct PressAnimation {
     let animated: Bool
     let release: CFTimeInterval?
-    private let tap: Bool
     private final class FillRelease: NSObject, CAAnimationDelegate {}
 
     init(animated: Bool, tapStart: CFTimeInterval?) {
       self.animated = animated
-      tap = tapStart != nil
       let frame = 1.0 / 60
       if animated, let tapStart {
         let now = CACurrentMediaTime()
@@ -310,13 +308,25 @@ extension MotionHost: AppleKeyframeTracks {
       }
     }
 
+    // A selection or scoped appearance can change the model color during a release.
+    @discardableResult
+    static func reconcileFill(_ layer: CALayer) -> Bool {
+      let key = "exact.press.backgroundColor"
+      guard let end = (layer.animation(forKey: key) as? CABasicAnimation)?.toValue else {
+        return false
+      }
+      if CFEqual(end as CFTypeRef, layer.backgroundColor ?? UIColor.clear.cgColor) { return true }
+      layer.removeAnimation(forKey: key)
+      return false
+    }
+
     func source(_ layer: CALayer) -> CALayer {
       release == nil ? (layer.presentation() ?? layer) : layer
     }
 
     func add(
       _ layer: CALayer, _ path: String, from: Any, to: Any,
-      waitingFor frame: CFRunLoopObserver? = nil
+      releasingFillIn session: SessionView? = nil
     ) {
       let key = "exact.press." + path
       guard animated else {
@@ -332,14 +342,16 @@ extension MotionHost: AppleKeyframeTracks {
         anim.beginTime = layer.convertTime(release, from: nil)
         anim.fillMode = .backwards
       }
-      if tap && path == "backgroundColor" && !CFEqual(from as CFTypeRef, to as CFTypeRef) {
+      if let session, !CFEqual(from as CFTypeRef, to as CFTypeRef) {
         // A moving bar can delay acknowledgement, which queues the selection update.
         let pending = FillRelease()
         anim.delegate = pending
         anim.speed = 0
-        afterFrameCommit(waitingFor: frame) { [weak layer] in
+        afterFrameCommit(waitingFor: session.acknowledgement) { [weak layer] in
           DispatchQueue.main.async {
-            guard let layer, layer.animation(forKey: key)?.delegate === pending else { return }
+            guard let layer, layer.animation(forKey: key)?.delegate === pending,
+              Self.reconcileFill(layer)
+            else { return }
             anim.delegate = nil
             anim.speed = 1
             if anim.beginTime <= layer.convertTime(CACurrentMediaTime(), from: nil) {
@@ -389,21 +401,14 @@ extension MotionHost: AppleKeyframeTracks {
         layer.add(curve, forKey: key)
       }
     }
-    let key = "exact.press.backgroundColor"
     if let paint {
-      if paint !== source { source.removeAnimation(forKey: key) }
+      if paint !== source { source.removeAnimation(forKey: "exact.press.backgroundColor") }
       copy("exact.press.transform", to: paint)
       copy("exact.press.opacity", to: paint)
     }
     for shadow in shadows { copy("exact.press.transform", to: shadow) }
 
-    // Selection may have replaced the old resting fill in the tap's own update.
-    let fill = paint ?? source
-    if let end = (fill.animation(forKey: key) as? CABasicAnimation)?.toValue,
-      !CFEqual(end as CFTypeRef, fill.backgroundColor ?? UIColor.clear.cgColor)
-    {
-      fill.removeAnimation(forKey: key)
-    }
+    PressAnimation.reconcileFill(paint ?? source)
   }
 
   // The box presenter may already have written the new model transform. The

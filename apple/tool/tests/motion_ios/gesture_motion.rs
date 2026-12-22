@@ -217,6 +217,54 @@ pub(super) fn checks() -> String {
   check(paintLayer.animation(forKey: pressFillKey) == nil,
     "a released fill hid an appearance change")
 
+  // The ancestor is the only changed scene row. UIKit resolves the descendant's fill.
+  let scope = UIView(frame: session.bounds)
+  session.addSubview(scope)
+  scope.addSubview(control)
+  scope.overrideUserInterfaceStyle = .light
+  paintLayer.traitOwner = control
+  session.style(btnId)
+  triggerEvent(control, .touchDown)
+  triggerEvent(control, .touchUpInside)
+  drainTap()
+  check(paintLayer.animation(forKey: pressFillKey)?.speed == 1,
+    "the light scope did not start its release")
+  func changeScope(_ style: UIUserInterfaceStyle) {{
+    scope.overrideUserInterfaceStyle = style
+    if #available(iOS 17, *) {{
+      scope.updateTraitsIfNeeded()
+      control.updateTraitsIfNeeded()
+    }}
+    check(control.traitCollection.userInterfaceStyle == style,
+      "the control did not inherit the changed scope")
+    session.refreshScopedPaint(btnId, paintLayer, for: control)
+  }}
+  changeScope(.dark)
+  check(paintLayer.paintedScheme == .dark,
+    "the scoped repaint did not reach the retained button")
+  check(paintLayer.backgroundColor != oldFill,
+    "the model kept its original fill after a scoped repaint")
+  check(paintLayer.animation(forKey: pressFillKey) == nil,
+    "a release masked the scoped repaint")
+  triggerEvent(control, .touchDown)
+  let heldInDark = paintLayer.backgroundColor
+  changeScope(.light)
+  let lightPress = MotionHost.ensure(on: session).packedCGColor(0x224466ff)
+  check(paintLayer.backgroundColor == lightPress && heldInDark != lightPress,
+    "the repaint lost the held fill")
+  triggerEvent(control, .touchCancel)
+  session.addSubview(control)
+  scope.removeFromSuperview()
+  paintLayer.traitOwner = nil
+  paintLayer.backgroundColor = oldFill
+
+  triggerEvent(control, .touchDown)
+  triggerEvent(control, .touchUpInside)
+  paintLayer.backgroundColor = pressedFill
+  drainTap()
+  check(paintLayer.animation(forKey: pressFillKey) == nil,
+    "a queued release resumed over a replacement model color")
+
   // Selection can move a plain button's background to its own paint layer.
   session.layers[btnId] = nil
   control.layer.backgroundColor = oldFill

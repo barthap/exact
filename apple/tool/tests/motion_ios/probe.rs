@@ -503,11 +503,18 @@ pub(crate) fn run_ios_simulator_motion_host_probe() {
     let (frame_commit, _) = include_str!("../../../swift/App.swift")
         .split_once("#if OBSERVATION")
         .expect("frame observer");
+    let scopes = include_str!("../../../swift/ColourScopes.swift");
+    let (scoped_layer, _) = scopes.split_once("func resetPooledLayerScope").unwrap();
+    let (_, methods) = scopes.split_once("extension SessionView {").unwrap();
+    let (scoped_repaint, _) = methods
+        .split_once("  func resetRecycledColourScope")
+        .unwrap();
 
     let harness = format!(
         r#"import Foundation
 import QuartzCore
 {frame_commit}
+{scoped_layer}
 enum SceneTable: UInt32 {{
   case paint = 1
   case effect = 2
@@ -645,9 +652,22 @@ final class SessionView: UIView {{
   fileprivate var gesture: GestureProbe?
   var activateCount = 0
 
+  func worked(_ key: String, _ id: UInt32) {{}}
+  func style(_ id: UInt32) {{
+    guard let layer = layers[id] as? ScopedPaintLayer, let owner = layer.traitOwner else {{ return }}
+    layer.paintedScheme = owner.traitCollection.userInterfaceStyle
+    layer.backgroundColor = UIColor.systemBackground.resolvedColor(with: owner.traitCollection).cgColor
+  }}
+
+  {scoped_repaint}
+
   @objc func onActivate(_ sender: UIControl) {{
     activateCount += 1
   }}
+}}
+
+@MainActor func syncMotionApplyHook(_ view: SessionView, _ ids: Set<UInt32>) {{
+  view.syncMotionApply(ids)
 }}
 
 {gesture_input}
@@ -802,7 +822,7 @@ func runProbe() {{
   control.alpha = 0.8
   control.layer.transform = CATransform3DMakeTranslation(10, 20, 0)
   control.addTarget(session, action: #selector(SessionView.onActivate(_:)), for: .touchUpInside)
-  let paintLayer = CALayer()
+  let paintLayer = ScopedPaintLayer()
   suppressLayerActions(paintLayer)
   paintLayer.frame = control.frame
   paintLayer.opacity = 0.8

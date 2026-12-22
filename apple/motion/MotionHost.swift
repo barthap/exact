@@ -717,7 +717,7 @@ final class MotionHost: NSObject {
       bgLayer.backgroundColor = targetBg
       edge.add(
         bgLayer, "backgroundColor", from: oldBg ?? UIColor.clear.cgColor,
-        to: targetBg ?? UIColor.clear.cgColor, waitingFor: session.acknowledgement)
+        to: targetBg ?? UIColor.clear.cgColor, releasingFillIn: tapStart == nil ? nil : session)
     }
 
     CATransaction.commit()
