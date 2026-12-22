@@ -1,7 +1,4 @@
 (root, signal, links) => {
-  // Identity tokens let an unfinished gesture outlive removal of its control
-  // without retaining the detached subtree.
-  const tokens = new WeakMap();
   let press;
   const options = {capture: true, signal};
   const allowLink = links?.(root, signal);
@@ -16,8 +13,8 @@
     // deliver an up to a control even when another element covers it.
     const surface = root.getRootNode();
     if (controlAt(surface.elementFromPoint(x, y)) !== control) return;
-    if (!tokens.has(control)) tokens.set(control, Symbol());
-    return tokens.get(control);
+    const token = control._pressToken ??= {};
+    if (!(event.timeStamp < token.enabled)) return token;
   }
   root.addEventListener('pointerdown', event => {
     if (event.isTrusted && event.isPrimary && event.button === 0)
