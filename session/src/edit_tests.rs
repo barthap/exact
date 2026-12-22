@@ -191,6 +191,37 @@ fn a_missing_localization_directory_names_the_input_in_the_edit_host() {
 }
 
 #[test]
+fn missing_captured_data_is_relative_to_the_declaring_source() {
+    let app = WriterApp::new("missing-data");
+    let entry = app
+        .write("use Child from \"./cards/child.contract\"\ncomponent App\n  view\n    Child()\n");
+    fs::create_dir(app.0.join("cards")).unwrap();
+    fs::write(
+        app.0.join("cards/child.contract"),
+        "data items: string[] from \"./items.json\"\ncomponent Child\n  view\n    text \"Ready\"\n",
+    )
+    .unwrap();
+    let error = contract::compile_path(&entry).unwrap_err();
+    assert_eq!(error.id, "data-unreadable", "{error}");
+    let refusal = compile_refusal(error, &app.0, Some("iOS"));
+    let message = refusal.message();
+    assert!(message.contains("input cards/items.json:"), "{message}");
+    assert!(message.contains("restore") && !message.contains(app.0.to_str().unwrap()));
+}
+
+#[test]
+fn missing_captured_sound_names_the_asset() {
+    let app = WriterApp::new("missing-sound");
+    let entry = app.write("sound \"assets/gone.wav\"\ncomponent App\n  view\n    text \"Ready\"\n");
+    let error = contract::compile_path(&entry).unwrap_err();
+    assert_eq!(error.id, "lower-sound-unreadable", "{error}");
+    let refusal = compile_refusal(error, &app.0, Some("iOS"));
+    let message = refusal.message();
+    assert!(message.contains("input assets/gone.wav:"), "{message}");
+    assert!(message.contains("restore") && !message.contains(app.0.to_str().unwrap()));
+}
+
+#[test]
 fn compile_refusal_names_the_missing_import_not_its_importer() {
     let app = WriterApp::new("missing-import");
     // A bare package whose manifest exports a file it does not hold.

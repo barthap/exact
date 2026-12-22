@@ -743,7 +743,7 @@ pub(crate) fn check_target<'a>(
 ) -> Result<Edit, Refusal> {
     let edit = locate_in_with(app, target, property, value, &[], None, host)?;
     edit.entry_only()?;
-    compile(&edit, false, |entry, texts| {
+    compile(&edit, "compile edit preflight", |entry, texts| {
         let mut session = contract::CompileSession::new();
         session.set_contract_overlays(texts);
         session.compile_path(entry)
@@ -1228,7 +1228,7 @@ impl Edit {
 
 fn compile<T>(
     edit: &Edit,
-    mapped: bool,
+    phase: &'static str,
     compiler: impl FnOnce(&Path, Vec<(PathBuf, String)>) -> Result<T, contract::CompileError>,
 ) -> Result<T, contract::CompileError> {
     let timing = exact_session_host::edit_timing::start();
@@ -1239,11 +1239,7 @@ fn compile<T>(
     if timing.is_some() {
         exact_session_host::edit_timing::finish(
             timing,
-            if mapped {
-                "compile source"
-            } else {
-                "compile edit preflight"
-            },
+            phase,
             serde_json::json!({"accepted":compiled.is_ok(),"source_bytes":edit.after.len()}),
         );
     }
@@ -1256,13 +1252,8 @@ pub fn mapped_with_design(
     edit: &Edit,
     design: Option<(&Path, &str)>,
 ) -> Result<exact_session_host::CompiledStyle, contract::CompileError> {
-    compile(edit, true, |entry, texts| {
-        let mut session = contract::CompileSession::new();
-        session.set_contract_overlays(texts);
-        if let Some((path, text)) = design {
-            session.set_design_overlay(Some((path.to_path_buf(), text.into())));
-        }
-        mapped_source_in(&mut session, entry, edit.path.clone())
+    compile(edit, "compile source", |entry, texts| {
+        mapped_source_with_design(entry, edit.path.clone(), texts, design)
     })
 }
 
@@ -1358,22 +1349,29 @@ pub fn compile_refusal(error: contract::CompileError, app: &Path, host: Option<&
             }
         }
         "strings-unreadable" => error.file.as_deref().map(|path| (path, message.as_str())),
+        "data-unreadable" => {
+            let target = message
+                .split_once(" from \"")
+                .and_then(|(_, tail)| tail.rsplit_once("\"`: "));
+            if let (Some(source), Some((name, reason))) = (&error.file, target) {
+                let path = source.with_file_name(name.trim_start_matches("./"));
+                return input_refusal(app, host, &path, reason);
+            }
+            None
+        }
         "forma-unreadable" => error.file.as_deref().map(|path| {
             let reason = message
                 .rsplit_once("`: ")
                 .map_or("cannot read the design", |(_, why)| why);
             (path, reason)
         }),
-        "lower-font-unreadable" => message.split_once('`').and_then(|(_, quoted)| {
-            let (path, reason) = quoted.split_once('`')?;
-            Some((
-                Path::new(path),
-                reason
-                    .trim_start()
-                    .strip_prefix("is unreadable: ")
-                    .unwrap_or("cannot read the font"),
-            ))
-        }),
+        "lower-font-unreadable" | "lower-sound-unreadable" => {
+            message.split_once('`').and_then(|(_, quoted)| {
+                let (path, why) = quoted.rsplit_once("` is unreadable")?;
+                let reason = why.strip_prefix(": ").unwrap_or("cannot read the asset");
+                Some((Path::new(path), reason))
+            })
+        }
         _ => None,
     };
     if let Some((path, reason)) = input {
