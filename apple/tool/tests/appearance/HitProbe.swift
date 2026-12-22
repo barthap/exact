@@ -58,6 +58,7 @@ final class HoverEvent: UIEvent {
 }
 
 final class Snapshot {
+  let entries: [ExactSceneEntry] = []
   let raw = UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1)
   deinit { raw.deallocate() }
   var nodesMap: [UInt32: ExactSceneNode] = [:]
@@ -152,6 +153,12 @@ final class SessionView: UIView {
   }
   var navigation: [UInt32: UINavigationController] = [:]
   let dialogues = DialogStub()
+  var modals: SessionView { self }
+  let dismissalOwners: [UInt32: (visit: UInt64, node: UInt32, generation: UInt32)] = [:]
+  func group(of controller: UIViewController?) -> UInt32? { nil }
+  func finishSheetDismissal(_ group: UInt32, _ owner: (UInt64, UInt32, UInt32)) {
+    preconditionFailure("the hit test presents its own sheet")
+  }
   var started = false
 
   func dispose() {}
