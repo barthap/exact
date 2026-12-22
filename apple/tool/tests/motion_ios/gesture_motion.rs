@@ -216,6 +216,26 @@ pub(super) fn checks() -> String {
     check(followUp && paintLayer.animation(forKey: pressFillKey) == nil,
       "a late release hid the selection after presentation")
   }}
+  // The tap queues behind a layout. An unrelated revision can follow it without an idle frame.
+  func nextPublication() -> CFRunLoopObserver {{
+    CFRunLoopObserverCreateWithHandler(
+      nil, CFRunLoopActivity.beforeWaiting.rawValue, false, 1_500_000
+    ) {{ _, _ in }}
+  }}
+  paintLayer.backgroundColor = oldFill
+  session.acknowledgement = nextPublication()
+  triggerEvent(control, .touchDown)
+  triggerEvent(control, .touchUpInside)
+  session.acknowledgement = nextPublication()
+  drainTap()
+  check(paintLayer.animation(forKey: pressFillKey)?.speed == 0,
+    "the release outran the layout ahead of the tap")
+  session.acknowledgement = nextPublication()
+  drainTap()
+  check(paintLayer.animation(forKey: pressFillKey)?.speed == 1,
+    "an unrelated publication kept the button pressed")
+  session.acknowledgement = nil
+
   paintLayer.backgroundColor = oldFill
   triggerEvent(control, .touchDown)
   triggerEvent(control, .touchUpInside)

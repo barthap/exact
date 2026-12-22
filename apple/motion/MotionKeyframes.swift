@@ -344,18 +344,22 @@ extension MotionHost: AppleKeyframeTracks {
       }
       if let session, !CFEqual(from as CFTypeRef, to as CFTypeRef) {
         let pending = FillRelease()
+        func owns(_ layer: CALayer) -> Bool { layer.animation(forKey: key)?.delegate === pending }
         anim.delegate = pending
         anim.speed = 0
-        func resume(_ layer: CALayer, _ session: SessionView) {
-          afterFrameCommit { [weak layer, weak session] in
-            // Posting to the main queue would wake it again while a bar is moving.
-            guard let layer, let session, layer.animation(forKey: key)?.delegate === pending else { return }
-            if session.acknowledgement != nil { return resume(layer, session) }
+        func resume(_ layer: CALayer, _ session: SessionView, inputRan: Bool = false) {
+          afterFrameCommit { [weak layer, weak session, frame = session.acknowledgement] in
+            // Recheck a held frame without waking the main queue.
+            guard let layer, let session, owns(layer) else { return }
+            if let frame, session.acknowledgement === frame {
+              return resume(layer, session, inputRan: inputRan)
+            }
             DispatchQueue.main.async { [weak layer, weak session] in
-              guard let layer, let session, layer.animation(forKey: key)?.delegate === pending,
-                Self.reconcileFill(layer)
-              else { return }
-              if session.acknowledgement != nil { return resume(layer, session) }
+              guard let layer, let session, owns(layer), Self.reconcileFill(layer) else { return }
+              // A layout can precede the queued tap. Later publications need no delay.
+              if !inputRan, session.acknowledgement != nil {
+                return resume(layer, session, inputRan: true)
+              }
               anim.delegate = nil
               anim.speed = 1
               if anim.beginTime <= layer.convertTime(CACurrentMediaTime(), from: nil) {
