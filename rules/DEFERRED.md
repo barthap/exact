@@ -192,9 +192,9 @@ Without one of the two, a reviewer refuses the change.
   pending ratification before shipment. The modules and Apple builders
   admit the paired grants for the port of a shipped track recorder under
   When In Use authorization. Always access, background starts and relaunch
-  remain deferred. Recording on a locked physical iPhone is unverified.
-  Withhold the support announcement until D7 passes and revert the waiver
-  at beta exit if that evidence is missing.
+  remain deferred. Announce support only after the
+  [D7 locked-screen test](../llp/1172.008.003-app-owned-native-modules.rfc.md#locked-screen-recording)
+  passes. Revert the waiver at beta exit if that evidence is missing.
 
 - **Web sign-out continuation** (LLP 1172.009 E5). The panel granted a
   beta waiver under the owner's delegation on 2026-12-20, pending

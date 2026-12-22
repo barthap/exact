@@ -824,11 +824,11 @@ embedded profile before publishing the app in
 A failed build leaves the previous output intact. Keep the signed copy
 private because it contains the profile.
 
-Use Xcode’s Devices and Simulators window to install the app. This path
-is **unverified on a physical iPhone** until a device test installs and
-launches the app, upgrades it in place and confirms the saved data survives.
-Its tests sign with a self-signed identity and a synthetic profile, so no
-Apple-issued development certificate or iOS profile has been through it.
+Install with Xcode’s Devices and Simulators window or `devicectl`. A
+[TrackProbe tester](https://github.com/expo/exact/issues/6806#issuecomment-7950878852)
+used `devicectl` to install an Apple Development build on an iPhone 17.
+The app ran and kept its log through an upgrade. The automated tests use
+a self-signed identity and a synthetic profile.
 
 ##### Sign externally
 
@@ -1314,10 +1314,9 @@ approve `geolocation` in the app's `grants` and supply a nonblank
 `apple.permissions.NSLocationWhenInUseUsageDescription`. Call
 `requestWhenInUseAuthorization()` and handle denial in the provider.
 
-**Recording while locked is unverified on a physical iPhone.** To test a
-recording that the user starts in the foreground, follow the
-[TrackProbe example](../apple/tool/tests/fixtures/track-probe/). Declare both
-requirements in the recording provider.
+For a recording the user starts in the foreground, declare both requirements
+as in [TrackProbe](../apple/tool/tests/fixtures/track-probe/).
+The [full locked-screen test](../llp/1172.008.003-app-owned-native-modules.rfc.md#locked-screen-recording) remains open.
 
 ```text
 module:
