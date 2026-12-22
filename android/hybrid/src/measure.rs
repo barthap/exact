@@ -126,6 +126,10 @@ pub(crate) fn line_limit(whitespace: u32, clamp: u32) -> u32 {
         .unwrap_or_else(|| clamp.min(i32::MAX as u32))
 }
 
+pub(crate) fn single_line_ellipsis(clamp: u32, overflow: u32) -> bool {
+    clamp == 1 || overflow != 0
+}
+
 #[derive(PartialEq, Eq)]
 struct MeasureKey<'a> {
     text: Cow<'a, str>,
@@ -275,11 +279,10 @@ impl<M: AndroidMeasure> StyledPlatform for CachedMeasure<M> {
             AxisOffer::MinContent if !nowrap => self.cached(r, 0., 0),
             AxisOffer::Definite(w) if limit != 1 => self.cached(r, w, limit),
             AxisOffer::Definite(w) => {
-                // A clamped paragraph can hide the run that sets its line height.
+                // An ellipsis can hide the run that sets the line height.
                 let offer = if cfg!(feature = "inline-text")
-                    && p.line_clamp == 1
+                    && single_line_ellipsis(p.line_clamp, p.text_overflow as u32)
                     && r.runs.len() > 1
-                    && p.strut.line_height.is_none()
                 {
                     w
                 } else {

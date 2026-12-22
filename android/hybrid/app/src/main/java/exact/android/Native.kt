@@ -10,6 +10,7 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import android.text.style.LineHeightSpan
+import android.text.style.UpdateLayout
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -356,11 +357,18 @@ open class TextMeasurer(
         align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL, ellipsize: Boolean = maxLines > 1,
         normal: LineHeightSpan? = lineSpan(text, paint, lineHeight),
     ): StaticLayout {
-        val source = if (normal == null) text else (text as? Spannable ?: SpannableString(text)).apply {
-            setSpan(normal, 0, length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+        // StaticLayout skips line spans on the empty paragraph after a final newline.
+        val source = if (normal == null) text else {
+            val styled = when {
+                normal is NormalLine && text.endsWith('\n') -> SpannableString("$text\u200b")
+                text is Spannable -> text
+                else -> SpannableString(text)
+            }
+            styled.setSpan(normal, 0, styled.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+            styled
         }
         fun build(): StaticLayout {
-            val builder = StaticLayout.Builder.obtain(source, 0, text.length, paint, widthPx.coerceAtLeast(1))
+            val builder = StaticLayout.Builder.obtain(source, 0, source.length, paint, widthPx.coerceAtLeast(1))
                 .setAlignment(align)
                 .setIncludePad(false)
             if (maxLines > 0) {
@@ -398,9 +406,8 @@ open class TextMeasurer(
         // JNI uses the sign bit of the line limit to request an alphabetic end edge.
         val limit = if (TEXT_BOX) maxLines and Int.MAX_VALUE else maxLines
         val normal = lineSpan(content, paint, lineHeight)
-        val width = if (limit == 1 && normal == null && content is Spanned) Int.MAX_VALUE else widthPx
-        val ellipsize = limit > 1 || limit == 1 && width != Int.MAX_VALUE
-        val layout = layout(content, paint, width, lineHeight, limit, ellipsize = ellipsize, normal = normal)
+        val ellipsize = limit > 1 || limit == 1 && widthPx != Int.MAX_VALUE
+        val layout = layout(content, paint, widthPx, lineHeight, limit, ellipsize = ellipsize, normal = normal)
         var widest = 0f
         for (i in 0 until layout.lineCount) {
             val lw = layout.getLineWidth(i)
@@ -456,8 +463,12 @@ internal fun normalLine(ascent: Float, descent: Float, leading: Float, density: 
     return NormalLine((above + below + gap).coerceAtLeast(1).toFloat(), (above + gap / 2).toFloat(), density)
 }
 
-internal class NormalLine(val height: Float, val baseline: Float, private val density: Float) : LineHeightSpan {
+internal class NormalLine(val height: Float, val baseline: Float, private val density: Float) : LineHeightSpan, UpdateLayout {
     override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanTop: Int, top: Int, fm: Paint.FontMetricsInt) {
+        place(top, fm)
+    }
+
+    fun place(top: Int, fm: Paint.FontMetricsInt) {
         // Round each edge from the origin so a fractional pixel never accumulates across lines.
         val row = (top / (height * density)).roundToInt()
         fm.placeLine(top, (row * height + baseline) * density, (row + 1) * height * density)

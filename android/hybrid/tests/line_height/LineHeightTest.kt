@@ -39,7 +39,6 @@ class LineHeightTest : Instrumentation() {
                 val nodes = scene.nodes.values.filter { it.kind == KIND_FIELD || it.kind == KIND_TEXT && it.width > 0 }
                 check(nodes.size == 30)
                 var ellipses = 0
-                var caretLines = 0
                 for (node in nodes) {
                     val paint = measurer.drawPaintFor(node, if (node.hasTextColor) node.textColor else Color.BLACK)
                     val metrics = paint.fontMetricsInt
@@ -61,24 +60,6 @@ class LineHeightTest : Instrumentation() {
                         ellipses++
                         continue
                     }
-                    if (node.kind == KIND_FIELD && node.lineHeight == 0f && node.fontSize != 14f) {
-                        if (registry != null) {
-                            val layout = editorLayout(node, paint, density, width.roundToInt(), frame, failures)
-                            val (_, height, baseline) = normalMetrics.single { it.first.toFloat() == node.fontSize }
-                            val last = node.text.count { it == '\n' }
-                            val caret = layout.getLineForOffset(node.text.length)
-                            val top = (last * height * density).roundToInt()
-                            val expected = ((last * height + baseline) * density).roundToInt()
-                            if (frame != ((last + 1) * height * density).roundToInt() || layout.height != frame ||
-                                caret != last || layout.getLineTop(caret) != top || layout.getLineBottom(caret) != frame ||
-                                layout.getLineBaseline(caret) != expected) {
-                                failures.add("caret $density size ${node.fontSize} length ${node.text.length} " +
-                                    "frame $frame layout ${layout.height} baseline ${layout.getLineBaseline(caret)}/$expected")
-                            }
-                        }
-                        caretLines++
-                        continue
-                    }
                     val normal = gap > 0 && node.lineHeight == 0f
                     val pitch = when {
                         node.lineHeight > 0f -> (node.lineHeight * density).roundToInt()
@@ -86,7 +67,7 @@ class LineHeightTest : Instrumentation() {
                         else -> natural
                     }
                     val tight = pitch < natural
-                    val lines = node.text.count { it == ' ' } + 1
+                    val lines = node.text.count { it == ' ' || it == '\n' } + 1
                     if (registry != null && lines == 11 && density == 2f) check(natural == 36 && gap == 0)
                     val field = node.kind == KIND_FIELD
                     val layout = if (field) {
@@ -96,11 +77,16 @@ class LineHeightTest : Instrumentation() {
                         checkNotNull(node.cachedLayout)
                     }
                     if (normal) {
-                        val (height, baseline) = if (field) 21 to 15 else 48 to 35
+                        val (_, height, baseline) = if (node.fontSize == 14f) Triple(14, 21, 15)
+                            else normalMetrics.single { it.first.toFloat() == node.fontSize }
                         val baselines = List(layout.lineCount) { layout.getLineBaseline(it) }
                         val expected = List(lines) { ((height * it + baseline) * density).roundToInt() }
-                        if (frame != (height * lines * density).roundToInt() || frame != layout.height || baselines != expected) {
-                            failures.add("density=$density height=$frame layout=${layout.height} baselines=$baselines expected=$expected")
+                        val last = layout.getLineForOffset(node.text.length)
+                        if (frame != (height * lines * density).roundToInt() || frame != layout.height ||
+                            baselines != expected || last != lines - 1 || layout.getLineBottom(last) != frame ||
+                            layout.getLineTop(last) != (last * height * density).roundToInt()) {
+                            failures.add("density=$density size=${node.fontSize} length=${node.text.length} " +
+                                "height=$frame layout=${layout.height} baselines=$baselines expected=$expected")
                         }
                         continue
                     }
@@ -108,7 +94,11 @@ class LineHeightTest : Instrumentation() {
                     val correctPitch = (1 until layout.lineCount).all { i ->
                         layout.getLineBaseline(i) - layout.getLineBaseline(i - 1) == advance
                     }
-                    val heightDp = if (node.lineHeight > 0f) lines * node.lineHeight else lines * pitch / density
+                    val heightDp = when {
+                        node.lineHeight > 0f -> lines * node.lineHeight
+                        lines == 1 -> (paint.descent() - paint.ascent()) / density
+                        else -> lines * pitch / density
+                    }
                     val requested = (ceil(heightDp) * density).roundToInt()
                     val expected = if (tight) requested else maxOf(requested, layout.height)
                     if (!correctPitch || layout.lineCount != lines || frame != expected) {
@@ -116,7 +106,7 @@ class LineHeightTest : Instrumentation() {
                             "lines=${layout.lineCount} pitch=$advance frame=$frame expected=$expected layout=${layout.height}")
                     }
                 }
-                check(ellipses == 2 && caretLines == 12)
+                check(ellipses == 2)
             }
         }
         val code = if (failures.isEmpty()) Activity.RESULT_OK else Activity.RESULT_CANCELED
@@ -131,6 +121,14 @@ class LineHeightTest : Instrumentation() {
         val out = FloatArray(3)
         for ((size, pitch, baseline) in normalMetrics) {
             val width = (size * density).roundToInt()
+            val trailing = "H\n"
+            val paint = measurer.paintFor(size.toFloat(), 400, 8, false, false, 0f)
+            measurer.measure(trailing, size.toFloat(), 400, 8, false, 0f, 0f, false, size.toFloat(), 0, out)
+            val last = measurer.layout(trailing, paint, width, 0f, 0)
+            if (out[1] != 2f * pitch || last.height != (2 * pitch * density).roundToInt() ||
+                last.getLineBaseline(1) != ((pitch + baseline) * density).roundToInt()) {
+                failures.add("trailing $density size $size measured ${out.toList()} layout ${last.height}")
+            }
             for (limit in listOf(0, 2)) {
                 val node = SceneNode(1).apply {
                     text = if (limit == 0) "H H H H" else "H H H"
@@ -295,6 +293,7 @@ class LineHeightTest : Instrumentation() {
         node: SceneNode, paint: TextPaint, density: Float, width: Int, height: Int, failures: MutableList<String>,
     ): Layout {
         val edit = GrowingEditText(targetContext)
+        edit.layoutParams = android.view.ViewGroup.LayoutParams(width, height)
         edit.setSingleLine(false)
         edit.background = null
         edit.setPadding(0, 0, 0, 0)
@@ -303,13 +302,35 @@ class LineHeightTest : Instrumentation() {
         edit.setText(node.text)
         syncGrowingField(node, edit, density)
         check(edit.contentSized)
-        edit.maxLines = textareaLineLimit(edit, height)
-        edit.measure(
-            MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
-        )
-        edit.layout(0, 0, width, height)
-        val layout = checkNotNull(edit.layout)
+        fun place(frame: Int): Layout {
+            edit.maxLines = textareaLineLimit(edit, frame)
+            edit.measure(
+                MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(frame, MeasureSpec.EXACTLY),
+            )
+            edit.layout(0, 0, width, frame)
+            return checkNotNull(edit.layout)
+        }
+        if (node.text.isEmpty() && paint.fontMetrics.leading > 0f) {
+            val (_, pitch, baseline) = normalMetrics.single { it.first.toFloat() == node.fontSize }
+            val initial = place(height)
+            if (initial.height != height || initial.getLineBaseline(0) != (baseline * density).roundToInt()) {
+                failures.add("empty $density size ${node.fontSize} frame $height layout ${initial.height}")
+            }
+            val value = checkNotNull(edit.text)
+            for (insert in listOf("H", "\n", "\n", "H")) {
+                value.append(insert)
+                val row = value.count { it == '\n' }
+                val frame = ((row + 1) * pitch * density).roundToInt()
+                val layout = place(frame)
+                if (layout.height != frame || layout.getLineBaseline(row) != ((row * pitch + baseline) * density).roundToInt()) {
+                    failures.add("edit $density size ${node.fontSize} length ${value.length} frame $frame layout ${layout.height}")
+                }
+            }
+            value.clear()
+            check(edit.text.isNullOrEmpty())
+        }
+        val layout = place(height)
         val visible = height - edit.extendedPaddingTop - edit.extendedPaddingBottom
         if (visible != height || edit.allowVerticalScroll) {
             failures.add("density=$density frame=$height lineHeight=${edit.lineHeight} " +

@@ -1,6 +1,8 @@
 package exact.android
 
 import android.content.Context
+import android.graphics.Paint
+import android.os.Build
 import android.text.Spannable
 import android.text.SpannableString
 import android.text.Spanned
@@ -159,11 +161,26 @@ internal class GrowingEditText(context: Context) : ExactFieldHost.ExactEditText(
     var lineHintPx: Int = 0
     var lineHintText: String? = null
 
+    // Android skips paragraph spans on the final empty line. DynamicLayout uses
+    // the editor's minimum metrics for that line, including after a live edit.
+    private fun alignCaretLine(span: LineHeightSpan, value: CharSequence): Boolean {
+        if (Build.VERSION.SDK_INT < 35 || span !is NormalLine) return false
+        if (value.isNotEmpty() && value.last() != '\n') return false
+        val metrics = minimumFontMetrics ?: return false
+        val top = layout?.let { it.getLineTop(it.lineCount - 1) } ?: 0
+        val target = Paint.FontMetricsInt()
+        span.place(top, target)
+        if (metrics.ascent == target.ascent.toFloat() && metrics.descent == target.descent.toFloat()) return false
+        metrics.ascent = target.ascent.toFloat()
+        metrics.descent = target.descent.toFloat()
+        return true
+    }
+
     internal fun ensureLineHeightSpan() {
         val span = lineHeightSpan ?: return
         val editable = text as? Spannable ?: return
         val len = editable.length
-        if (editable.getSpanStart(span) != 0 || editable.getSpanEnd(span) != len) {
+        if (alignCaretLine(span, editable) || editable.getSpanStart(span) != 0 || editable.getSpanEnd(span) != len) {
             editable.setSpan(span, 0, len, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
         }
     }
@@ -172,6 +189,7 @@ internal class GrowingEditText(context: Context) : ExactFieldHost.ExactEditText(
         val span = lineHeightSpan
         if (span != null) {
             (text as? Spannable)?.removeSpan(span)
+            if (Build.VERSION.SDK_INT >= 35 && span is NormalLine) minimumFontMetrics = null
             lineHeightSpan = null
             lineHintPx = 0
         }
@@ -208,7 +226,10 @@ internal class GrowingEditText(context: Context) : ExactFieldHost.ExactEditText(
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
-        if (contentSized) refreshScrollState()
+        if (contentSized) {
+            ensureLineHeightSpan()
+            refreshScrollState()
+        }
     }
 
     override fun onTextChanged(
@@ -336,13 +357,15 @@ internal fun syncGrowingField(
         growing.appliedFontSize = fSize
         growing.appliedTypeface = face
         val natural = growing.paint.fontMetricsInt.let { it.descent - it.ascent }
-        val normal = if (node.lineHeight > 0f) null else growing.paint.fontMetrics.run {
+        val metrics = if (node.lineHeight > 0f) null else growing.paint.fontMetrics
+        val normal = metrics?.run {
             normalLine(ascent, descent, leading, density)
         }
         val pitch = (normal?.height ?: node.lineHeight) * density
         growing.linePitchPx = if (pitch > 0f) pitch else natural.toFloat()
         val tightPx = resolveTightLineHeightPx(node.lineHeight, density, natural)
         growing.clearLineHeightSpan()
+        if (Build.VERSION.SDK_INT >= 35 && normal != null) growing.minimumFontMetrics = metrics
         growing.lineHeightSpan = normal ?: if (tightPx > 0) LineHeightSpan.Standard(tightPx) else null
         val extra = if (tightPx > 0) 0f else computeLineSpacingAddPx(node.lineHeight, density, natural)
         growing.setLineSpacing(extra, 1f)

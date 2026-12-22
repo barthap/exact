@@ -4,6 +4,16 @@ public class Paint {
     public static final int ANTI_ALIAS_FLAG = 1;
     public static final int FILTER_BITMAP_FLAG = 2;
 
+    public static class FontMetrics {
+        public float ascent;
+        public float descent;
+        public float leading;
+    }
+
+    public FontMetrics getFontMetrics() {
+        return new FontMetrics();
+    }
+
     public static class FontMetricsInt {
         public int ascent;
         public int descent;

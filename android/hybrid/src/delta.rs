@@ -1027,12 +1027,13 @@ impl Session {
                         if cfg!(exact_text_decoration) {
                             text_flags |= ((ts.decoration & 3) as u8) << 2;
                         }
-                        max_lines = crate::measure::line_limit(ts.whitespace, ts.clamp);
+                        use crate::measure::{line_limit, single_line_ellipsis};
+                        max_lines = line_limit(ts.whitespace, ts.clamp);
                         // Bit 7 without bit 6 announces a multiline limit after font_family.
                         text_flags |= match max_lines {
                             0 => 0,
-                            1 if ts.clamp != 1 && ts.overflow == 0 => 0x40,
-                            1 => 0xc0,
+                            1 if single_line_ellipsis(ts.clamp, ts.overflow) => 0xc0,
+                            1 => 0x40,
                             _ => 0x80,
                         };
                         spacing = ts.spacing;
