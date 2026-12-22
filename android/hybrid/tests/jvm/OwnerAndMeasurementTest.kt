@@ -3,6 +3,23 @@ package exact.android
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
+internal fun testWindowScheme() {
+    for (initial in listOf(false, true)) {
+        val scheme = WindowScheme(initial)
+        check(scheme.commit { error("repeated initial scheme") } == null)
+        scheme.requested = !initial
+        check(scheme.commit { check(it != initial); false } == null)
+        check(scheme.pending)
+        check(scheme.commit { true } == !initial)
+        check(!scheme.pending)
+        scheme.requested = initial
+        check(scheme.commit { false } == null)
+        scheme.requested = !initial
+        check(!scheme.pending)
+        check(scheme.commit { error("replayed a withdrawn request") } == null)
+    }
+}
+
 internal fun testOwnerGateCommands() {
     val owner = OwnerGate("commands")
     val seen = mutableListOf<Int>()

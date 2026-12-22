@@ -528,6 +528,10 @@ impl Session {
     /// Update the active colour scheme (`true` = dark, `false` = light).
     /// Returns `true` when the colour scheme changed.
     pub fn set_dark(&mut self, dark: bool) -> bool {
+        self.set_dark_at(dark, self.engine.now_ms() as u64)
+    }
+
+    fn set_dark_at(&mut self, dark: bool, now_ms: u64) -> bool {
         #[cfg(test)]
         if self.seed_ignore_dark {
             return false;
@@ -538,7 +542,7 @@ impl Session {
         let mut sample = self.engine.viewport_sample();
         sample.preferences = scheme_preferences(sample.preferences, dark);
         let verdict = self.engine.resize_with_sample(sample);
-        self.pump_loader(self.engine.now_ms() as u64);
+        self.pump_loader(now_ms);
         if !matches!(verdict, Verdict::Accepted | Verdict::Idle) {
             return false;
         }

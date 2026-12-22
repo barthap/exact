@@ -59,6 +59,7 @@ object AndroidHybridRegressionTest {
         testUnboxedFieldDispatch()
         testFieldResults()
         testOwnerGateCommands()
+        testWindowScheme()
         testOwnerResultsBeforeDraw()
         testOwnerSettleWaiters()
         testVectorIconReuse()

@@ -21,6 +21,20 @@ import java.nio.ByteOrder
 
 internal fun presentationHandler(looper: Looper): Handler = Handler.createAsync(looper)
 
+// Accessed only on the session owner. A refused layout keeps the request until a later drain.
+internal class WindowScheme(initialDark: Boolean) {
+    private var applied = initialDark
+    var requested = initialDark
+    val pending: Boolean get() = requested != applied
+
+    fun commit(accept: (Boolean) -> Boolean): Boolean? {
+        val next = requested
+        if (!pending || !accept(next)) return null
+        applied = next
+        return next
+    }
+}
+
 /**
  * Android Activity hosting the hybrid HWUI canvas and native platform primitives (LLP 1207 Q2).
  * All native library loading, plan decoding, layout, and network work run off the UI thread (P2).
@@ -91,6 +105,7 @@ class ExactActivity : WakeActivity() {
     private var reportedFullyDrawn: Boolean = false
     private lateinit var windowInsets: ExactWindowInsets
     private var darkMode = false
+    private lateinit var windowScheme: WindowScheme
     private var activityResumed = false
     private val clipboard = if (ExactClipboardWriter.selected) {
         ExactClipboardWriter(this, owner, { sessionHandle }, { appHandle })
@@ -256,6 +271,7 @@ class ExactActivity : WakeActivity() {
                     } catch (_: UnsatisfiedLinkError) {
                     }
                 }
+                windowScheme = WindowScheme(bootDark)
                 sessionHandle = h
                 drainOwner()
             }
@@ -654,7 +670,7 @@ class ExactActivity : WakeActivity() {
         worldHost.onResume()
         deadlineWake.onResume()
         if (EXACT_WALL_CLOCK) wallClock?.onResume()
-        syncDynamicPalette()
+        requestTheme(resources.configuration)
         syncAuthFenceAsync()
     }
 
@@ -826,9 +842,15 @@ class ExactActivity : WakeActivity() {
     private fun isNightMode(config: Configuration): Boolean =
         (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
-    private fun syncDynamicPalette() {
-        if (themeState.updateFrom(this)) {
-            applyThemeUpdate(darkMode, paletteChanged = true)
+    private fun requestTheme(config: Configuration) {
+        val nextDark = isNightMode(config)
+        val paletteChanged = themeState.updateFrom(this)
+        owner.execute {
+            val h = sessionHandle
+            if (h == 0L || activityDestroyed) return@execute
+            windowScheme.requested = nextDark
+            if (paletteChanged) themeState.applyToSession(h)
+            if (windowScheme.pending || paletteChanged) drainOwner(paletteChanged = paletteChanged)
         }
     }
 
@@ -838,9 +860,8 @@ class ExactActivity : WakeActivity() {
         }
     }
 
-    private fun applyThemeUpdate(nextDark: Boolean, paletteChanged: Boolean) {
+    private fun showTheme(nextDark: Boolean) {
         val darkChanged = nextDark != darkMode
-        if (!darkChanged && !paletteChanged) return
         darkMode = nextDark
         if (::canvasView.isInitialized) {
             if (darkChanged) canvasView.isDarkMode = nextDark
@@ -852,22 +873,12 @@ class ExactActivity : WakeActivity() {
         }
         if (darkChanged) window.applySystemBarAppearance(nextDark)
         windowInsets.padded?.let(::padSafeArea)
-        owner.execute {
-            val h = sessionHandle
-            if (h == 0L) return@execute
-            var changed = false
-            if (darkChanged && Native.setDark(h, nextDark)) changed = true
-            if (paletteChanged && themeState.applyToSession(h)) changed = true
-            if (changed) drainOwner()
-        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        requestTheme(newConfig)
         windowInsets.resample()
-        val nextDark = isNightMode(newConfig)
-        val paletteChanged = themeState.updateFrom(this)
-        applyThemeUpdate(nextDark, paletteChanged)
         if (EXACT_WALL_CLOCK) wallClock?.onConfigurationChanged()
         scene.tier2.onConfigChanged(
             newConfig.fontScale,
@@ -977,9 +988,15 @@ class ExactActivity : WakeActivity() {
         }
     }
 
-    private fun drainOwner(settledFlightSeq: Long = 0L): DrainOutcome {
+    private fun drainOwner(settledFlightSeq: Long = 0L, paletteChanged: Boolean = false): DrainOutcome {
         val h = sessionHandle
         if (h == 0L) return DrainOutcome.IDLE
+        if (windowScheme.pending || paletteChanged) {
+            val changed = windowScheme.commit { Native.setDark(h, it, nowMs()) }
+            if (changed != null || paletteChanged) postOwnerResult {
+                if (!activityDestroyed) showTheme(changed ?: darkMode)
+            }
+        }
         val delta = if (SCREEN_WAKE) takeWakeDelta(h) else Native.takeDelta(h)
         val flightSeq = if (delta != null) Native.inFlightSeq(h) else 0L
         val pageTop = if (ExactPredictiveBack.ENABLED && delta != null) stackBackTop(h) else -1L

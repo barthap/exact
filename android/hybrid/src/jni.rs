@@ -1215,12 +1215,13 @@ pub unsafe extern "C" fn Java_exact_android_Native_setDark(
     _class: JClass,
     handle: JLong,
     dark: JBoolean,
+    now_ms: JLong,
 ) -> JBoolean {
     if handle == 0 {
         return 0;
     }
     let session = &mut *(handle as *mut Session);
-    u8::from(session.set_dark(dark != 0))
+    u8::from(session.set_dark_at(dark != 0, now_ms.max(0) as u64))
 }
 
 #[no_mangle]
