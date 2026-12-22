@@ -281,16 +281,12 @@ if [ ! -x "$kotlinc" ] || [ ! -f "$kotlin_stdlib" ]; then
         release_dir=${jar%/*/*}
         version=${release_dir##*/}
         [ "${jar##*/}" = "kotlin-compiler-embeddable-$version.jar" ] || continue
-        if [ ! -f "$kotlin_stdlib" ]; then
-            for lib in "$kotlin_cache/kotlin-stdlib/$version"/*/"kotlin-stdlib-$version.jar"; do
-                [ -f "$lib" ] || continue
-                kotlin_stdlib="$lib"
-                break
-            done
-        fi
-        [ -f "$kotlin_stdlib" ] || continue
-        kotlin_compiler_jar="$jar"
-        break
+        for lib in "$kotlin_stdlib" "$kotlin_cache/kotlin-stdlib/$version"/*/"kotlin-stdlib-$version.jar"; do
+            [ -f "$lib" ] || continue
+            kotlin_compiler_jar="$jar"
+            kotlin_stdlib="$lib"
+            break 2
+        done
     done <<EOF
 $(printf '%s\n' "$kotlin_cache"/kotlin-compiler-embeddable/*/*/kotlin-compiler-embeddable-*.jar | sort -Vr)
 EOF
