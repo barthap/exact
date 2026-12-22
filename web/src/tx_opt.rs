@@ -423,14 +423,17 @@ fn children_static_pure(
     allow_local_item: bool,
 ) -> bool {
     // The proof also covers synthetic component regions omitted by regions_at.
-    plan.nodes_at(parent, arm)
-        .all(|(id, _)| subtree_static_pure(plan, id, allow_local_item))
-        && plan
-            .regions
-            .iter()
-            .enumerate()
-            .filter(|(_, row)| row.parent == parent && row.arm == arm)
-            .all(|(id, _)| region_static_pure(plan, id, allow_local_item))
+    // Adoption stops at a kept row. A link can be that row, but it needs a key
+    // of its own even when the rest of its header never changes.
+    plan.nodes_at(parent, arm).all(|(id, node)| {
+        crate::plan::first_prop(plan, &node, exact_kernel_style::PropId::Href).is_none()
+            && subtree_static_pure(plan, id, allow_local_item)
+    }) && plan
+        .regions
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.parent == parent && row.arm == arm)
+        .all(|(id, _)| region_static_pure(plan, id, allow_local_item))
 }
 
 // A kept subtree has no mutable inputs, handlers, controls, head metadata or dynamic regions.
@@ -504,23 +507,11 @@ pub(crate) fn defer_nav_eligible(
         })
 }
 
-/// Extract the exact `const scopeKey="...";` literal from the canonical `routes::session`.
-fn extract_scope_key(full_session: &str) -> Result<&str, String> {
-    let start = full_session
-        .find("const scopeKey=")
-        .ok_or("defer_nav: missing scopeKey")?;
-    let end = full_session[start..]
-        .find(';')
-        .map(|off| start + off + 1)
-        .ok_or("defer_nav: unterminated scopeKey")?;
-    Ok(&full_session[start..end])
-}
-
 /// Emit the minimal inline cold route-session core (~1.1 KB raw / ~530 B br) that preserves
 /// startup history restoration, `routeScope`, `routeTop()`, and cold `routeCommit()` while
 /// deferring `routeURL`, `routeMove`, `route-scroll`, and `route-focus` to `regions/nav-<hash>.js`.
 pub(crate) fn cold_nav_core(plan: &Plan, full_session: &str) -> Result<String, String> {
-    let scope_key = extract_scope_key(full_session)?;
+    let (scope_key, _) = crate::routes::scope_key(plan)?;
     let external = crate::routes::external_return(plan).unwrap_or_default();
     // Timers read this binding before navigation loads. The module increments it
     // through the same session context as the router.
@@ -548,17 +539,14 @@ function routeShape(v){{return Object.defineProperties(v,{{stack:{{get(){{return
         String::new()
     };
     let restore_router = choose(expanded, "routeShape(start.router)", "start.router");
-    let url_encode = if plan
-        .routes
-        .iter()
-        .any(|r| plan.str(r.pattern).contains(':'))
-    {
-        include_str!("route-url-encode.js").trim()
-    } else {
-        ""
-    };
+    let url_encode = pick(
+        plan.routes
+            .iter()
+            .any(|r| plan.str(r.pattern).contains(':')),
+        include_str!("route-url-encode.js").trim(),
+    );
     Ok(format!(
-        "{scope_key}{url_encode}{tabs_helpers}\
+        "const scopeKey=\"{scope_key}\";{url_encode}{tabs_helpers}\
 const navigation=globalThis.navigation||{{currentEntry:{{key:'0',index:0,getState:()=>history.state}},entries(){{return[this.currentEntry]}},updateCurrentEntry(o){{history.replaceState(o.state,'')}},addEventListener(t,f){{t=='currententrychange'&&addEventListener('popstate',()=>f({{navigationType:'traverse'}}))}},removeEventListener(){{}},traverseTo(){{}}}};\
 const historyEntry=()=>navigation.currentEntry;\
 let record,writing,published,traversing,publishing=0{revision},navMod,navLoad,routeMove,routeCommitFn,routeScrollRestore;\
@@ -610,23 +598,12 @@ pub(crate) fn cold_nav_init(
     let param_names = crate::routes::codec::CodecSpec::from_plan(plan).param_names();
     let empty_params = serde_json::to_string(&vec![""; param_names.len()]).unwrap();
     let target_params = cold_visit_params(plan, url, &param_names);
-    let first_root = plan
-        .routes
-        .iter()
-        .position(|r| !r.notfound && r.parent.is_none())
-        .ok_or("defer_nav: missing root route")?;
-    let mut chain = vec![target_idx];
-    let mut cur = &plan.routes[target_idx];
-    if cur.notfound {
-        chain.push(first_root);
-    } else {
-        while let Some(parent_id) = cur.parent {
-            let p = parent_id.0 as usize;
-            chain.push(p);
-            cur = &plan.routes[p];
-        }
+    let mut chain = crate::regions::ancestors(plan, target_idx);
+    if chain.is_empty() && plan.routes[target_idx].notfound {
+        return Err("defer_nav: missing root route".into());
     }
     chain.reverse();
+    chain.push(target_idx);
     let root_idx = chain[0];
     let root_name = plan.str(plan.routes[root_idx].name);
 
@@ -713,7 +690,6 @@ navigation.addEventListener('currententrychange',regionEntryChange);"
 /// the canonical `routes::prelude` + `routes::session` output, stripping only declarations
 /// already owned by `cold_nav_core` and assigning live router hooks back into the session context.
 pub(crate) fn build_nav_module(plan: &Plan) -> Result<String, String> {
-    let prelude = crate::routes::prelude(plan, true, false);
     let full = crate::routes::session(
         plan,
         crate::routes::Session {
@@ -735,8 +711,13 @@ pub(crate) fn build_nav_module(plan: &Plan) -> Result<String, String> {
     };
     // The codec prelude supplies routeURL, routeRows, urlDecode and urlEncode.
     // Preserve any prefix before scopeKey and keep routeAncestor with routeMove.
-    let prefix = take(&["const scopeKey="], "scopeKey")?;
-    let codec_part = format!("{prelude}{prefix}");
+    let codec_part =
+        crate::routes::prelude(plan, true, false) + take(&["const scopeKey="], "scopeKey")?;
+    // In an app with a password, the rules that keep private rows out of history come next.
+    let scope_part = take(&["function routeShape(", "const routeRoot="], "routeRoot")?;
+    let (_, private_rules) = scope_part
+        .split_once(';')
+        .ok_or("nav_module: missing scope key terminator")?;
     take(&["function routeMove("], "routeMove")?;
     let move_part =
         take(&["let nav="], "let nav")?.replacen("function routeMove(", "function _routeMove(", 1);
@@ -768,6 +749,22 @@ pub(crate) fn build_nav_module(plan: &Plan) -> Result<String, String> {
     tail_part.patch("function routeCommit(){", "function _routeCommit(){")?;
     // Remove dead `function routeGates(){forced.clear();}` (no resources on defer_nav).
     tail_part = tail_part.replace("function routeGates(){forced.clear();}", "");
+    // Once the page has keys, release the element and keep only its path.
+    // The departing entry becomes writable again on the first return to it.
+    let save = choose(private_rules.is_empty(), "writeRecord", "savePaths");
+    let frame = choose(
+        tail_part.contains("function routeOwner("),
+        "routeOwner(node)",
+        "null",
+    );
+    tail_part.before(
+        "routeRestore();",
+        &format!("if(opener?.entry===historyEntry()){{{save}(opener.fields);opener=null;}}"),
+    )?;
+    tail_part += &format!(
+        "let opener;if(r._opener){{const [entry,node]=r._opener;delete r._opener;\
+         const focus=routePath(node);if(focus.length)opener={{entry,fields:{{focus,focusVisit:routeTop()[0],focusFrame:{frame}}}}};}}"
+    );
     // Convert `navigation.addEventListener('currententrychange',(...)=>{...});addEventListener('pageshow'`
     // into `const onEntryChange=(...)=>{...};addEventListener('pageshow'`.
     tail_part.patch(
@@ -796,7 +793,7 @@ pub(crate) fn build_nav_module(plan: &Plan) -> Result<String, String> {
     );
 
     Ok(format!(
-        "(()=>{{{codec_part}{local_decls}{move_part}{write_record_part}{stamp_part}{tail_part}{href_code}\
+        "(()=>{{{codec_part}{private_rules}{local_decls}{move_part}{write_record_part}{stamp_part}{tail_part}{href_code}\
 routeMove=_routeMove;routeHref=_routeHref;routeCommitFn=_routeCommit;{scroll_assign}\
 return {{async handleLink(event,url,owner,seq){{let destination;try{{destination=routeURL(url.pathname+url.search).url;}}catch(error){{event.preventDefault?.();routeInput(url.pathname+url.search,owner);return;}}const target=routeURL(destination).row.name;await regionLoad(target);event.signal.throwIfAborted();if(seq!==regionNavSeq)return;routeInput(destination,owner);}},onEntryChange}};}})()"
     ))

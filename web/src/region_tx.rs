@@ -612,8 +612,9 @@ pub(crate) fn split_tx(
     let nav_shim = nav_path.as_deref().map_or_else(String::new, |np| {
         format!(
             "const regionUrlMap={url_map_json},regionNavPath={};\
-const loadNav=()=>navMod?Promise.resolve(navMod):(navLoad??=loadRegion(regionNavPath).then(m=>(navMod=m.default(regionContext()))).catch(e=>{{navLoad=null;throw e;}}));",
-            resource::quote(np)
+const loadNav=()=>{{if(navMod)return Promise.resolve(navMod);{focus}return navLoad??=loadRegion(regionNavPath).then(m=>(navMod=m.default(regionContext()))).catch(e=>{{navLoad=null;throw e;}});}};",
+            resource::quote(np),
+            focus = crate::tx_wake::FIRST_FOCUS
         )
     });
     let (val_decl, val_repl) = if any_dynamic_validators {

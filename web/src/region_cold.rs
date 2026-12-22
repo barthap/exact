@@ -233,7 +233,7 @@ pub(super) fn attach_stack(
     Ok(())
 }
 
-fn ancestors(plan: &Plan, index: usize) -> Vec<usize> {
+pub(crate) fn ancestors(plan: &Plan, index: usize) -> Vec<usize> {
     let row = &plan.routes[index];
     let mut next = if row.notfound {
         plan.routes

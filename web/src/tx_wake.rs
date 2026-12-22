@@ -46,6 +46,7 @@ pub(crate) fn maybe_defer_boot(
     integrity: &BTreeMap<String, String>,
     files: &mut BTreeMap<String, Vec<u8>>,
 ) -> Result<Option<DeferredBoot>, String> {
+    use crate::events::Template;
     if !eligible(plan, boot, doc) {
         return Ok(None);
     }
@@ -78,6 +79,8 @@ return verifiedRegion(path,i);}};"
     );
     boot_body.replace_range(end - loader.len()..end, &load_region_merkle);
     boot_body.push_str("return {runLink:regionRunLink,onEntryChange:regionEntryChange};");
+    // This page's markup has no static keys. The router finds focus and scroll boxes by them.
+    boot_body.patch("false;node._k=", "false;node.dataset.k=node._k=")?;
     let boot_src = format!("export default function(r,verifiedRegion,initUrl){{{boot_body}}}");
     let boot_path = regions::chunk(files, boot_src);
     let boot_integrity = BTreeMap::from([(format!("/{boot_path}"), regions::sri_of(&boot_path))]);
@@ -147,6 +150,11 @@ fn push_stripped_cold_data_k(html: &str, out: &mut String) {
     out.push_str(&html[copied..]);
 }
 
+// A second link during either transfer still leaves the original page on screen.
+// Only an intercepted push gives that page a Back destination.
+pub(crate) const FIRST_FOCUS: &str = "const t=globalThis.navigation?.transition;\
+    if(t?.navigationType==='push')r._opener??=[t.from,document.activeElement];";
+
 fn build_wake_door(plan: &Plan) -> String {
     let mouse = plan.takes_mouse_record();
     let script = "(()=>{const s=document.currentScript,r=s.parentElement,iu=location.pathname+location.search;s.remove();\
@@ -160,9 +168,9 @@ on=(t,e,f)=>t.addEventListener(e,f,sig),\
 inp='input,textarea,select',btn='button,[role=\"button\"],[role=\"tab\"]',\
 ev=(n,t)=>n.dispatchEvent(new Event(t,{bubbles:1,cancelable:1})),\
 go=()=>{wake().catch(()=>{});};\
-const load=()=>mp??=(async()=>{const m=document.querySelector('script[type=\"importmap\"]'),\
+const load=()=>{/*focus*/return mp??=(async()=>{const m=document.querySelector('script[type=\"importmap\"]'),\
 e=m&&Object.entries(JSON.parse(m.textContent).integrity||{})[0];\
-if(!e)throw Error('SRI');return(await verifiedRegion(e[0].slice(1),e[1])).default;})().catch(e=>{mp=0;throw e;});\
+if(!e)throw Error('SRI');return(await verifiedRegion(e[0].slice(1),e[1])).default;})().catch(e=>{mp=0;throw e;});};\
 const wake=()=>api?Promise.resolve(api):load().then(fn=>{if(api)return api;aw=1;ac.abort();\
 const vs=[...dirty].map(n=>[n,n.type==='checkbox'||n.type==='radio'?n.checked:n.value]);dirty.clear();\
 api=fn(r,verifiedRegion,iu);\
@@ -188,6 +196,7 @@ on(nv,'currententrychange',e=>{if(!aw&&e.navigationType==='traverse')wake().then
 }else on(self,'popstate',()=>{if(!aw)wake().then(b=>b.onEntryChange({navigationType:'traverse'}),()=>location.reload());});\
 })();";
     let script = script
+        .replace("/*focus*/", FIRST_FOCUS)
         .replace("/*native-link*/", crate::routes::NATIVE_LINK)
         .replace("/*click*/", crate::active::events::replay_click(mouse))
         .replace(

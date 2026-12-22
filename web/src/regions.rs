@@ -7,7 +7,7 @@ use exact_plan::{ArmsId, Code, Opcode, RegionKind, RegionsId, Stdlib, Value};
 use std::collections::{BTreeMap, BTreeSet};
 #[path = "region_cold.rs"]
 mod cold;
-pub(crate) use cold::{sri as sri_of, Map};
+pub(crate) use cold::{ancestors, sri as sri_of, Map};
 #[path = "region_drafts.rs"]
 mod drafts;
 #[path = "literal_regions.rs"]

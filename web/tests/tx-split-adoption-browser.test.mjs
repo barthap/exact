@@ -186,8 +186,9 @@ test('Waves 0-2 & Cold-Dormant Wake-Up, fast /order hydration, zero SSR destruct
       };
       await call('Page.enable');
       await call('Page.navigate', {url: server.url.origin + route});
-      await new Promise((res) => setTimeout(res, 150));
-      return {targetId, evaluate};
+      await fixtureReady({evaluate}, route,
+        `location.pathname === '${route}' && document.readyState === 'complete'`);
+      return {targetId, evaluate, call};
     }
 
     // 2A. In-memory lazy 0-RTT cold activation check on `/order`:
@@ -392,21 +393,55 @@ test('Waves 0-2 & Cold-Dormant Wake-Up, fast /order hydration, zero SSR destruct
       }
     }
 
+    // The header stays mounted. Each entry must remember its own link, including the
+    // one that started the first transfer while the page still had no route keys.
+    {
+      const {targetId, evaluate, call} = await openPage('/');
+      try {
+        // A fragment change before the link belongs to the browser.
+        await evaluate("navigation.navigate('#menu').finished.then(() => true)");
+        for (const name of ['order', 'home']) {
+          await evaluate(`document.querySelector('[data-testid="nav-${name}"]').focus()`);
+          for (const type of ['keyDown', 'keyUp']) {
+            await call('Input.dispatchKeyEvent', {type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13});
+          }
+          await fixtureReady({evaluate}, name, `!!document.querySelector('[data-testid="${name}-page"]')`);
+        }
+        const links = await evaluate(`(async () => {
+          const restored = [];
+          for (let i = 0; i < 2; i++) {
+            document.activeElement.blur();
+            await navigation.back().finished;
+            restored.push([location.pathname + location.hash, document.activeElement.dataset.testid]);
+          }
+          return restored;
+        })()`);
+        expect(links).toEqual([['/order', 'nav-home'], ['/#menu', 'nav-order']]);
+      } finally {
+        await browser.cdp.send('Target.closeTarget', {targetId});
+      }
+    }
+
     // 4. Offline Back traversal (LLP 1177.022 I2): /order -> / -> OFFLINE -> history.back() -> /order!
     {
       regionRequests = [];
       const {targetId, evaluate} = await openPage('/order');
       try {
-        await evaluate(`window.__SAME_DOC='live';document.querySelector('[data-testid="nav-home"]').click()`);
-        await new Promise((res) => setTimeout(res, 300));
+        await evaluate(`{
+          window.__SAME_DOC='live';
+          const home = document.querySelector('[data-testid="nav-home"]');
+          home.focus();
+          home.click();
+        }`);
+        await fixtureReady({evaluate}, 'home', "!!document.querySelector('[data-testid=home-page]')");
         expect(await evaluate('location.pathname')).toBe('/');
         expect(await evaluate('document.querySelectorAll("[data-testid=featured-card]").length')).toBe(3);
 
         // Sever network completely before pressing Back!
         offline = true;
         regionRequests = [];
-        await evaluate('history.back()');
-        await new Promise((res) => setTimeout(res, 200));
+        await evaluate('document.activeElement.blur(); navigation.back().finished.then(() => true)');
+        expect(await evaluate('document.activeElement.dataset.testid')).toBe('nav-home');
         const backRes = await evaluate(`(() => {
           const header = !!document.querySelector('[data-testid="site-header"]');
           const banner = !!document.querySelector('[data-testid="order-banner"]');
