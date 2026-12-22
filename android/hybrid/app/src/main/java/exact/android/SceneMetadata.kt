@@ -146,16 +146,19 @@ internal data class FieldHints(
 ) : CaretHint()
 
 internal fun ByteBuffer.readFieldHints(tag: Int): FieldHints {
+    if (tag == 7) {
+        val traits = int
+        val imagePadding = float
+        return FieldHints(traits, 0, float, float, float, float, scrollMarginTop = imagePadding)
+    }
     val packed = int
-    // Buttons carry image padding in the top margin slot and use all their own trait bits.
-    val button = tag == 7
-    val color = if (button) 0 else int
+    val color = int
     val caretBit = 1 shl 20
-    val caret = if (CARET_COLOR && !button && packed and caretBit != 0) int else null
+    val caret = if (CARET_COLOR && packed and caretBit != 0) int else null
     val traits = if (caret == null) packed else packed and caretBit.inv()
     val above = if (tag >= 5) float else 0f
-    val below = if (tag == 5 || tag == 6) float else 0f
-    val hints = if (tag == 3 || tag == 6 || button) {
+    val below = if (tag >= 5) float else 0f
+    val hints = if (tag == 3 || tag == 6) {
         FieldHints(traits, color, float, float, float, float, above, below)
     } else {
         FieldHints(traits, color, scrollMarginTop = above, scrollMarginBottom = below)

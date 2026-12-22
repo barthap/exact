@@ -84,11 +84,8 @@ pub fn plan_uses_native_tab_bar(p: &Plan) -> bool {
     })
 }
 
-fn word_binding_active(p: &Plan, b: &exact_plan::BindingsRow, pred: fn(&str) -> bool) -> bool {
-    if literal_none(p, b) {
-        return false;
-    }
-    any_word(p, b, pred)
+fn word_binding_active(p: &Plan, b: &BindingsRow, pred: fn(&str) -> bool) -> bool {
+    !literal_none(p, b) && any_word(p, b, pred)
 }
 
 fn any_word(p: &Plan, b: &BindingsRow, pred: impl Fn(&str) -> bool) -> bool {
@@ -214,6 +211,12 @@ pub fn plan_uses_color_scheme(p: &Plan) -> bool {
 /// Whether `p` declares any `accent-color` binding (`Table::ColourScope` accent override).
 pub fn plan_uses_accent_color(p: &Plan) -> bool {
     binds_style(p, &[StyleId::AccentColor])
+}
+
+pub fn plan_uses_text_decoration(p: &Plan) -> bool {
+    p.bindings
+        .iter()
+        .any(|b| b.is_style(StyleId::TextDecorationLine) && word_binding_active(p, &b, active_text))
 }
 
 pub fn binds_style(p: &Plan, styles: &[StyleId]) -> bool {
@@ -506,6 +509,20 @@ pub fn plan_uses_paragraphs(p: &Plan) -> bool {
         .filter_map(|node| node.parent)
         .chain(exact_core_plan::mount_parents(p))
         .any(|id| p.node(id).node_type == NodeType::Text as u8)
+}
+
+/// A press handler or href on a run needs the geometry of its enclosing paragraph.
+pub fn plan_uses_inline_controls(plan: &Plan) -> bool {
+    let mut cache = Default::default();
+    let mounts = exact_core_plan::Mounts::new(plan, &mut cache);
+    let text = NodeType::Text as u8;
+    plan.nodes.iter().filter(|n| n.node_type == text).any(|n| {
+        exact_core_plan::has_press_action(plan, &n)
+            && mounts
+                .ancestors(&n)
+                .iter()
+                .any(|&id| plan.node(id).node_type == text)
+    })
 }
 
 /// Whether `p` declares any inline `<svg>` vector node (`vectors.bin`).

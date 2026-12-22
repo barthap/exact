@@ -303,7 +303,9 @@ release window and a virtualized list on the worker.
    - **Placeholders.** Reuse a styled placeholder while the text bytes, font, color, alignment and line break mode match. Clear the cached style when a recipient field leaves a draft. Prepare the prompt for a populated text area but attach it only when the text first becomes empty. A text area still updates visibility and placement when the style stays the same.
    - **Field fonts.** The field exercises check the subject font before and after focus and the fonts of message, password and address fields. In light and dark appearances, the right-aligned subject’s placeholder must draw the same pixels as text with the same font and translucent color (LLP 1253.000 D3).
    - **Field materials.** Mount the native effect immediately behind the field in the same parent. A child would cover the cell or move with the text. Use the placed field’s frame, transform, stacking order and appearance. Leave hits, selection and scrolling with AppKit. In both field window tests, check the 12-point radius, remove and restore the material, and change the filter’s appearance while editing. Closing the filter must detach its effect. Link this path only for apps using both fields and materials (LLP 1053.000).
-   - **Growing editors.** A controlled textarea can use the accepted value to size its frame in the edit revision (LLP 1245.001). Its native document keeps the caret visible at the height limit. A width change reflows the same value without another input event.
+   - **Growing editors.** A controlled textarea can use the accepted value to size its frame in the edit revision (LLP 1245.001). Its native document keeps the caret visible at the height limit. A width change reflows the same value without another input event. On a width change or a reduction in height, a focused text area follows an insertion point that was wholly visible before the resize. Let TextKit reveal the same range after reflow. Keep the reader's position when the caret was out of view. Leave a selected range to AppKit. Measure the text container against the native scroll view's content width, which can exclude a traditional scroller.
+
+     In the growing editor tests on both delivery paths, narrow a 240-point editor to 88 points with a 90-point height limit. Check the last line before the next keystroke and repeat after scrolling away. Lower the height limit from 90 to 50 points and restore it. Repeat the native resize during composition on the fourth line. Require the same marked range and caret, then convert the text. Resizing delivers no edit.
    - **Field alignment.** Check alignment through a preview, a change in recipient padding and the handoff of a password editor. Keep the draft, selection and marked range on a style change. The next draft can reuse the recipient field with natural alignment.
    - **Field values.** The field exercises check the bytes submitted and restored for canonically equivalent Unicode text in a subject, note, password and recipient list (LLP 1253.000 D3 and D4).
    - **AppKit field-editor IME fencing:** Because an active `NSTextField` delegates typing to `window.fieldEditor(true, for: field)` (`field.currentEditor() as? NSTextView`), Slice 1b's `SceneField` checks `editor.hasMarkedText()` on `currentEditor()`, holds programmatic `stringValue` writes in `pendingValue` while composing (and preserves `editor.selectedRange` across echoing revisions), and calls `editor.inputContext?.discardMarkedText()` before `editor.unmarkText()` when committing composition on chords or blur.
@@ -748,8 +750,10 @@ dismissal before closing or replacing the presenter, even if the same
 revision removed both from the scene. On return, restore the
 previous responder only if its window is exposed and still owns it.
 
-When a live inspector changes windows, keep its active editor with the
-page under LLP 1263.001 D1. An ordinary sheet keeps its return target.
+When a live inspector changes windows, keep its text view with the
+page. For a single-line field, end the edit in the source window before
+moving the page so the destination receives the committed draft and
+selection (LLP 1263.001 D1). An ordinary sheet keeps its return target.
 
 A sheet has its own responder chain. Let the focused control handle
 the key first. Pass remaining keys from the foreground sheet to the
@@ -1570,7 +1574,9 @@ In `appkit_navigation_scroll_keeps_native_range_and_indicator_clearance`, give a
 
 During a smooth reveal, AppKit owns each moving clip axis. Compare the animator’s destination with the clip’s current origin before saving or restoring a position on that axis. The two can differ before the first frame. Restoring the old card or row then causes a jump even when the reveal finishes at the right offset.
 
-In `appkit_navigation_scroll_keeps_native_range_and_indicator_clearance`, start the same animation in a plain scroll view. Change the available space before the first frame and compare both clips immediately and at completion. Restore the gallery’s width during a reveal from 10 to 4. At 200% zoom, restore the toolbar while revealing a row at 650, then return the inspector to a sheet while revealing a row at 660. Check both automatic and fixed indicator margins.
+If AppKit aligns a clip to a backing pixel on first display, it cancels any bounds animation already in progress. Align the start with the scroll view’s `backingAlignedRect` before asking AppKit to animate. A fractional frame origin or page zoom can make rounding the offset alone disagree with AppKit. On each axis use the closest pixel inside the range. During elastic overscroll or when no pixel fits, keep AppKit’s nearest pixel. Clamping even one axis between pixels cancels motion on both. Align the clip once more after moving it. At a fractional zoom or inset the second alignment can differ from the first in the last digit, which is enough for AppKit to cancel the animation.
+
+In `appkit_navigation_scroll_keeps_native_range_and_indicator_clearance`, compare a plain scroll view and the gallery before the first frame and at completion. Restore the gallery’s width during a reveal from 10 to 4. Repeat with three quarters of a backing pixel of extra content. Check both limits on both axes and a two-pixel elastic pull. At fractional page zooms, put a toolbar inset above the list and start from its end. Aligning the start again must not change it. Place a vertical list a quarter pixel from the window edge with no horizontal travel. A reveal from 40.06 must reach the top and report zero. At 200% zoom, restore the toolbar while revealing a row at 650, then return the inspector to a sheet while revealing a row at 660. Check both automatic and fixed indicator margins.
 
 Use the same constrained offset change that drives scroll reports to distinguish movement from an elastic bounce. A pair of `scrollBy` commands can move from 10 to 8 and back to 10 without a live gesture. On resizing the strip, the last card must follow the end to 78. A scripted scroll selects its reported axis just as a requested top or left selects that axis. Request the current limit while a live scroll is in progress. Keep that selection when travel returns, even if the request moved the clip by zero points. At 200% zoom remove 40 points of inspector clearance. The clip moves from 728 to 700. If the toolbar returns after a bounce, restore 728. If it returns during the gesture, leave placement to AppKit and compare the clip with a plain scroll view during and after the gesture. Check automatic and fixed indicator margins.
 
@@ -2113,6 +2119,11 @@ in `app.json` to keep Core on main. Setting it to `true` preserves the
 capability checks in `host/macos/src/select.rs`. Development builds,
 prebuilt hosts, signed update plans and plans requiring direct session
 access keep Core on main.
+
+For `exact:http`, the window uses the same optional URLSession sender as
+iOS (LLP 1266.000 D1). When Core runs off main, the engine worker passes
+retired tickets to the app worker so it can cancel pending requests
+before exchanging replies.
 
 Each macOS worker schedules one allocator pass after three seconds of
 quiet following startup, a revision, a batch of replies, a route open

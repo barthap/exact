@@ -15,7 +15,9 @@ const decimal = /^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)$/
 const aggregates = ["SUM", "AVERAGE", "MIN", "MAX", "COUNT"]
 const comparisons = ["<>", "<=", ">=", "=", "<", ">"]
 const maxDepth = 32
-const maxRows = 1024
+const maxRows = 4096
+// One private-use UTF-16 unit per row keeps a full sort in one history entry.
+const orderBase = 0xe000
 
 type Summary = {
   first: number, last: number,
@@ -76,6 +78,61 @@ function formula(
     if (evaluate && (row >= rows || col < 0 || col >= columns)) throw "#REF!"
     return [row, col]
   }
+  function range(evaluate: boolean) {
+    const first = address(evaluate)
+    if (!take(":")) throw "#ERROR!"
+    const last = address(evaluate)
+    return { row: first[0], col: first[1], height: last[0] - first[0] + 1, width: last[1] - first[1] + 1 }
+  }
+  function criterion(evaluate: boolean): string | number {
+    if (take('"')) {
+      const start = pos
+      while (true) {
+        pos = text.indexOf('"', pos)
+        if (pos < 0) throw "#ERROR!"
+        pos++
+        if (text.charAt(pos) !== '"') return text.slice(start, pos - 1).replace(/""/g, '"')
+        pos++
+      }
+    }
+    const literal = /^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)/.exec(text.slice(pos))
+    if (literal) {
+      pos += literal[0].length
+      return Number(literal[0])
+    }
+    const cell = address(evaluate)
+    return evaluate ? read(cell[0], cell[1]) : 0
+  }
+  function grouped(count: boolean, evaluate: boolean): number {
+    const keys = range(evaluate)
+    if (!take(",")) throw "#ERROR!"
+    const value = criterion(evaluate)
+    const amounts = !count && take(",") ? range(evaluate) : keys
+    if (!take(")")) throw "#ERROR!"
+    if (!evaluate) return 0
+    if (keys.height < 1 || keys.width < 1 ||
+        keys.height !== amounts.height || keys.width !== amounts.width) throw "#REF!"
+    let target = value
+    if (typeof target === "string") {
+      target = target.trim().toUpperCase()
+      if (/^[<>=]|[?*~]/.test(target)) throw "#VALUE!"
+      if (decimal.test(target)) target = Number(target)
+    }
+    let total = 0
+    for (let r = 0; r < keys.height; r++) {
+      for (let c = 0; c < keys.width; c++) {
+        const key = read(keys.row + r, keys.col + c)
+        if ((typeof key === "number" ? key : key.toUpperCase()) !== target) continue
+        if (count) {
+          total++
+        } else {
+          const amount = amounts === keys ? key : read(amounts.row + r, amounts.col + c)
+          if (typeof amount === "number") total += amount
+        }
+      }
+    }
+    return total
+  }
   function condition(depth: number, evaluate: boolean): boolean {
     const left = expression(depth, evaluate)
     const op = comparisons.find(token => take(token))
@@ -114,6 +171,8 @@ function formula(
       if (!take(")")) throw "#ERROR!"
       return evaluate ? round(value, places) : 0
     }
+    if (conditional && take("COUNTIF(")) return grouped(true, evaluate)
+    if (conditional && take("SUMIF(")) return grouped(false, evaluate)
     const aggregate = aggregates.find(name => take(name + "("))
     if (aggregate) {
       const a = address(evaluate)
@@ -241,7 +300,7 @@ export function sortRows(values: readonly string[]): { ascending: string, descen
       const comparison = a.digits - b.digits || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
       return comparison * direction * (a.kind < 0 ? -1 : 1) || a.index - b.index
     })
-    return keys.every((key, i) => key.index === i) ? "" : keys.map(key => key.index).join(",")
+    return keys.every((key, i) => key.index === i) ? "" : keys.map(key => String.fromCharCode(orderBase + key.index)).join("")
   }
   return { ascending: order(1), descending: order(-1) }
 }
@@ -268,8 +327,10 @@ function replacedFill(fill: Edit, edits: readonly Edit[], index: number): boolea
 
 function shifted(source: string, down: number, right: number): string {
   if ((!down && !right) || !source.trim().startsWith("=")) return source
-  return source.replace(/(^|[=<>+\-*\/:,( ])(\$?)([a-zA-Z])(\$?)([1-9][0-9]{0,3})\b/g,
-    (_, before, fixedColumn, column, fixedRow, row) => {
+  // Adjacent quoted segments also protect doubled quotes inside a label.
+  return source.replace(/"[^"]*(?:"|$)|(^|[=<>+\-*\/:,( ])(\$?)([a-zA-Z])(\$?)([1-9][0-9]{0,3})\b/g,
+    (match, before, fixedColumn, column, fixedRow, row) => {
+      if (match.startsWith('"')) return match
       if (right && !fixedColumn) {
         const index = letters.indexOf(column.toUpperCase()) + right
         // Keep the source beyond Z so an out-of-table reference remains visible.
@@ -334,7 +395,7 @@ export function calculate(input: string, edits: readonly Edit[], csv: boolean, b
   const lines = input.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n")
   if (lines.at(-1) === "") lines.pop()
   if (lines.length === 0) return empty("This table is empty.")
-  if (lines.length > maxRows) return empty("Open a table with at most 1,024 rows.")
+  if (lines.length > maxRows) return empty("Open a table with at most 4,096 rows.")
   const data: string[][] = []
   let width = 1
   for (const line of lines) {
@@ -383,11 +444,11 @@ export function calculate(input: string, edits: readonly Edit[], csv: boolean, b
       if (!applyFills() || data.some(row => row.some(source => source.trim().startsWith("=")))) {
         return empty("Undo the sort. Sorting requires a table without formulas.")
       }
-      const order = edit.text.split(",").map(index => Number(index))
+      const order = edit.text.split("").map(unit => unit.charCodeAt(0) - orderBase)
       const height = edit.height
       if (edit.row < 0 || height < 2 || edit.row + height > data.length ||
           edit.column < 0 || edit.column >= width || order.length !== height ||
-          order.some(i => !Number.isInteger(i) || i < 0 || i >= height) ||
+          order.some(i => i < 0 || i >= height) ||
           new Set(order).size !== height) {
         return empty("Undo the invalid row order.")
       }

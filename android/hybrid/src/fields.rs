@@ -104,6 +104,8 @@ pub(crate) fn uses_insets(snapshot: &Snapshot, id: u32) -> bool {
     snapshot.item(id).is_some_and(|item| {
         item.node.kind == exact_scene::Kind::Text as u32
             || item.node.flags & exact_scene::flag::FIELDMULTILINE != 0
+            || cfg!(any(exact_single_line_inputs, not(exact_core_product)))
+                && item.node.kind == exact_scene::Kind::Field as u32
     })
 }
 
@@ -132,12 +134,10 @@ fn caret_color(snapshot: &Snapshot, node: u32, dark: bool) -> Option<u32> {
 /// - `0u8` when both hints and insets are absent (or under `not(exact_native)` / seeded drop).
 /// - `1u8` + `packed_traits: u32` + `placeholder_color_argb: u32` when present.
 /// - Bit 20 adds a caret ARGB word before margins and insets.
-/// - Tag 3 adds the textarea's nonzero `FieldInsets` row after the colour words.
+/// - Tag 3 adds the field's nonzero `FieldInsets` row after the colour words.
 /// - Tag 4 carries just the insets for a text label.
 /// - Tags 5 and 6 add top and bottom scroll margins after the words of tags 1 and 3.
-/// When `h.coloured == 0`, `placeholder_color_argb` carries `dynamic_placeholder_argb` (when
-/// provided) or the node's effective-scheme fallback hint colour so `ExactFieldHost` honours
-/// local `color-scheme` scopes even when the host OS theme differs.
+/// Uncoloured hints use the dynamic placeholder or the node's local colour scheme.
 pub fn encode_field_hints(
     buf: &mut Vec<u8>,
     snapshot: &Snapshot,
@@ -268,9 +268,7 @@ pub fn decode_utf16_strict(units: &[u16]) -> Option<String> {
     String::from_utf16(units).ok()
 }
 
-/// Reference E9 focused-field reconciliation state machine mirrored verbatim in `ExactFieldHost.kt`.
-/// Kept in Rust so hostless gate tests verify delayed-echo, held-text superseding, and
-/// composition-end transitions directly (`LLP 1246.000` D4).
+/// Hostless model of a field with both a value and an input action (LLP 1246.000 D4).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FieldReconcileState {
     pub live_text: String,
@@ -300,12 +298,8 @@ impl FieldReconcileState {
             self.pending_engine_text = None;
             return false;
         }
-        if self.pending_text_posts == 0 && !self.composing && !self.engine_edit_queued {
-            self.apply_engine(engine_text);
-            return true;
-        }
         self.pending_engine_text = Some(engine_text.to_owned());
-        false
+        self.maybe_release_held()
     }
 
     pub fn on_post_complete(&mut self, engine_edit_queued: bool) -> bool {
@@ -323,21 +317,15 @@ impl FieldReconcileState {
         if self.pending_text_posts > 0 || self.composing || self.engine_edit_queued {
             return false;
         }
-        let Some(held) = self.pending_engine_text.take() else {
-            return false;
+        let value = match self.pending_engine_text.take() {
+            Some(held) => held,
+            None if self.last_dispatched_text == self.last_applied_engine_text => return false,
+            None => self.last_applied_engine_text.clone(),
         };
-        if held == self.last_applied_engine_text {
-            return false;
-        }
-        self.apply_engine(&held);
+        self.live_text.clone_from(&value);
+        self.last_dispatched_text.clone_from(&value);
+        self.last_applied_engine_text = value;
         true
-    }
-
-    fn apply_engine(&mut self, value: &str) {
-        self.live_text = value.to_owned();
-        self.last_dispatched_text = value.to_owned();
-        self.last_applied_engine_text = value.to_owned();
-        self.pending_engine_text = None;
     }
 }
 
@@ -457,6 +445,8 @@ mod field_unit_tests {
         assert_eq!(exact_scene::field_content("url").unwrap(), 38);
         assert_eq!(exact_scene::flag::FIELDSUBMIT, 1 << 16);
         assert_eq!(exact_scene::flag::FIELDPOLICY, 1 << 5);
+        assert_eq!(exact_scene::flag::FIELDLITERAL, 1 << 6);
+        assert_eq!(exact_scene::flag::FIELDCOMPUTED, 1 << 7);
         assert_eq!(exact_scene::flag::FIELDREADONLY, 1 << 9);
         assert_eq!(exact_scene::flag::FIELDINPUT, 1 << 10);
         assert_eq!(exact_scene::flag::FIELDCHANGE, 1 << 11);
