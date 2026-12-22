@@ -801,6 +801,9 @@ fn missing_android_tools_are_refused_with_their_install_command() {
     let start = script.find("require_build_tools() {").expect("tool checks");
     let end = start + script[start..].find("\nrequire_build_tools\n").unwrap();
     let checks = &script[start..end];
+    let selection = script
+        [script.find("\nkotlinc=").unwrap()..script.find("\nkotlin_compiler_cp=").unwrap()]
+        .replace("/Applications/Android Studio.app", "$root/Studio");
     let tmp = std::env::temp_dir().join(format!("exact-hybrid-tools-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).unwrap();
@@ -846,6 +849,27 @@ require_kotlin
 kotlinc="$root/absent"
 kotlin_compiler_jar="$root/compiler.jar"
 require_kotlin
+
+# Studio and a pinned compiler can supply incompatible versions of the standard library.
+studio="$root/Studio/Contents/plugins/Kotlin/kotlinc"
+pinned="$root/pinned Kotlin"
+for dist in "$studio" "$pinned"; do
+    mkdir -p "$dist/bin" "$dist/lib"
+    cp tools/kotlinc "$dist/bin/"
+    touch "$dist/lib/kotlin-stdlib.jar"
+done
+select_kotlin() {{
+    {selection}
+}}
+unset KOTLIN_STDLIB KOTLINC
+select_kotlin
+test "$kotlin_stdlib" = "$studio/lib/kotlin-stdlib.jar"
+KOTLINC="$pinned/bin/kotlinc"
+select_kotlin
+test "$kotlin_stdlib" = "$pinned/lib/kotlin-stdlib.jar"
+KOTLIN_STDLIB="$root/stdlib.jar"
+select_kotlin
+test "$kotlin_stdlib" = "$KOTLIN_STDLIB"
 "#
     );
     let result = std::process::Command::new("/bin/sh")
