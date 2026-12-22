@@ -1982,8 +1982,8 @@
         "duplicates-pop-attachment-check"
       ],
       "infrastructure": false,
-      "find": "      #if DEVELOPMENT\n        if !departingLayers.isEmpty { worked(\"back-pop-removed-attachment\", 0) }\n      #endif\n",
-      "replace": "      #if DEVELOPMENT\n        if !departingLayers.isEmpty {\n          worked(\"back-pop-removed-attachment\", 0)\n          if seeded(\"duplicates-pop-attachment-check\") { _ = leavesWithPop(layer) }\n        }\n      #endif\n"
+      "find": "        worked(\"back-pop-removed-attachment\", 0)\n        let started = CACurrentMediaTime()\n",
+      "replace": "        worked(\"back-pop-removed-attachment\", 0)\n        if seeded(\"duplicates-pop-attachment-check\") { _ = leavesWithPop(layer) }\n      #endif\n      return leavesWithPop(layer)\n    }\n    private func leavesWithPop(_ layer: CALayer) -> Bool {\n      #if DEVELOPMENT\n        let started = CACurrentMediaTime()\n"
     },
     {
       "file": "Applier.swift",
@@ -1991,8 +1991,8 @@
         "rechecks-pop-content"
       ],
       "infrastructure": false,
-      "find": "      }\n      return containsDeparture()\n",
-      "replace": "      }\n      #if DEVELOPMENT\n        if seeded(\"rechecks-pop-content\") { for _ in 0..<16 { _ = containsDeparture() } }\n      #endif\n      return containsDeparture()\n"
+      "find": "      return sequence(first: layer, next: \\.superlayer).contains { ancestor in\n        #if DEVELOPMENT\n          worked(\"back-pop-layer-read\", 0)\n        #endif\n        return departingLayers.contains(ancestor)\n      }\n",
+      "replace": "      func containsDeparture() -> Bool {\n        sequence(first: layer, next: \\.superlayer).contains { ancestor in\n          #if DEVELOPMENT\n            worked(\"back-pop-layer-read\", 0)\n          #endif\n          return departingLayers.contains(ancestor)\n        }\n      }\n      #if DEVELOPMENT\n        if seeded(\"rechecks-pop-content\") { for _ in 0..<16 { _ = containsDeparture() } }\n      #endif\n      return containsDeparture()\n"
     },
     {
       "file": "Navigation.swift",

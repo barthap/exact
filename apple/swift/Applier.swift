@@ -254,9 +254,7 @@ final class SessionView: UIView {
   var accessCustom = Set<UInt32>(), containerAccess = Set<ObjectIdentifier>()
   #if NAVIGATION || ALERTS
     var departingLayers = Set<CALayer>()
-    func clearDepartingLayers() {
-      if !departingLayers.isEmpty { departingLayers.removeAll() }
-    }
+    func clearDepartingLayers() { departingLayers.removeAll() }
     func retireNavigationView(_ view: UIView) -> Bool {
       let departing = keepsDepartingAttachment(view.layer)
       #if IMAGES
@@ -265,18 +263,11 @@ final class SessionView: UIView {
       return departing
     }
 
-    // Called once for each attachment removed from the session's dictionaries.
-    func keepsDepartingAttachment(_ layer: CALayer) -> Bool {
-      #if DEVELOPMENT
-        if !departingLayers.isEmpty { worked("back-pop-removed-attachment", 0) }
-      #endif
-      return leavesWithPop(layer)
-    }
-
     // UIKit releases the outgoing hierarchy after the pop or dismissal.
-    private func leavesWithPop(_ layer: CALayer) -> Bool {
+    func keepsDepartingAttachment(_ layer: CALayer) -> Bool {
       guard !departingLayers.isEmpty else { return false }
       #if DEVELOPMENT
+        worked("back-pop-removed-attachment", 0)
         let started = CACurrentMediaTime()
         worked("back-pop-attachment", 0)
         defer {
@@ -285,15 +276,12 @@ final class SessionView: UIView {
             UInt32(clamping: Int((CACurrentMediaTime() - started) * 1_000_000_000)))
         }
       #endif
-      func containsDeparture() -> Bool {
-        sequence(first: layer, next: \.superlayer).contains { ancestor in
-          #if DEVELOPMENT
-            worked("back-pop-layer-read", 0)
-          #endif
-          return departingLayers.contains(ancestor)
-        }
+      return sequence(first: layer, next: \.superlayer).contains { ancestor in
+        #if DEVELOPMENT
+          worked("back-pop-layer-read", 0)
+        #endif
+        return departingLayers.contains(ancestor)
       }
-      return containsDeparture()
     }
   #else
     @inline(__always) func clearDepartingLayers() {}
