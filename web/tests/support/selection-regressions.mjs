@@ -1,7 +1,7 @@
 import {fixtureReady} from './browser.mjs';
 import {expect, test} from 'bun:test';
 
-export function registerSelectionRegressions({mode, app, column, page, key, activeTestId, read, readLog, press, patch}) {
+export function registerSelectionRegressions({mode, app, column, editorSource, page, key, activeTestId, read, readLog, press, patch}) {
   const editor = binding => app + `  state shown = true
   state events = ""
   state draft = ""
@@ -118,6 +118,50 @@ ${column}      head title=(shown ? "Edit  draft" : "Saved") description=(shown ?
       expect(await p.evaluate('pane.scrollTop')).toBeGreaterThan(1800);
     });
   }, 30000);
+
+  test(`${mode} a textarea keeps the visible line through reflow and respects manual scrolling`, async () => {
+    const row = 'x'.repeat(24) + '\n';
+    const text = row.repeat(18) + 'end';
+    const source = editorSource('textarea', true, {text});
+    const caret = 8 * row.length + 1;
+    const run = async ({evaluate, send}) => {
+      const resize = width => evaluate(`new Promise(done => {
+        document.querySelector('#editor-size').sheet.cssRules[0].style.width = ${width} + 'ch';
+        requestAnimationFrame(() => requestAnimationFrame(() => done(entry.scrollTop)));
+      })`);
+      await evaluate(`{
+        const style = document.createElement('style');
+        style.id = 'editor-size';
+        style.textContent = '#entry{width:32ch;height:100px;font:16px/20px monospace;padding:0;border:0;overflow-wrap:anywhere}';
+        document.head.append(style);
+        entry.focus();
+        entry.setSelectionRange(${caret}, ${caret});
+        entry.scrollTop = 120;
+      }`);
+      const visible = (scroll, y) => scroll <= y && scroll + 100 >= y + 18;
+      expect(visible(await resize(32), 160)).toBe(true);
+      await send('Input.imeSetComposition', {text:'e', selectionStart:1, selectionEnd:1});
+      await resize(32);
+      const narrow = visible(await resize(16), 320);
+      expect(visible(await resize(32), 160)).toBe(true);
+      await send('Input.insertText', {text:'é'});
+      await resize(32);
+      const expected = text.slice(0, caret) + 'é' + text.slice(caret);
+      expect(await evaluate('[document.activeElement === entry,entry.value,entry.selectionStart,entry.selectionEnd]'))
+        .toEqual([true,expected,caret+1,caret+1]);
+      await evaluate('entry.scrollTop = 0');
+      expect(await resize(32)).toBe(0);
+      expect(await resize(16)).toBe(0);
+      await evaluate(`entry.setSelectionRange(${caret}, ${caret+1}, 'backward')`);
+      await resize(32);
+      expect(await evaluate('[entry.selectionStart,entry.selectionEnd,entry.selectionDirection]'))
+        .toEqual([caret,caret+1,'backward']);
+      return narrow;
+    };
+    expect(await page(mode, source, run)).toBe(true);
+    const seed = patch('watchCaret(n);', '');
+    expect(await page(mode, source, run, {seed})).toBe(false);
+  });
 
   test(`${mode} selection geometry leaves the field alone until its range command commits`, async () => {
     const source = `component App:

@@ -356,7 +356,7 @@ function compositionFailures(before, frame) {
 }
 
 for (const mode of modes) {
-  registerSelectionRegressions({mode, app, column, page, key, activeTestId, read, readLog, press, patch});
+  registerSelectionRegressions({mode, app, column, editorSource, page, key, activeTestId, read, readLog, press, patch});
 
   test(`${mode} focus commands read the committed DOM in the input task`, async () => {
     const accepted = [];
