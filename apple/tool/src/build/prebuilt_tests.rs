@@ -291,6 +291,40 @@ fn build_record_reads_each_catalogue_input_once_per_identity_pass() {
 }
 
 #[test]
+fn unreadable_edit_inputs_are_findings_before_publication() {
+    let app = crate::root().join(format!("target/resident-inputs-{}", std::process::id()));
+    fs::create_dir_all(&app).unwrap();
+    let entry = app.join("app.contract");
+    fs::write(
+        &entry,
+        "data items: string[] from \"./missing.json\"\ncomponent App\n  view\n    text \"Ready\"\n",
+    )
+    .unwrap();
+    let error = stamp_with_session(
+        Some(&mut contract::CompileSession::new()),
+        "inputs",
+        || panic!("a refused edit must not claim output"),
+        &entry,
+        &app,
+        |_| Ok(()),
+        None,
+        None,
+    )
+    .err()
+    .expect("missing data");
+    fs::remove_dir_all(app).unwrap();
+    assert!(
+        matches!(&error, Failure::Compile(e) if e.id == "data-unreadable"),
+        "{error}"
+    );
+    assert_eq!(error.class(), exact_diag::Class::Finding);
+    let outcome = error.outcome();
+    assert_eq!(outcome.findings[0].class, exact_diag::Class::Finding);
+    assert_eq!(outcome.findings[0].id, "apple.check-failed");
+    assert!(outcome.findings[0].message.contains("missing.json"));
+}
+
+#[test]
 fn resident_admission_names_both_refusals_with_source_positions() {
     let out = crate::root().join(format!("target/resident-admission-{}", std::process::id()));
     fs::create_dir_all(&out).unwrap();

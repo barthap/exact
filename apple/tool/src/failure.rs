@@ -73,8 +73,11 @@ impl Failure {
         match self {
             Failure::Usage(..) => Class::Usage,
             Failure::Environment(_) => Class::Environment,
-            Failure::Check(_) | Failure::Findings(_) | Failure::Admission(_) => Class::Finding,
-            Failure::Internal(_) | Failure::Compile(_) => Class::Internal,
+            Failure::Check(_)
+            | Failure::Compile(_)
+            | Failure::Findings(_)
+            | Failure::Admission(_) => Class::Finding,
+            Failure::Internal(_) => Class::Internal,
         }
     }
 
@@ -105,16 +108,16 @@ impl Failure {
                 "The operation could not run on this machine.",
                 "Install what the message names and run the operation again",
             ),
-            Failure::Check(message) => record(
+            failure @ (Failure::Check(_) | Failure::Compile(_)) => record(
                 CHECK_FAILED,
-                message,
+                failure.to_string(),
                 "This check does not qualify.",
                 "Repair what the check names and rerun it",
             ),
             Failure::Findings(findings) | Failure::Admission(findings) => findings,
-            failure @ (Failure::Internal(_) | Failure::Compile(_)) => record(
+            Failure::Internal(message) => record(
                 ids::CLI_INTERNAL,
-                failure.to_string(),
+                message,
                 "The operation stopped on a defect in the tool or its sources.",
                 "Report the defect with this command and its envelope",
             ),
@@ -140,7 +143,7 @@ impl fmt::Display for Failure {
             | Failure::Environment(m)
             | Failure::Check(m)
             | Failure::Internal(m) => f.write_str(m),
-            Failure::Compile(error) => write!(f, "app compilation refused: {error:?}"),
+            Failure::Compile(error) => write!(f, "app compilation refused: {error}"),
             Failure::Findings(findings) | Failure::Admission(findings) => {
                 let separator = if matches!(self, Failure::Admission(_)) {
                     "\n"
