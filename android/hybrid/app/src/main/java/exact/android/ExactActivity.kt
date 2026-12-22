@@ -851,12 +851,12 @@ class ExactActivity : WakeActivity() {
 
     private fun requestTheme(config: Configuration) {
         val nextDark = isNightMode(config)
-        val paletteChanged = themeState.updateFrom(this)
+        val palette = themeState.readFrom(this)
         owner.execute {
             val h = sessionHandle
             if (h == 0L || activityDestroyed) return@execute
             windowScheme.requested = nextDark
-            if (paletteChanged) themeState.applyToSession(h)
+            val paletteChanged = themeState.applyToSession(h, palette)
             if (windowScheme.pending || paletteChanged) drainOwner(paletteChanged = paletteChanged)
         }
     }
@@ -867,7 +867,8 @@ class ExactActivity : WakeActivity() {
         }
     }
 
-    private fun showTheme(nextDark: Boolean) {
+    private fun showTheme(theme: WindowTheme) {
+        val nextDark = themeState.present(theme)
         val darkChanged = nextDark != darkMode
         darkMode = nextDark
         if (::canvasView.isInitialized) {
@@ -1073,7 +1074,7 @@ class ExactActivity : WakeActivity() {
             val rev = if (delta.size >= 13) headerBuf.long else 0L
             val gen = if (delta.size >= 13) headerBuf.int else 0
             val whole = if (delta.size >= 13) headerBuf.get().toInt() != 0 else true
-            val theme = windowScheme.takeTheme(ready = whole)
+            val theme = windowScheme.takeTheme(ready = whole)?.let(themeState::capture)
             postOwnerResult {
                 if (activityDestroyed) return@postOwnerResult
                 canvasView.syncAccessibilityTrackingBeforeDelta()
@@ -1216,7 +1217,7 @@ class ExactActivity : WakeActivity() {
             return DrainOutcome.DELTA
         }
         val withheld = Native.hasPendingRevision(h)
-        windowScheme.takeTheme(ready = !withheld)?.let { theme ->
+        windowScheme.takeTheme(ready = !withheld)?.let(themeState::capture)?.let { theme ->
             postOwnerResult { if (!activityDestroyed) showTheme(theme) }
         }
         if (!withheld && settledFlightSeq > 0L) {

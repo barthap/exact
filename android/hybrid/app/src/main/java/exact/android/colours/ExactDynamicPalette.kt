@@ -148,14 +148,17 @@ internal object ExactDynamicPalette {
     )
 }
 
+internal class WindowTheme(val dark: Boolean, val palette: IntArray)
+
 /**
  * Single Activity-owned holder for the live 24-word Material You palette (`P12`), shared by
  * `ExactActivity`, `ExactCanvasView`, and `ExactDialogHost`. Replaced by the zero-field stub in
  * `ExactDynamicPaletteStub.kt` when `--has-colour-roles == 0` (`P9`).
  */
 class ExactThemeState : RefreshTheme() {
-    @Volatile
-    private var palette: IntArray = ExactDynamicPalette.baseline()
+    private var palette = ExactDynamicPalette.baseline()
+    // Only the owner advances this snapshot. A posted scene may be several requests behind.
+    private var accepted: IntArray? = null
 
     init {
         if (CANVAS_REFRESH) supplyRefreshColors { dark, role ->
@@ -167,16 +170,22 @@ class ExactThemeState : RefreshTheme() {
         palette = ExactDynamicPalette.read(context)
     }
 
-    fun updateFrom(context: Context): Boolean {
-        val next = ExactDynamicPalette.read(context)
-        if (java.util.Arrays.equals(palette, next)) return false
-        palette = next
+    fun readFrom(context: Context): IntArray = ExactDynamicPalette.read(context)
+
+    fun applyToSession(handle: Long, next: IntArray = palette): Boolean =
+        handle != 0L && stage(next) { DynamicPaletteNative.setDynamicPalette(handle, it) }
+
+    internal fun stage(next: IntArray, send: (IntArray) -> Boolean): Boolean {
+        if (next.contentEquals(accepted) || !send(next)) return false
+        accepted = next
         return true
     }
 
-    fun applyToSession(handle: Long): Boolean {
-        if (handle == 0L) return false
-        return DynamicPaletteNative.setDynamicPalette(handle, palette)
+    internal fun capture(dark: Boolean) = WindowTheme(dark, accepted ?: palette)
+
+    internal fun present(theme: WindowTheme): Boolean {
+        palette = theme.palette
+        return theme.dark
     }
 
     internal val lightPrimary: Int get() = palette[0]

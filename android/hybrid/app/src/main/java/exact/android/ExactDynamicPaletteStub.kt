@@ -3,6 +3,8 @@ package exact.android
 import android.content.Context
 import android.graphics.Color
 
+internal typealias WindowTheme = Boolean
+
 /**
  * Zero-field theme state stub compiled into Android APKs whose plan declares no semantic colour
  * roles or `accent-color` (`P9`). Even without R8 shrinking (e.g. D8 packaging), this class holds
@@ -12,9 +14,12 @@ import android.graphics.Color
 class ExactThemeState : RefreshTheme() {
     fun initFrom(@Suppress("UNUSED_PARAMETER") context: Context) {}
 
-    fun updateFrom(@Suppress("UNUSED_PARAMETER") context: Context): Boolean = false
+    fun readFrom(@Suppress("UNUSED_PARAMETER") context: Context) {}
 
-    fun applyToSession(@Suppress("UNUSED_PARAMETER") handle: Long): Boolean = false
+    fun applyToSession(handle: Long, next: Unit = Unit): Boolean = false
+
+    internal fun capture(dark: Boolean): WindowTheme = dark
+    internal fun present(theme: WindowTheme): Boolean = theme
 
     internal val lightPrimary: Int get() = 0
     internal val darkPrimary: Int get() = 0

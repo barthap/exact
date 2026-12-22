@@ -42,8 +42,33 @@ internal fun testWindowScheme() {
         check(!scheme.pending)
         scheme.commit { error("replayed a withdrawn request") }
         check(scheme.takeTheme(ready = true) == null)
-        scheme.commit(paletteChanged = true) { error("palette change requested a resize") }
-        check(scheme.takeTheme(ready = true) == !initial)
+        val colours = ExactThemeState()
+        val original = colours.lightPrimary
+        val first = ExactDynamicPalette.baseline().apply { this[0] = 0xff246813.toInt() }
+        val second = ExactDynamicPalette.baseline().apply { this[0] = 0xff135724.toInt() }
+        fun update(words: IntArray) {
+            val changed = colours.stage(words) { it === words }
+            scheme.commit(changed) { error("palette change requested a resize") }
+        }
+        update(first)
+        check(scheme.takeTheme(ready = false) == null)
+        check(colours.lightPrimary == original)
+        val posted = colours.capture(checkNotNull(scheme.takeTheme(ready = true)))
+        update(second)
+        check(!colours.stage(second.copyOf()) { error("repeated palette crossed JNI") })
+        check(colours.lightPrimary == original)
+        check(colours.present(posted) == !initial)
+        check(colours.lightPrimary == first[0])
+
+        // A refused scheme can still publish the new palette in the current scheme.
+        scheme.requested = initial
+        scheme.commit { false }
+        val accepted = colours.capture(checkNotNull(scheme.takeTheme(ready = true)))
+        check(colours.present(accepted) == !initial && scheme.pending)
+        check(colours.lightPrimary == second[0])
+        check(!colours.stage(first) { false })
+        check(colours.present(colours.capture(initial)) == initial)
+        check(colours.lightPrimary == second[0])
 
         scheme.requested = initial
         scheme.commit { true }
