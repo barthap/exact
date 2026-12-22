@@ -157,6 +157,7 @@ fn remove_unused_stubs(jdk: &tools::Jdk, classes: &Path, native_views: bool) {
         .collect();
     assert!(deleted.iter().any(|name| name.starts_with("images/")));
     for name in [
+        "LaunchThemeStubKt.class",
         "ExactPickerHostStubKt.class",
         "ListRevealsStubKt.class",
         "FieldCommandsStubKt.class",

@@ -1176,6 +1176,7 @@ compile_host() {
         fi
     fi
     # Kotlin eliminates calls in unselected constant branches. D8 retains their unused facades.
+    rm -f "$stage/classes/exact/android/LaunchThemeStubKt.class"
     if [ "$has_predictive_back" = 0 ]; then
         rm -f "$stage/classes/exact/android/ExactPredictiveBackStubKt.class"
     fi
