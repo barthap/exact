@@ -47,7 +47,9 @@ fn seeded_worker_and_window_lifetimes_are_bounded() {
     let (missing, load) = read.split_once('}').unwrap();
     assert!(missing.contains("launchParts.stop()") && missing.contains("exit(EXIT_FAILURE)"));
     assert!(load.contains("loadMacLaunchPlan("));
-    assert!(setup.contains("backgroundColor = .windowBackgroundColor"));
+    assert!(
+        include_str!("../swift/Window.swift").contains("backgroundColor = .windowBackgroundColor")
+    );
     assert!(!include_str!("../src/calls.rs").contains("Bundle.main.url(forResource: \"app\""));
 }
 
