@@ -1370,7 +1370,7 @@ fn build_at(
             typography,
             images || companion,
         );
-        fs::write(out.join("Scene.h"), own.field_header(scene_h)).map_err(|e| e.to_string())?;
+        fs::write(out.join("Scene.h"), scene_h).map_err(|e| e.to_string())?;
         fs::write(out.join("Scene.swift"), scene_swift).map_err(|e| e.to_string())?;
         motion::emit_wire_sources(
             &out,

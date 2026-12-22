@@ -131,7 +131,8 @@ private final class SearchEvents: NSObject, UISearchBarDelegate, UISearchControl
   func searchBar(_ bar: UISearchBar, shouldChangeTextIn range: NSRange, replacementText: String)
     -> Bool
   {
-    current(bar)?.textInputShouldChange(bar.searchTextField, range, replacementText) == true
+    current(bar)?.textInputPermitsEdit(bar.searchTextField, replacing: (range, replacementText))
+      == true
   }
 
   func searchBar(_ bar: UISearchBar, textDidChange _: String) {

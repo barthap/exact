@@ -159,9 +159,8 @@ func exact_session_native_decision(
 extension SessionView: UITextFieldDelegate {
   func remove(_ id: UInt32) { views.removeValue(forKey: id) }
   func testIdentifier(_ id: UInt32) -> String { "search" }
-  func textInputPermitsEdit(_ input: UITextField) -> Bool { editable }
-  func textInputShouldChange(_ input: UITextField, _ range: NSRange, _ text: String) -> Bool {
-    textInputPermitsEdit(input)
+  func textInputPermitsEdit(_ input: UITextField, replacing: (NSRange, String)? = nil) -> Bool {
+    editable
   }
   func fieldFace(_ id: UInt32) {}
   func textInputDidBegin(_ input: UITextField) {}

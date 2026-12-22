@@ -131,7 +131,7 @@ extension SessionView: UITextViewDelegate {
     _ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String
   ) -> Bool {
     guard let area = textView as? SceneTextArea else { return false }
-    return textInputShouldChange(area, range, text)
+    return textInputPermitsEdit(area, replacing: (range, text))
   }
   func textViewDidBeginEditing(_ textView: UITextView) {
     guard let area = textView as? SceneTextArea else { return }

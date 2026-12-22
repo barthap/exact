@@ -280,12 +280,11 @@ struct Runner {
     return h
   }
 
-  static func limits() {
+  static func limits(_ field: UITextField) {
     let host = SessionView()
     let snap = host.snapshot!
     snap.nodes[1] = makeNode(1, flags: SceneFlag.editable | SceneFlag.fieldPolicy | SceneFlag.fieldInput)
     snap.hints[1] = makeHints(1, keyboard: 0, returnkey: 0, search: 0)
-    let field = SessionView.PlatformTextField()
     field.tag = 1
     host.views[1] = field
     host.addSubview(field)
@@ -323,10 +322,29 @@ struct Runner {
     insert("你好啊")
     check(field.text == "你好" && field.markedTextRange == nil && host.postedTexts.last?.1 == "你好",
       "limit the committed text before posting")
+
+    for (original, candidate, limit, expected) in [
+      ("ab", "nihao", 2, "ab"), ("ab", "😀", 2, "ab"), ("", "hello", 3, "hel"),
+    ] {
+      for notify in [false, true] {
+        snap.hints[1]!.max_length_plus_one = UInt32(limit + 1)
+        field.text = original
+        field.selectedTextRange = field.textRange(from: field.endOfDocument, to: field.endOfDocument)
+        host.postedTexts.removeAll()
+        insert(candidate, marked: true)
+        check(field.text == original + candidate && field.markedTextRange != nil, "keep the live mark")
+        field.unmarkText()
+        if notify { host.textInputDidChangeSelection(field) }
+        insert(" ")
+        check(field.text == expected && host.postedTexts.map { $0.1 } == [original + candidate, expected],
+          "settle the composition before the next edit")
+      }
+    }
   }
 
   static func main() {
-    limits()
+    limits(SessionView.PlatformTextField())
+    limits(SessionView.PlatformSearchField())
     for rtl in [false, true] {
       exercise(rtl)
       print("\(rtl ? "RTL" : "LTR") edits, drafts and adopted editors passed")
@@ -635,6 +653,14 @@ fn standalone_search_field_mounts_uisearchtextfield_with_padding_and_controlled_
     let padded = compile("padded", true, None);
     let plain = compile("plain", false, None);
     let seeds = [
+        (
+            compile(
+                "unmark",
+                false,
+                Some(("if edit?.observer != nil,", "if false,")),
+            ),
+            "settle the composition before the next edit",
+        ),
         (
             compile("selection", false, Some(("edit.removed > 0", "false"))),
             "a replacement must delete the selection",

@@ -47,7 +47,7 @@ pub(super) struct Selected {
     /// The manifest declares `background_tasks`: the app links `ExactBackgroundAdapter` and
     /// `apple/background/BackgroundHost.swift` (`LLP 1266.003`).
     pub(super) background_tasks: bool,
-    links: Option<String>,
+    pub(super) links: Option<String>,
     pub(super) bodies: Option<Vec<Vec<u8>>>,
 }
 
@@ -190,14 +190,6 @@ impl Selected {
             observed,
             stress_lab: own == Some(Own::Tier2),
             ..Self::default()
-        }
-    }
-
-    pub(super) fn field_header(&self, header: &str) -> String {
-        if self.links.is_some() && !self.config.field_length {
-            format!("#define EXACT_NO_FIELD_LENGTH\n{header}")
-        } else {
-            header.to_owned()
         }
     }
 
