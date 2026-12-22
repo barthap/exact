@@ -804,24 +804,15 @@
         "drops-refusal"
       ],
       "infrastructure": false,
-      "find": "          var message = String(describing: error)\n          if !settleCanvasPublication(session, &ack, refused: true) {\n            message += \"; \" + sessionError()\n",
-      "replace": "          var message = String(describing: error)\n          if !seeded(\"drops-refusal\"), !settleCanvasPublication(session, &ack, refused: true) {\n            message += \"; \" + sessionError()\n"
+      "find": "      func refuseRevision() -> Bool {\n",
+      "replace": "      func refuseRevision() -> Bool {\n        if seeded(\"drops-refusal\") { return false }\n"
     },
     {
       "file": "ApplierTake.swift",
       "seeds": [],
       "infrastructure": true,
-      "find": "          #if CANVAS\n            let retry = settleCanvasPublication(session, &ack, refused: true)\n          #else\n            let retry = revision.header.whole == 0 && exact_session_refuse(session, &ack)\n          #endif\n          if retry {\n            nextOpenFrame = opening\n",
-      "replace": "          #if CANVAS\n            let retry =\n              seed != \"drops-refusal\" && settleCanvasPublication(session, &ack, refused: true)\n          #else\n            let retry =\n              seed != \"drops-refusal\" && revision.header.whole == 0\n              && exact_session_refuse(session, &ack)\n          #endif\n          if retry {\n            if argument(\"--host-seed\") == \"misattributes-open-frame-retry\" {\n              opening.finish(.refused(message))\n            }\n            nextOpenFrame = opening\n"
-    },
-    {
-      "file": "ApplierTake.swift",
-      "seeds": [
-        "drops-refusal"
-      ],
-      "infrastructure": false,
-      "find": "        refusedChanges += 1\n      #endif\n",
-      "replace": "        refusedChanges += 1\n        if seed == \"drops-refusal\" { return }\n      #endif\n"
+      "find": "          if refuseRevision() {\n            nextOpenFrame = opening\n",
+      "replace": "          if refuseRevision() {\n            if argument(\"--host-seed\") == \"misattributes-open-frame-retry\" {\n              opening.finish(.refused(message))\n            }\n            nextOpenFrame = opening\n"
     },
     {
       "file": "ApplierTake.swift",

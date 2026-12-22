@@ -8,6 +8,7 @@ import UIKit
 @MainActor var identifierPendingDeltas: [(slot: UInt32, id: UInt32, value: String?)] = []
 @MainActor var nextTakeRevision: UnsafeMutableRawPointer?
 @MainActor var acknowledgeCount = 0
+@MainActor var acceptRevisionRefusal = false
 @MainActor var teardownReentryOwner: AnyObject?
 @MainActor weak var teardownReentrySentinel: FrameSentinel?
 @MainActor var abandonSwitchTarget: (SessionView, UInt32, UIView)?
@@ -38,7 +39,9 @@ func exactTestSessionAcknowledge(
 @_cdecl("exact_test_session_refuse")
 func exactTestSessionRefuse(
   _ session: UnsafeMutableRawPointer?, _ ack: UnsafePointer<ExactSceneAcknowledgement>?
-) -> Bool { false }
+) -> Bool {
+  MainActor.assumeIsolated { acceptRevisionRefusal }
+}
 
 @_cdecl("exact_test_session_press")
 func exactTestSessionPress(
@@ -386,6 +389,37 @@ func runTestIdentifierCursorProbes() {
     s.onCompleteCommands = { _ in check(false, "blocked take consumed the outer commands") }
     s.take()
     check(s.hapticDrains == 1, "blocked take deferred immediate feedback")
+  }
+
+  for accepted in [false, true] {
+    let s = SessionView(frame: .zero)
+    s.session = UnsafeMutableRawPointer(bitPattern: 0x6015)
+    var outcomes = [Bool]()
+    s.onCompleteCommands = { outcomes.append($0) }
+    s.onApplyRevision = { _ in throw NSError(domain: "fixture refused revision", code: 1) }
+    nextTakeRevision = UnsafeMutableRawPointer(bitPattern: 0x7101)
+    acceptRevisionRefusal = accepted
+    _ = HatchProbeMain.takeEvents()
+    s.take()
+    acceptRevisionRefusal = false
+    let ev = HatchProbeMain.takeEvents()
+    check(
+      s.unappliedFrame == !accepted && outcomes == (accepted ? [false, true] : [false])
+        && ev.contains("world:drain") == accepted,
+      "refusal accepted=\(accepted) left incorrect retry state: \(outcomes) \(ev)")
+  }
+
+  do {
+    let s = SessionView(frame: .zero)
+    s.session = UnsafeMutableRawPointer(bitPattern: 0x6016)
+    s.onCompleteCommands = { [weak s] _ in s?.dispose() }
+    s.onApplyRevision = { _ in throw NSError(domain: "disposed revision", code: 1) }
+    nextTakeRevision = UnsafeMutableRawPointer(bitPattern: 0x7102)
+    s.take()
+    let ev = HatchProbeMain.takeEvents()
+    check(
+      s.session == nil && !ev.contains { $0.hasPrefix("refuse:") },
+      "failed revision completed after disposal: \(ev)")
   }
 
   // A command can finish an independent turn without installing an acknowledgement.

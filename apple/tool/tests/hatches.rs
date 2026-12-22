@@ -476,9 +476,21 @@ void exact_identifier_cursor_free(struct ExactIdentifierCursor *cursor) {
         String::from_utf8_lossy(&sidr.stderr)
     );
 
-    // Seeded failure checks for each ApplierTake.swift session-alive guard.
+    // A nested command can close the session before the host finishes the take.
     let take_src = fs::read_to_string(&real_applier_take).unwrap();
     for (tag, needle, replacement, expected_err) in [
+        (
+            "take_stale_refusal",
+            "        if accepted { unappliedFrame = false }\n",
+            "",
+            "refusal accepted=true left incorrect retry state",
+        ),
+        (
+            "take_failed_cmd_guard",
+            "      completeModuleCommands(self, false)\n      guard hatchSessionAlive(self, session) else { return }\n",
+            "      completeModuleCommands(self, false)\n",
+            "failed revision completed after disposal",
+        ),
         (
             "take_empty_cmd_guard",
             "      completeModuleCommands(self, error.isEmpty)\n      guard hatchSessionAlive(self, session) else { return }\n",

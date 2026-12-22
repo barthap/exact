@@ -217,32 +217,32 @@ extension SessionView {
       var ack = ExactSceneAcknowledgement(
         session: revision.header.session, revision: revision.header.revision,
         generation: revision.header.generation)
+      #if DEVELOPMENT
+        refusedChanges += 1
+      #endif
+      func refuseRevision() -> Bool {
+        #if CANVAS
+          let accepted = settleCanvasPublication(session, &ack, refused: true)
+        #else
+          let accepted = revision.header.whole == 0 && exact_session_refuse(session, &ack)
+        #endif
+        if accepted { unappliedFrame = false }
+        return accepted
+      }
+      let message = String(describing: error)
       #if CANVAS
         if revision.header.whole != 0 {
-          var message = String(describing: error)
-          if !settleCanvasPublication(session, &ack, refused: true) {
-            message += "; " + sessionError()
-          }
-          #if DEVELOPMENT
-            refusedChanges += 1
-          #endif
+          let reason = refuseRevision() ? message : message + "; " + sessionError()
           #if RESIDENT
-            opening?.finish(.refused(message))
+            opening?.finish(.refused(reason))
           #endif
-          refuse(message)
+          refuse(reason)
           return
         }
       #endif
       #if RESIDENT
         if let opening {
-          refusedChanges += 1
-          let message = String(describing: error)
-          #if CANVAS
-            let retry = settleCanvasPublication(session, &ack, refused: true)
-          #else
-            let retry = revision.header.whole == 0 && exact_session_refuse(session, &ack)
-          #endif
-          if retry {
+          if refuseRevision() {
             nextOpenFrame = opening
             take()
           } else {
@@ -253,15 +253,9 @@ extension SessionView {
         }
       #endif
       completeModuleCommands(self, false)
-      refuse(String(describing: error))
-      #if DEVELOPMENT
-        refusedChanges += 1
-      #endif
-      #if CANVAS
-        if settleCanvasPublication(session, &ack, refused: true) { take() }
-      #else
-        if revision.header.whole == 0 && exact_session_refuse(session, &ack) { take() }
-      #endif
+      guard hatchSessionAlive(self, session) else { return }
+      refuse(message)
+      if refuseRevision() { take() }
       return
     }
     observeLaunchCommit(self, revision.header.revision)
