@@ -1104,13 +1104,17 @@ class ExactActivity : WakeActivity() {
                     applied = false
                     null
                 }
-                if (applied && theme != null) showTheme(theme)
+                fun syncDialogs() {
+                    // Refreshing an open sheet can send native events during publication.
+                    if (theme != null) showTheme(theme)
+                    if (::dialogHost.isInitialized) dialogHost.sync(darkMode, if (FIELD_COMMANDS) commands else null)
+                }
                 if (applied && nvHost != null) {
                     val err = nvHost.publishNativeViewScene(
                         rev = rev,
                         whole = whole,
                         onCanvasUpdated = { canvasView.syncGesturesFromScene() },
-                        onSyncDialogs = { if (::dialogHost.isInitialized) dialogHost.sync(darkMode, if (FIELD_COMMANDS) commands else null) },
+                        onSyncDialogs = ::syncDialogs,
                     )
                     if (err != null) {
                         if (::canvasView.isInitialized) canvasView.cancelPredictiveBackImmediate()
@@ -1134,7 +1138,7 @@ class ExactActivity : WakeActivity() {
                         // Preserve exact plain-app publication order (images -> video -> gestures
                         // -> dialogs -> fields) when native views are compiled out.
                         canvasView.syncGesturesFromScene()
-                        if (::dialogHost.isInitialized) dialogHost.sync(darkMode, if (FIELD_COMMANDS) commands else null)
+                        syncDialogs()
                     }
                     if (scene.editableChanged || scene.editableIds.isNotEmpty()) {
                         syncNativeFields()

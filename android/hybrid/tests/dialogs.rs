@@ -1054,6 +1054,15 @@ fn android_dialog_source_contracts_p9_selection_and_line_caps_hold() {
     let (before_redraw, _) = theme.split_once("for (").unwrap();
     assert!(before_redraw.contains("lastDarkMode = darkMode"));
     assert!(before_redraw.contains("pendingThemeRebuild = true"));
+    // Updating sheet props can emit events. The native host must defer them until acknowledgement.
+    let apply = activity_kt.split_once("scene.applyDelta(delta)").unwrap().1;
+    let (setup, publish) = apply.split_once("nvHost.publishNativeViewScene(").unwrap();
+    let (before, dialogs) = setup.split_once("fun syncDialogs()").unwrap();
+    assert!(!before.contains("showTheme("));
+    assert!(dialogs.find("showTheme(theme)").unwrap() < dialogs.find("dialogHost.sync(").unwrap());
+    assert!(publish.contains("onSyncDialogs = ::syncDialogs"));
+    let plain = publish.split_once("if (nvHost == null)").unwrap().1;
+    assert!(plain.contains("syncDialogs()"));
     // 4. presentSheet constructs PresentedDialog before attaching OnApplyWindowInsetsListener (no lateinit race).
     let sheet_fn = &real[real.find("private fun presentSheet(").unwrap()..];
     assert!(
