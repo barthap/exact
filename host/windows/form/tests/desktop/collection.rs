@@ -87,6 +87,54 @@ fn search(paths: Vec<PathBuf>) -> (Display<Selection>, Vec<SelectedNote>) {
 }
 
 #[test]
+fn seeded_only_current_picker_invocations_return_the_matched_line() {
+    let folder = tempfile::tempdir().unwrap();
+    let first = folder.path().join("Map.md");
+    let second = folder.path().join("Sea.md");
+    fs::write(&first, "Port").unwrap();
+    fs::write(&second, "# 🌊\r\nFerry").unwrap();
+    let (mut view, notes) = search(vec![first, second.clone()]);
+    let show = |frame, _| Ok(frame);
+    let watch = view.targets().watch_buttons();
+    view.dispatch(Input::Expose, show).unwrap();
+    let button = |name: &str| {
+        watch
+            .current()
+            .iter()
+            .find(|b| b.name == name)
+            .map(|b| b.id)
+            .expect(name)
+    };
+    let original = button("Open Map.md for editing");
+    let queued = watch.invoke(original).unwrap();
+    let row = button("Select Sea.md, # 🌊");
+    assert!(view.deliver(watch.invoke(row).unwrap(), show).unwrap());
+    let preview = button("Open Sea.md for editing");
+    let other = watch.invoke(preview).unwrap();
+    search_field(&view)(&mut view, "Ferry");
+    assert!(view.deliver(queued, show).unwrap());
+    assert!(view.deliver(other, show).unwrap());
+    assert!(watch.invoke(preview).is_none());
+    assert_eq!(view.host.root_string("accepted"), Some(""));
+
+    let open = button("Open Sea.md at line 2");
+    let focus = watch.focus(open).unwrap();
+    assert!(!focus.picker_acceptance()("1:2"));
+    assert!(view.deliver(focus, show).unwrap());
+    assert!(!view.targets().capture(Input::Tick).picker_acceptance()(
+        "1:2"
+    ));
+    let press = watch.invoke(open).unwrap();
+    let accepts = press.picker_acceptance();
+    assert!(!view.deliver(press, show).unwrap());
+    let key = view.host.root_string("accepted").unwrap();
+    assert!(accepts(key) && !accepts(""));
+    let (note, caret) = resolve(notes, key).unwrap();
+    assert_eq!(note.path(), second);
+    assert_eq!(caret, "# 🌊\r\n".encode_utf16().count());
+}
+
+#[test]
 fn seeded_notebook_counts_candidates_before_reading_only_direct_markdown_notes() {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path();
@@ -692,6 +740,124 @@ fn click(view: &mut Display<Selection>, name: &str) {
     for event in pointer(view, name) {
         assert!(view.dispatch(event, |f, _| Ok(f)).unwrap());
     }
+}
+
+#[test]
+fn seeded_reader_keeps_the_last_marker_at_the_search_limit() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("Boarding.md");
+    fs::write(&path, "- x\n".repeat(4095) + "Last").unwrap();
+    let (mut view, _) = search(vec![path]);
+    click(&mut view, "preview");
+    click(&mut view, "read");
+    let shown = view.host.text("reading-text").unwrap();
+    assert_eq!(shown.matches('•').count(), 4095);
+    assert!(shown.trim_end().ends_with("Last"));
+    for (size, dpi) in [((640, 480), 96), ((1280, 960), 192)] {
+        view.dispatch(Input::Resize(size, dpi), |f, _| Ok(f))
+            .unwrap();
+        key(&mut view, "End");
+        let displayed = view.host.presented().unwrap();
+        let scroller = displayed.scrollers.first().unwrap();
+        assert!(scroller.offset > 40000., "{}", scroller.offset);
+        key(&mut view, "Home");
+        assert_eq!(view.host.presented().unwrap().scrollers[0].offset, 0.);
+    }
+    key(&mut view, "Escape");
+    assert!(view.host.find("reading-page").is_none());
+    assert_eq!(view.host.focus(), Some(view.host.find("open").unwrap()));
+    let [Input::Down(x, y), _] = pointer(&view, "preview") else {
+        unreachable!()
+    };
+    for input in [Input::Down(2 * x, 2 * y), Input::Up(2 * x, 2 * y)] {
+        assert!(view.dispatch(input, |f, _| Ok(f)).unwrap());
+    }
+    assert_eq!(view.host.text("source-0").as_deref(), Some("- x"));
+}
+
+#[test]
+fn seeded_reader_displays_markdown_but_opens_the_matching_source_line() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("Trip.md");
+    let source = format!(
+        "# 🌊 **Trip**\r\n[First](ferry)\r\n{}```\r\n**deck**\r\n```\r\nLast *ferry*",
+        "Boarding\r\n\r\n".repeat(60)
+    );
+    fs::write(&path, &source).unwrap();
+    let (mut view, notes) = search(vec![path.clone()]);
+    search_field(&view)(&mut view, "ferry");
+    click(&mut view, "preview");
+    assert_eq!(
+        view.host.text("source-1").as_deref(),
+        Some("[First](ferry)")
+    );
+    let [down, up] = pointer(&view, "open");
+    let show = |f, _| Ok(f);
+    view.dispatch(down, show).unwrap();
+    let toggle = Input::Stroke(
+        "r",
+        Held {
+            control: true,
+            ..Held::default()
+        },
+        false,
+    );
+    view.dispatch(toggle, show).unwrap();
+    assert!(view.dispatch(up, show).unwrap());
+    assert_eq!(view.host.root_string("accepted"), Some(""));
+    assert_eq!(
+        view.host.focus(),
+        Some(view.host.find("reading-page").unwrap())
+    );
+    let shown = view.host.text("reading-text").unwrap();
+    assert!(
+        shown.contains("🌊 Trip") && shown.contains("First"),
+        "{shown}"
+    );
+    assert!(!shown.contains("**Trip**") && !shown.contains("(ferry)"));
+    assert!(
+        shown.contains("**deck**") && shown.contains("Last ferry"),
+        "{shown}"
+    );
+    assert!(view.host.find("source-1").is_none());
+    key(&mut view, "PageDown");
+    assert!(view
+        .host
+        .presented()
+        .unwrap()
+        .scrollers
+        .iter()
+        .any(|s| s.offset > 0.));
+    key(&mut view, "ArrowRight");
+    assert_eq!(
+        view.host.text("position").as_deref(),
+        Some("2 of 2 · Line 126")
+    );
+    assert_eq!(
+        view.host.text("source-125").as_deref(),
+        Some("Last *ferry*")
+    );
+    click(&mut view, "read");
+    click(&mut view, "source");
+    assert_eq!(
+        view.host.text("source-125").as_deref(),
+        Some("Last *ferry*")
+    );
+    click(&mut view, "read");
+    assert!(!folder.path().join("Trip.md.exact-lock").exists());
+    assert_eq!(fs::read_to_string(path).unwrap(), source);
+    for event in pointer(&view, "open") {
+        if !view.dispatch(event, show).unwrap() {
+            break;
+        }
+    }
+    let choice = view.host.root_string("accepted").unwrap();
+    assert_eq!(choice, "0:126");
+    let (_, caret) = resolve(notes, choice).unwrap();
+    assert_eq!(
+        caret,
+        source.split("Last").next().unwrap().encode_utf16().count()
+    );
 }
 
 #[test]

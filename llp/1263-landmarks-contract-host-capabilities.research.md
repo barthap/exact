@@ -900,6 +900,8 @@ On the SE and open Duo, give each of two lists half the width of the controller.
 
 Setting the second list after presentation can leave the first flush even after a data reload. The rule in LLP 1245.000 S3 follows the current selection as on a fresh presentation. It does not retain the previous list’s gap. In `only_the_primary_grouped_list_takes_the_title_gap`, move the binding from the second list to the first and back without changing the owner’s allocation. Check both gaps and the projected bar before repeating the controller report. The repeated report must cause no layout.
 
+Check a release build with two 176-point inset-grouped lists under a native heading. Give each list two sections and name the right list as the top scroll view. Use no custom inset policy. Without a controller report, both first rows appeared 35½ points below their list origins on the SE. With the report, the rows began at 109 and 74 on the SE and at 117 and 82 on the open Duo. Switching to the left list exchanged the two positions. Switching back restored them. Both second gaps stayed at 35 through all three readings on each simulator.
+
 ### R116. Which window receives a click in the landmark picker?
 
 On macOS 27.0.1, edit collection 1002 and open the picker. Deliver a mouse down and up at the center of Deadvlei through the active sheet. Choose Done and wait for the sheet to close. The editor stayed open with the new tile at 390 by 550, 540 by 420, 900 by 700 and 1100 by 840 points.
@@ -939,6 +941,64 @@ Set the XCTest drag velocity to 360. Each path produced the same visible outcome
 | 1.1 s | From (90%, 65%) of the card to (10%, 14%) of the tile, 0.2 s | The menu invoked Unfavorite without a drag. | Unfavorite highlighted, Mount Fuji left Favorites and the trip remained empty. |
 
 For a drop check, confirm that a drag began before attributing a missing item to the receiver. Preserve the native menu’s tracking after a long hold (LLP 1263.003 D1). The times above describe these gestures on this simulator. UIKit chooses when to open the menu.
+
+### R120. Which row takes the opening gap after insertion?
+
+Start a grouped table and a grouped collection list with two headerless sections of one row each. Insert a section at index zero without animation, then delete it. Repeat with both inset styles, a large visible title and a hidden bar on the SE and open Duo simulators with iOS 27.2. Across 48 readings the first row started at zero under the large title and at 35 points with the bar hidden. Each later gap measured 35 points.
+
+An opening margin attached only to the first section in source order put the first repeated row 35 points too low. Resolve the position in the mounted list instead (LLP 1245.000 S3). In `opening_gap_follows_the_first_visible_section` skip a hidden section, toggle a section before 64 repeated ones and retain the final authored margin. Move the safe edge by eight points after each change. The move requires at most four layout child visits and no host measurements.
+
+Check the rows as well as the sections. The native full-width card occupied 52 points including one point at either end for the separators. Reserving those points again put two 52-point rows at 75 and 164 in the SE window. With the separators inside the card (LLP 1263.004 D5), the release app put them at 74 and 161 on the SE and 82 and 169 on the open Duo. Inserting a leading row moved both down by 87 points. Deleting it restored the original pixels on each display.
+
+### R121. Does Increase Contrast change a grouped list in place?
+
+Show two headerless sections with one 52-point row each in a grouped table and a grouped collection list. On the SE and open Duo simulators running iOS 27.2, change contrast in each appearance without replacing the controller. Read the system colours in that controller’s traits. Sample the centre of each row, the space between sections and both edges away from the labels.
+
+The light ground changed from RGB (242, 242, 247) to (235, 235, 240). The dark card changed from (28, 28, 30) to (36, 36, 38). A stored light and dark pair kept both surfaces at normal contrast. With UIKit resolving the generated colours, the release build followed both changes on each simulator. Both light edges measured (232, 232, 232). The dark edges changed from (56, 56, 59) to (60, 60, 63). The card still occupied 52 points including its two lines, with 35 points between cards.
+
+### R122. Does a system sheet use its own colours through the safe area?
+
+Present two grouped sections in a large sheet without an authored colour scheme. On the SE and open Duo simulators running iOS 27.2, compare a grouped table and a collection list with the release build. Read the colours in the presented page’s traits. Sample the card away from its label, the gap, the top band and the bottom of the page. Repeat with increased contrast and launch directly in dark mode.
+
+In dark appearance the window gave black behind a card at RGB (28, 28, 30). The sheet requested (28, 28, 30) behind (44, 44, 46), rising to (36, 36, 38) behind (54, 54, 56) at high contrast. In light appearance the controller’s white bands interrupted the grouped ground. Reading the layer owner’s traits and giving the sheet controller the generated dynamic page colour matched the native samples in both appearances on both simulators.
+
+Check the frame before comparing automatic insets. In the Duo sheet a scroll view ending 17 points above the bottom received 17 points of automatic adjustment. A scroll view filling the page received all 34. A short document and a long one gave the same readings. Leave that calculation to UIKit.
+
+### R123. What sets the opening height of a sheet title?
+
+In the same large sheet, give the root a large title and nominate its grouped list. On the open Duo, replacing an empty stack placed the first row at window y = 82. Giving UIKit its root at initialization or pushing it without animation put the row at 134. Forcing layout before the sheet joined a window reproduced the 52-point loss even with the root initializer.
+
+On the SE the presenting window contributed 20 points before the sheet had bounds. UIKit already adjusted the list by 122 points. Applying both contributions could collapse the title as the list moved to its final safe frame. Ignore the provisional window overlap while the sheet is detached. The opening adjustment then comes entirely from UIKit. Once the frame meets the safe top, the adjustment falls to zero.
+
+In the release probe the first row began at 142 on the SE and 134 on the open Duo in both appearances with Increase Contrast off and on. These match the grouped table and collection list. Opening the sheet with a button also placed both the bar’s lower edge and the first row at those coordinates. The navigation probe rejects a replaced root, forced layout while detached, skipped layout on attachment and loss of the distinction between window and sheet measurements.
+
+### R124. Does the sheet move a row twice as its title collapses?
+
+Present a large sheet with a large title and 32 grouped rows of 52 points. On the iOS 27.2 simulators drag up 180 points at 120 points per second and hold before releasing. Drag back 86 and then 190 points. Compare the fifth row in window points with a grouped UIKit table at each stop.
+
+| Host | Open | Up | Partway back | Top |
+|---|---:|---:|---:|---:|
+| SE, native table and release list | 350 | 180 | 256 | 350 |
+| Open Duo, native table and release list | 342 | 172 | 248 | 342 |
+
+A scroll view fitted to the moving safe rectangle shifted the row 222 points on the first drag. UIKit shifted it 170. The other 52 points came from moving the scroll view as the title collapsed. Extending just the list through its parent recovered the travel but lost the top clearance. The first row appeared 122 points too high on the SE and 126 on the Duo.
+
+When the route paints the ground around its sole list, extend the native route and list together. The controller supplies automatic clearance to both. Keep the scene’s safe frame for the document and the accessible viewport. A separate control above the list needs its own space. Leave authored boundaries, explicit inset policies and ordinary scroll views in place.
+
+Use the same pixel placement for the route and its list. A difference of 0.01 point before snapping can otherwise give them different backing heights. In the default window fit, insert a 60-point control above the list and remove it without closing the sheet. The fifth row moved down 60 points, returned to its opening position, then travelled 170 points on the next upward drag on both simulators.
+
+### R125. Does the first drag match the second after a restore or a push?
+
+Restore a stack with a grouped list on top. Use the rows and gestures from R124, then drag up 180 and back 235 points. Repeat by tapping a button that pushes the list from a page with a hidden bar. Compare each path to a native grouped table. On the iOS 27.2 simulators both paths gave a 106-point opening bar on the SE and a 58-point bar on the open Duo.
+
+| Fifth row in window points | Open | Up | Partway back | Top | Up again | Top |
+|---|---:|---:|---:|---:|---:|---:|
+| SE, UIKit and release list | 334 | 164 | 240 | 334 | 164 | 334 |
+| Open Duo, UIKit and release list | 290 | 120 | 196 | 290 | 120 | 290 |
+
+Installing the stack before setting the large title put the SE row at 282 until the first return to the top. Setting the item’s mode before an animated push but enabling large titles on the bar afterward gave the same opening error. Set both before UIKit begins the transition. Without the stable frames, the next upward drag moved the row 222 points. On Duo the visible top moved from 82 to 24 and the row moved 228 points. Keep a stable native frame for both the route’s ground and the list. The accessible viewport still follows the safe edge. Both drags then moved the row 170 points. In the placement probe, change the route’s children, the list’s size and its inset policy separately. An unrelated row change must leave both frames alone.
+
+Check motion inside a sheet separately from the stops in R124. Record an upward drag of 115 points at 65 points per second. In the first 50 points of collapse compare the displacement of the large title with that of the row text. The difference in the release build stayed within a quarter point over 43 sampled frames on the SE and 42 on the open Duo. This measures alignment while both texts are visible, not rendering time.
 
 ## Confidence and exit criteria
 
