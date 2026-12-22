@@ -206,7 +206,10 @@ fn split_menu_survives_a_fold_but_dismisses_with_its_visit() {
 #[test]
 fn the_second_tabs_empty_pane_takes_its_shown_press() {
     let source = include_str!("../split.contract")
-        .replace("  home \"/\"", "  tab start \"/\" Missing\n  tab home \"/library\"")
+        .replace(
+            "  home \"/\"",
+            "  tab start \"/\" Missing\n  tab home \"/library\"",
+        )
         .replace("\"/item\"", "\"/library/item\"");
     let mut d = Driver::launch(&source, "/library", 720);
     d.tap("add");
