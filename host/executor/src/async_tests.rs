@@ -32,6 +32,14 @@ pub(super) struct Script {
     changed: Condvar,
 }
 
+fn ok_head() -> Head {
+    Head {
+        status: 200,
+        headers: Headers::new(),
+        declared_length: None,
+    }
+}
+
 impl Script {
     /// Wait until `n` exchanges have started; how many did.
     pub(super) fn wait(&self, n: usize) -> usize {
@@ -65,11 +73,7 @@ impl Script {
     /// Answer the first started exchange to `url` with 200 and `body`.
     pub(super) fn answer(&self, url: &str, body: &[u8]) {
         let mut exchange = self.take(url);
-        exchange.sink.head(Head {
-            status: 200,
-            headers: Headers::new(),
-            declared_length: None,
-        });
+        exchange.sink.head(ok_head());
         exchange.sink.data(body);
         exchange.sink.end(Ok(()));
     }
@@ -241,6 +245,7 @@ fn eventually_said(what: &str, mut until: impl FnMut() -> bool) {
     }
 }
 
+const UPLOAD_GRANTS: &str = "net.fetch https://*.example.test\nfs.read app:/tmp";
 const ORIGINS: &str = "net.fetch https://*.example.test";
 
 #[test]
@@ -459,6 +464,11 @@ fn the_suite_passes_on_the_asynchronous_core() {
 /// Temporary app directories for a file body.
 pub(super) struct Files(pub(super) std::path::PathBuf);
 impl Files {
+    fn upload_core(&self, script: &Arc<Script>) -> (Core, Receiver<()>) {
+        let (core, woke) = core(script, UPLOAD_GRANTS);
+        core.set_app_roots(self.roots());
+        (core, woke)
+    }
     pub(super) fn new() -> Files {
         let root = std::env::temp_dir().join(format!(
             "exact-async-upload-{}-{}",
@@ -495,9 +505,7 @@ fn a_parked_upload_starts_when_its_bytes_drain_and_is_not_crowded_out() {
     let files = Files::new();
     std::fs::write(files.0.join("tmp/big.bin"), vec![7u8; 20 << 20]).unwrap();
     let script = Arc::new(Script::default());
-    let grants = "net.fetch https://*.example.test\nfs.read app:/tmp";
-    let (core, woke) = core(&script, grants);
-    core.set_app_roots(files.roots());
+    let (core, woke) = files.upload_core(&script);
     // X holds 48 MiB of the 68 while it runs.
     let x = Request::get("https://x.example.test/").independent_http(48 << 20);
     core.run(job(1, x), None).unwrap();
@@ -536,11 +544,7 @@ fn a_parked_upload_starts_when_its_bytes_drain_and_is_not_crowded_out() {
     // X drained: A starts, its file sent whole.
     script.wait(1);
     let mut a = script.take("https://a.example.test/");
-    a.sink.head(Head {
-        status: 200,
-        headers: Headers::new(),
-        declared_length: None,
-    });
+    a.sink.head(ok_head());
     a.sink.end(Ok(()));
     drop(a);
     assert_eq!(collect(&core, &woke, 1)[0].0, 2);
@@ -555,9 +559,7 @@ fn an_upload_that_cannot_fit_beside_the_requests_behind_it_is_refused() {
     let files = Files::new();
     std::fs::write(files.0.join("tmp/big.bin"), vec![7u8; 64 << 20]).unwrap();
     let script = Arc::new(Script::default());
-    let grants = "net.fetch https://*.example.test\nfs.read app:/tmp";
-    let (core, woke) = core(&script, grants);
-    core.set_app_roots(files.roots());
+    let (core, woke) = files.upload_core(&script);
     // X holds 64 MiB, so W waits at the head for its 4, and A and B queue
     // behind it.
     let x = Request::get("https://x.example.test/").independent_http(64 << 20);
@@ -612,26 +614,14 @@ fn a_file_body_over_64_mib_is_refused_unsent_naming_the_executor() {
     }
     drop(big);
     let script = Arc::new(Script::default());
-    let (core, woke) = core(
-        &script,
-        "net.fetch https://*.example.test\nfs.read app:/tmp",
-    );
-    core.set_app_roots(files.roots());
+    let (core, woke) = files.upload_core(&script);
     for fixture in [false, true] {
         core.run_owned(
             job(
                 1,
                 upload("https://a.example.test/", "app:/tmp/big.mov", 1 << 20),
             ),
-            fixture.then(|| {
-                OwnedWork::HttpResponse(Arc::new(|| {
-                    Outcome::Response(Response {
-                        status: 200,
-                        headers: vec![],
-                        body: vec![],
-                    })
-                }))
-            }),
+            fixture.then(http_ok),
         )
         .unwrap();
         let outcomes = collect(&core, &woke, 1);
@@ -654,11 +644,7 @@ fn a_file_body_over_64_mib_is_refused_unsent_naming_the_executor() {
         exchange._request.body.as_ref().unwrap().bytes() == part,
         "another part was sent"
     );
-    exchange.sink.head(Head {
-        status: 200,
-        headers: Headers::new(),
-        declared_length: None,
-    });
+    exchange.sink.head(ok_head());
     exchange.sink.end(Ok(()));
     drop(exchange);
     assert!(matches!(
@@ -666,6 +652,47 @@ fn a_file_body_over_64_mib_is_refused_unsent_naming_the_executor() {
         (2, Outcome::Response(_))
     ));
     eventually(|| bytes(&core) == [0, 0]);
+}
+
+fn http_ok() -> OwnedWork {
+    OwnedWork::HttpResponse(Arc::new(|| {
+        Outcome::Response(Response {
+            status: 200,
+            headers: vec![],
+            body: vec![],
+        })
+    }))
+}
+
+#[test]
+fn an_upload_through_eof_refuses_a_changed_length_before_sending() {
+    use asynch::ReaderPhase;
+    let _turn = one_at_a_time();
+    let files = Files::new();
+    let (core, woke) = files.upload_core(&Arc::new(Script::default()));
+    let post = upload("https://a.example.test/", "app:/tmp/movie", 1024);
+    for request in [post.clone(), post.body_range(1, None)] {
+        for len in [2, 4] {
+            let file = std::fs::File::create(files.0.join("tmp/movie")).unwrap();
+            file.set_len(3).unwrap();
+            let machine = core.machine.as_ref().unwrap();
+            *machine.reader_hook.lock().unwrap() = Some(Arc::new(move |at, _| {
+                if at == ReaderPhase::Read {
+                    file.set_len(len).unwrap();
+                }
+                Ok(())
+            }));
+            core.run_owned(job(1, request.clone()), Some(http_ok()))
+                .unwrap();
+            let outcomes = collect(&core, &woke, 1);
+            assert!(
+                matches!(&outcomes[0], (1, Outcome::Failed { kind: FailureKind::Refused, message })
+                if message.contains("file changed")),
+                "changed to {len} bytes: {outcomes:?}"
+            );
+            eventually(|| bytes(&core) == [0, 0]);
+        }
+    }
 }
 
 #[test]
@@ -818,9 +845,7 @@ fn an_upload_that_times_out_before_its_exchange_starts_returns_its_charge() {
     let files = Files::new();
     std::fs::write(files.0.join("tmp/small.bin"), vec![7u8; 1 << 20]).unwrap();
     let script = Arc::new(Script::default());
-    let grants = "net.fetch https://*.example.test\nfs.read app:/tmp";
-    let (core, woke) = core(&script, grants);
-    core.set_app_roots(files.roots());
+    let (core, woke) = files.upload_core(&script);
     let url = |n: u64| format!("https://o{n}.example.test/");
     for n in 0..asynch::IN_FLIGHT as u64 {
         core.run(job(n, Request::get(&url(n)).independent_http(1024)), None)
@@ -875,10 +900,9 @@ fn portable_upload_reserves_the_blocking_workers_additional_copy() {
     let _turn = one_at_a_time();
     let files = Files::new();
     std::fs::write(files.0.join("tmp/large.bin"), vec![7u8; 40 << 20]).unwrap();
-    let grants = "net.fetch https://*.example.test\nfs.read app:/tmp";
     for portable in [false, true] {
         let script = Arc::new(Script::default());
-        let (core, woke) = core_with_upload_copy(&script, grants, portable);
+        let (core, woke) = core_with_upload_copy(&script, UPLOAD_GRANTS, portable);
         core.set_app_roots(files.roots());
         core.run(
             job(
@@ -960,11 +984,7 @@ fn reader_spawn_failure_and_panics_settle_and_release_the_lane() {
     std::fs::write(files.0.join("tmp/file"), b"upload").unwrap();
     for phase in [ReaderPhase::Spawn, ReaderPhase::Size, ReaderPhase::Read] {
         let script = Arc::new(Script::default());
-        let (core, woke) = core(
-            &script,
-            "net.fetch https://*.example.test\nfs.read app:/tmp",
-        );
-        core.set_app_roots(files.roots());
+        let (core, woke) = files.upload_core(&script);
         let machine = core.machine.as_ref().unwrap();
         *machine.reader_hook.lock().unwrap() = Some(Arc::new(move |at, _| {
             if at == phase {
@@ -1023,11 +1043,7 @@ fn retirement_cancels_a_reader_after_its_file_job_was_disposed() {
     let files = Files::new();
     std::fs::write(files.0.join("tmp/file"), vec![5; 2 << 20]).unwrap();
     let script = Arc::new(Script::default());
-    let (core, _) = core(
-        &script,
-        "net.fetch https://*.example.test\nfs.read app:/tmp",
-    );
-    core.set_app_roots(files.roots());
+    let (core, _) = files.upload_core(&script);
     let machine = core.machine.as_ref().unwrap().clone();
     let (at_read, reading) = channel();
     let (release, released) = channel();
@@ -1078,11 +1094,7 @@ fn an_unstarted_upload_stays_charged_while_its_disposer_is_blocked() {
     let files = Files::new();
     std::fs::write(files.0.join("tmp/file"), vec![5; 1 << 20]).unwrap();
     let script = Arc::new(Script::default());
-    let (core, woke) = core(
-        &script,
-        "net.fetch https://*.example.test\nfs.read app:/tmp",
-    );
-    core.set_app_roots(files.roots());
+    let (core, woke) = files.upload_core(&script);
     for n in 0..asynch::IN_FLIGHT as u64 {
         core.run(
             job(
@@ -1147,11 +1159,7 @@ fn releasing_an_upload_buffer_does_not_refund_its_sending_hop() {
     let files = Files::new();
     std::fs::write(files.0.join("tmp/file"), vec![5; 1 << 20]).unwrap();
     let script = Arc::new(Script::default());
-    let (core, _) = core(
-        &script,
-        "net.fetch https://*.example.test\nfs.read app:/tmp",
-    );
-    core.set_app_roots(files.roots());
+    let (core, _) = files.upload_core(&script);
     core.run(
         job(
             1,
@@ -1197,9 +1205,7 @@ fn a_parked_upload_behind_an_origin_blocked_head_reserves_its_future_bytes() {
     let files = Files::new();
     std::fs::write(files.0.join("tmp/big.bin"), vec![7u8; 20 << 20]).unwrap();
     let script = Arc::new(Script::default());
-    let grants = "net.fetch https://*.example.test\nfs.read app:/tmp";
-    let (core, woke) = core(&script, grants);
-    core.set_app_roots(files.roots());
+    let (core, woke) = files.upload_core(&script);
     for n in 0..6 {
         core.run(
             job(

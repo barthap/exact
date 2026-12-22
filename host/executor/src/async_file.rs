@@ -60,7 +60,7 @@ impl Machine {
             self.timer.arm(ms, lane, run, file.abort.clone());
         }
         let path = request.body_from.clone().expect("a file job");
-        let range = request.body_range;
+        let range = request.body_range.unwrap_or((0, None));
         let (scope, app) = (request.grants.clone(), self.grants.clone());
         let probe = request.clone();
         let abort = file.abort.clone();
@@ -128,8 +128,8 @@ impl Machine {
                         #[cfg(test)]
                         m.reader_phase(ReaderPhase::Size, run)?;
                         let answer = body::size(roots, &app, scope.as_deref(), &path)
-                            .and_then(|size| body::within(range, size, &path))
-                            .and_then(|(_, length)| whole(&path, length));
+                            .and_then(|size| body::selected_len(range, size, &path))
+                            .and_then(|length| whole(&path, length));
                         let ok = answer.as_ref().ok().copied();
                         // A failure claims the run when it happens, as any outcome.
                         if ok.is_some()
@@ -148,13 +148,13 @@ impl Machine {
                 if let Some(size) = size {
                     #[cfg(test)]
                     m.reader_phase(ReaderPhase::Read, run)?;
-                    let read = body::read_at_most(
+                    let read = body::read_charged(
                         roots,
                         &app,
                         scope.as_deref(),
                         &path,
                         size,
-                        range.map(|(start, _)| start),
+                        range,
                         &cancel,
                     )
                     .and_then(|bytes| {

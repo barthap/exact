@@ -127,11 +127,14 @@ pub(super) fn resolve(
         return Err(refused(why.to_string()));
     }
     request.body_from = None;
-    let range = request.body_range.take();
+    let range = request.body_range.take().unwrap_or((0, None));
     let (roots, grants, scope) = (roots.cloned(), grants.to_string(), request.grants.clone());
     let open = move |_: &AtomicBool, place: &Place| {
-        let (file, size) = open_file(roots.as_ref(), &grants, scope.as_deref(), &path)?;
-        let (start, len) = within(range, size, &path)?;
+        let (roots, scope) = (roots.as_ref(), scope.as_deref());
+        // Name a missing file or a folder as we do when sizing a queued upload.
+        size(roots, &grants, scope, &path)?;
+        let (file, len) = open_part(roots, &grants, scope, &path, range)?;
+        let (start, _) = range;
         let opened = Opened {
             file: Arc::new(file),
             start,
@@ -149,45 +152,39 @@ pub(super) fn resolve(
     Ok(Some(body))
 }
 
-/// The file at `path` opened for reading, and its length as that
-/// descriptor has it.
-fn open_file(
+/// Size the part on the granted descriptor we'll read.
+fn open_part(
     roots: Roots<'_>,
     grants: &str,
     scope: Option<&str>,
     path: &str,
+    range: (u64, Option<u64>),
 ) -> Result<(std::fs::File, u64), Outcome> {
-    size(roots, grants, scope, path)?;
     let (grants, directories) = open_for(roots, grants, scope, path)?;
     let file = directories
         .open_file(&grants, path)
         .map_err(|e| named(path, e))?;
-    let meta = file
-        .metadata()
-        .map_err(|e| refused(format!("exactBodyFrom {path}: filesystem: {e}")))?;
+    let meta = file.metadata().map_err(|e| read_error(path, e))?;
     if !meta.is_file() {
         return Err(refused(format!("exactBodyFrom {path}: not a file")));
     }
-    Ok((file, meta.len()))
+    Ok((file, selected_len(range, meta.len(), path)?))
 }
 
-/// The part of a file of `size` bytes a body sends, `(start, length)`: the
-/// whole file, or its `range` (`start`, and `end` or the file's end). A bound
-/// past the file's size refuses the request, naming both, before anything is
-/// sent.
-pub(super) fn within(
-    range: Option<(u64, Option<u64>)>,
+/// A part without an end runs to EOF. Refuse either bound past EOF
+/// before sending any bytes.
+pub(super) fn selected_len(
+    (start, end): (u64, Option<u64>),
     size: u64,
     path: &str,
-) -> Result<(u64, u64), Outcome> {
-    let (start, end) = range.unwrap_or((0, None));
+) -> Result<u64, Outcome> {
     let bound = end.unwrap_or(start);
     if bound > size {
         return Err(refused(format!(
             "exactBodyFrom {path}: the range reaches byte {bound}, past the file's {size}"
         )));
     }
-    Ok((start, end.unwrap_or(size) - start))
+    Ok(end.unwrap_or(size) - start)
 }
 
 /// What one step of a read takes, and what one reader hands over at a time.
@@ -580,6 +577,10 @@ fn read_in_as<T: Send + 'static>(
     }
 }
 
+fn read_error(path: &str, e: std::io::Error) -> Outcome {
+    refused(format!("exactBodyFrom {path}: filesystem: {e}"))
+}
+
 fn refused(message: String) -> Outcome {
     Outcome::Failed {
         kind: FailureKind::Refused,
@@ -651,37 +652,28 @@ pub(super) fn size(
     match ibex2::stdlib::fs::run(&grants, Some(directories), FsOp::Stat, path, None, None)
         .map_err(|e| named(path, e))?
     {
-        FsResult::Stat(stat) if !stat.is_file => {
-            Err(refused(format!("exactBodyFrom {path}: not a file")))
-        }
-        FsResult::Stat(stat) => Ok(stat.size),
+        FsResult::Stat(stat) if stat.is_file => Ok(stat.size),
         _ => Err(refused(format!("exactBodyFrom {path}: not a file"))),
     }
 }
 
-/// Read the bytes charged by the async core (LLP 1120 D5). Only a whole-file
-/// upload probes one byte further to detect growth after sizing.
-pub(super) fn read_at_most(
+/// An upload may have waited for memory since sizing. Check the part on
+/// the descriptor we'll read. If it runs to EOF, probe for growth too.
+pub(super) fn read_charged(
     roots: Roots<'_>,
     grants: &str,
     scope: Option<&str>,
     path: &str,
-    cap: u64,
-    from: Option<u64>,
+    charged: u64,
+    range: (u64, Option<u64>),
     cancel: &AtomicBool,
 ) -> Result<Vec<u8>, Option<Outcome>> {
-    let (grants, directories) = open_for(roots, grants, scope, path).map_err(Some)?;
-    let file = directories
-        .open_file(&grants, path)
-        .map_err(|e| Some(named(path, e)))?;
-    let fs_error =
-        |e: std::io::Error| Some(refused(format!("exactBodyFrom {path}: filesystem: {e}")));
-    if let Some(start) = from {
-        // The file may have changed while the upload waited for space.
-        let size = file.metadata().map_err(fs_error)?.len();
-        within(Some((start, Some(start + cap))), size, path).map_err(Some)?;
+    let (file, len) = open_part(roots, grants, scope, path, range).map_err(Some)?;
+    if len != charged {
+        return Err(None);
     }
-    let limit = cap as usize + usize::from(from.is_none());
+    let (start, end) = range;
+    let limit = charged as usize + usize::from(end.is_none());
     let mut bytes = Vec::with_capacity(limit);
     while bytes.len() < limit {
         if cancel.load(std::sync::atomic::Ordering::Acquire) {
@@ -692,10 +684,10 @@ pub(super) fn read_at_most(
         let at = bytes.len();
         bytes.resize((at + CHUNK).min(limit), 0);
         let n = loop {
-            match read_at(&file, &mut bytes[at..], from.unwrap_or(0) + at as u64) {
+            match read_at(&file, &mut bytes[at..], start + at as u64) {
                 Ok(n) => break n,
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(e) => return Err(fs_error(e)),
+                Err(e) => return Err(Some(read_error(path, e))),
             }
         };
         bytes.truncate(at + n);
@@ -703,7 +695,7 @@ pub(super) fn read_at_most(
             break;
         }
     }
-    if bytes.len() as u64 > cap || (from.is_some() && bytes.len() as u64 != cap) {
+    if bytes.len() as u64 != charged {
         return Err(None);
     }
     Ok(bytes)
