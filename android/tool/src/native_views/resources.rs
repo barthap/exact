@@ -2,7 +2,7 @@
 use crate::{verify, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -70,23 +70,37 @@ impl Resources {
         let java = tmp.join("java");
         let packages = self.0.keys().cloned().collect::<Vec<_>>().join(":");
         let mut link = Command::new(aapt2);
-        link.args(["link", "-I"])
-            .arg(android)
-            .arg("--manifest")
-            .arg(xml)
-            .arg("--java")
-            .arg(&java)
-            .arg("--extra-packages")
-            .arg(packages)
-            .arg("--emit-ids")
-            .arg(dir.join("resource-ids.txt"))
-            .arg("-o")
-            .arg(&preview)
-            .arg(archive);
+        let symbols = tmp.join("R.txt");
+        link.args(["link", "--extra-packages", &packages]);
+        for (flag, path) in [
+            ("-I", Path::new(&android)),
+            ("--manifest", &xml),
+            ("--java", &java),
+            ("--emit-ids", &dir.join("resource-ids.txt")),
+            ("--output-text-symbols", &symbols),
+            ("-o", &preview),
+        ] {
+            link.arg(flag).arg(path);
+        }
         for ext in [".json", ".ttf", ".otf"] {
             link.args(["-0", ext]);
         }
-        run(&mut link)?;
+        run(link.arg(archive))?;
+
+        // R.java can silently drop a field when two resource names map to it.
+        // AAPT2 keeps both in R.txt, with one row per symbol across configurations.
+        let symbols = fs::read_to_string(symbols).map_err(io)?;
+        let mut fields = BTreeSet::new();
+        for line in symbols.lines() {
+            let mut words = line.split_ascii_whitespace();
+            let (Some(class), Some(field)) = (words.nth(1), words.next()) else {
+                bail!("expected a resource type and field in R.txt, got {line:?}");
+            };
+            if !fields.insert((class, field)) {
+                bail!("two resources map to R.{class}.{field}. Rename one of them");
+            }
+        }
+
         let classes = tmp.join("classes");
         fs::create_dir(&classes).map_err(io)?;
         let mut compiler = Command::new("javac");

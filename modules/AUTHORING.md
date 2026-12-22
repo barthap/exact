@@ -509,7 +509,9 @@ A device build needs a provisioning profile and a signature before installation.
 
 An Android AAR can supply compiled classes, resources and permissions
 you approve in `app.json` under `android.permissions`. The builder compiles
-resources with `aapt2`. Check resource names for conflicts across packages.
+resources with `aapt2`. Two strings named `line-end` and `line_end` both
+generate `R.string.line_end`. The build stops if two resources share a field.
+If you see this error, give each resource its library’s prefix.
 
 An AAR cannot raise the app's minimum Android API. The default is 29.
 If your library needs Android 11 and you can drop support for Android 10,
