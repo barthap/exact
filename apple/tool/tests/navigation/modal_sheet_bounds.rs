@@ -448,6 +448,8 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
         "clear()\n      releaseSidebar()",
         "releaseSidebar()",
     )?;
+    let editor_seed = collapse_seed("editor-seed", "keepEditor(current.visit, panel)", "()")?;
+    let keyboard_seed = collapse_seed("keyboard-seed", "input.reloadInputViews()", "()")?;
     let fill_seed = collapse_seed(
         "fill-seed",
         "let flags = row?.implicit_backgrounds ?? 0",
@@ -661,8 +663,8 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
 
     // W1 seed: reverting isInteractiveTransition to coordinator.isInteractive MUST fail post-lift checks.
     let post_lift_seed_src = nav_src.replacen(
-        "return coordinator.isInteractive || coordinator.initiallyInteractive",
-        "return coordinator.isInteractive",
+        "coordinator.map { $0.isInteractive || $0.initiallyInteractive } ?? false",
+        "coordinator.map { $0.isInteractive } ?? false",
         1,
     );
     assert_ne!(post_lift_seed_src, nav_src);
@@ -717,7 +719,10 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
     )?;
     let bars_motion_seed = bar_seed(
         "bars-motion-seed",
-        &["!keys.isEmpty || nav.transitionCoordinator != nil"],
+        &[
+            "nav.transitionCoordinator != nil",
+            "!keys.isEmpty && !modals.resizingSheet",
+        ],
     )?;
     let bars_push_seed = bar_seed(
         "bars-push-seed",
@@ -798,6 +803,18 @@ fn modal_page_sheet_reports_container_bounds_across_presentation_and_detent_resi
                     .iter()
                     .any(|f| f == "teardown retained the inspector"),
                 "{teardown:?}"
+            );
+            let editor = run_probe(&mut device, &editor_seed, &["--only=collapse"])?;
+            assert!(
+                editor.iter().any(|f| f == "inspector transfer lost focus"),
+                "detaching the focused inspector escaped the edit check: {editor:?}"
+            );
+            let keyboard = run_probe(&mut device, &keyboard_seed, &["--only=collapse"])?;
+            assert!(
+                keyboard
+                    .iter()
+                    .any(|f| f == "inspector keyboard stayed suspended"),
+                "suspended sheet keyboard escaped the edit check: {keyboard:?}"
             );
             let fill = run_probe(&mut device, &fill_seed, &["--only=collapse"])?;
             assert!(

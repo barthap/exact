@@ -49,27 +49,90 @@ fn read_u64(bytes: &[u8], off: &mut usize) -> u64 {
 }
 
 #[test]
-fn single_line_labels_select_android_typography_without_a_font_or_line_height() {
-    for style in [r#"white-space="nowrap""#, "line-clamp=1"] {
-        let source = format!("component App:\n  view:\n    text \"a label\" {style}\n");
-        assert!(
-            exact_core_link::plan_uses_android_typography(&contract::compile(&source).unwrap()),
+fn plain_labels_select_android_typography_without_a_font_or_line_height() {
+    for (style, typography) in [
+        (r#"white-space="nowrap""#, true),
+        ("line-clamp=1", true),
+        (r#"text-decoration="line-through""#, true),
+        (r#"text-decoration-line="underline""#, true),
+        (r#"text-decoration="none""#, false),
+        (r#"text-decoration-line=(on ? "underline" : "none")"#, true),
+    ] {
+        let source =
+            format!("component App:\n  state on = false\n  view:\n    text \"a label\" {style}\n");
+        let plan = contract::compile(&source).unwrap();
+        assert_eq!(
+            exact_core_link::plan_uses_android_typography(&plan),
+            typography,
             "{style}"
         );
+        assert!(!exact_core_link::plan_uses_paragraphs(&plan), "{style}");
+    }
+}
+
+#[test]
+fn alphabetic_end_uses_the_last_visible_baseline() {
+    let source = r#"component App:
+  view:
+    column text-box-edge="text alphabetic":
+      view position="relative" width=320 height=180:
+        view position="absolute" left=0 right=0 top=160 height=1 background-color="blue" testId="rule"
+        text "Daily goal" position="absolute" left=112 right=112 bottom=20 font-size="28px" text-align="center" text-box="trim-end text alphabetic" testId="caption"
+        text "74" position="absolute" left=8 width=96 bottom=20 font-size="28px" text-align="center" text-box="trim-end text alphabetic" testId="number"
+      text "Daily goal" width=160 font-size=40 testId="plain"
+      text "Daily goal" width=160 font-size=40 text-box-trim="trim-end" testId="wrapped"
+      text "Daily goal" width=240 font-size=40 text-box-trim="trim-end" testId="wide"
+      text "Daily goal" width=96 font-size=40 text-box-trim="trim-end" line-clamp=2 testId="limited"
+"#;
+    let mut session = Session::boot(
+        &compile_plan(source),
+        1,
+        Viewport {
+            width: 390.,
+            height: 844.,
+            font: 16.,
+        },
+        SafeAreaInsets::default(),
+        FixedMeasure,
+    )
+    .unwrap();
+    let mut mirror = wire::Mirror::default();
+    mirror.apply(&session.take_and_acknowledge_delta().unwrap());
+    let frame = |id| mirror.nodes[&mirror.by_test_id(id).unwrap()].frame;
+    let trim = cfg!(any(exact_text_box, not(exact_native)));
+    // FixedMeasure puts the first baseline at the font size and advances 1.25 em.
+    let rule = frame("rule")[1];
+    assert_eq!(rule, 160.);
+    for (id, baseline) in [("caption", 28. + 35.), ("number", 28.)] {
+        let [_, top, width, height] = frame(id);
+        assert_eq!(width, 96.);
+        assert_eq!(top + height, rule);
+        assert_eq!(top + baseline, if trim { rule } else { rule - 7. }, "{id}");
+    }
+    let descent = if trim { 10. } else { 0. };
+    for (id, height) in [
+        ("plain", 100.),
+        ("wrapped", 100. - descent),
+        ("wide", 50. - descent),
+        ("limited", 100. - descent),
+    ] {
+        assert_eq!(frame(id)[3], height, "{id}");
     }
 }
 
 #[cfg(exact_typography)]
 #[test]
-fn spacing_reaches_the_canvas_and_clears_on_a_style_only_update() {
+fn spacing_and_decoration_reach_the_canvas_and_clear_on_style_only_updates() {
     let plan = compile_plan(
         r#"component App:
-  state spaced = true
+  state styled = true
   action clear:
-    spaced = false
+    styled = false
   view:
     column:
-      text("SPACED OUT", font-size=18, letter-spacing=(spaced ? 6 : 0), line-clamp=2)
+      text("SPACED OUT", font-size=18, letter-spacing=(styled ? 6 : 0), line-clamp=2)
+      text "Old price" text-decoration="line-through"
+      text "Sale" text-decoration-line=(styled ? "underline" : "none")
       button("Clear", press=clear, letter-spacing=-0.5)
 "#,
     );
@@ -83,15 +146,25 @@ fn spacing_reaches_the_canvas_and_clears_on_a_style_only_update() {
     let mut mirror = wire::Mirror::default();
     mirror.apply(&session.take_and_acknowledge_delta().unwrap());
     let text = find_text_node(&session, "SPACED OUT").unwrap();
+    let price = find_text_node(&session, "Old price").unwrap();
+    let sale = find_text_node(&session, "Sale").unwrap();
     let caption = find_text_node(&session, "Clear").unwrap();
     let button = mirror.nodes[&caption].parent;
     assert_eq!(mirror.nodes[&text].letter_spacing, 6.);
     assert_eq!(mirror.nodes[&text].max_lines, 2);
     assert_eq!(mirror.nodes[&caption].letter_spacing, -0.5);
+    let (strike, underline) = if cfg!(exact_text_decoration) {
+        (8, 4)
+    } else {
+        (0, 0)
+    };
+    assert_eq!(mirror.nodes[&price].text_flags & 0x0c, strike);
+    assert_eq!(mirror.nodes[&sale].text_flags & 0x0c, underline);
     let rev = session.snapshot().header.revision;
     assert!(session.press(rev, button, mirror.nodes[&button].generation, 1));
     mirror.apply(&session.take_and_acknowledge_delta().unwrap());
     assert_eq!(mirror.nodes[&text].letter_spacing, 0.);
+    assert_eq!(mirror.nodes[&sale].text_flags & 0x0c, 0);
 }
 
 #[cfg(exact_typography)]

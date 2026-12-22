@@ -229,6 +229,25 @@ fn seeded_preview_only_reads_small_text_on_the_current_page() {
     assert!(folder.text(&current).is_err());
 }
 
+#[cfg(windows)]
+#[test]
+fn seeded_numbered_files_follow_shell_order_before_paging() {
+    let dir = tempfile::tempdir().unwrap();
+    for i in 1..=PAGE + 2 {
+        fs::write(dir.path().join(format!("Day {i}.md")), "walk").unwrap();
+    }
+    let mut folder = Folder::open(dir.path()).unwrap();
+    let (_, names) = folder.names("", "DAY", false, false).unwrap();
+    assert_eq!(names[1], "Day 2.md");
+    assert_eq!(names[9], "Day 10.md");
+    let last = folder.read("", 0, "", false, false, "Day 129.md").unwrap();
+    assert_eq!(last.page, 1);
+    assert_eq!(last.entries[0].name, "Day 129.md");
+    let back = folder.read("", 1, "walk", true, true, "").unwrap();
+    assert_eq!(back.entries[0].name, "Day 2.md");
+    assert_eq!(back.entries[1].name, "Day 1.md");
+}
+
 #[test]
 fn seeded_text_search_matches_complete_lines_in_small_local_files_only() {
     let dir = tempfile::tempdir().unwrap();
@@ -340,9 +359,7 @@ fn seeded_open_a_local_folder_without_following_a_junction() {
     assert!(Folder::open(&link).is_err());
 }
 
-fn press(display: &mut exact_windows::Display<DirectoryCalls>, name: &str) {
-    use exact_windows::Input;
-    let show = |frame, _| Ok(frame);
+fn point(display: &exact_windows::Display<DirectoryCalls>, name: &str) -> (i32, i32) {
     let node = display
         .host
         .find(name)
@@ -356,7 +373,13 @@ fn press(display: &mut exact_windows::Display<DirectoryCalls>, name: &str) {
         .find(|c| c.node == node)
         .unwrap()
         .rect;
-    let (x, y) = (button.x + 8, button.y + 8);
+    (button.x + 8, button.y + 8)
+}
+
+fn press(display: &mut exact_windows::Display<DirectoryCalls>, name: &str) {
+    use exact_windows::Input;
+    let show = |frame, _| Ok(frame);
+    let (x, y) = point(display, name);
     display.dispatch(Input::Down(x, y), show).unwrap();
     display.dispatch(Input::Up(x, y), show).unwrap();
 }
@@ -1080,11 +1103,15 @@ fn seeded_large_folder_bounds_the_page_and_renders_on_answer() {
         Some("Breakfast")
     );
     let mut order_reached = false;
-    for _ in 0..6 {
+    let mut largest_reached = false;
+    let mut newest_reached = false;
+    for _ in 0..8 {
         key(&mut display, "Tab", plain, false);
+        newest_reached |= display.host.focus() == Some(display.host.find("newest").unwrap());
+        largest_reached |= display.host.focus() == Some(display.host.find("largest").unwrap());
         order_reached |= display.host.focus() == Some(display.host.find("order").unwrap());
     }
-    assert!(order_reached);
+    assert!(order_reached && largest_reached && newest_reached);
     assert_eq!(
         key(&mut display, "Enter", plain, false).as_deref(),
         Some("Tea")

@@ -14,6 +14,14 @@ use exact_loader::Loader;
 use exact_scene::{FieldHints, Gesture, NativeEvent};
 use exact_scene::{Snapshot, Target};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+#[cfg(exact_rust_sources)]
+use {
+    exact_core_engine::{
+        sources::{IssuedSources, SourceResult, SourceSession, SourceTurn},
+        Capability,
+    },
+    exact_engine_api::{Call, Ticket},
+};
 
 mod core_engine;
 #[cfg(any(not(exact_core_product), exact_clock))]
@@ -152,6 +160,8 @@ pub struct Session {
     shown_identity: exact_engine_api::ShownIdentity,
     loader: Loader<<ActiveEngine as Engine>::Capability>,
     transport: QueueTransport,
+    #[cfg(exact_rust_sources)]
+    issued_sources: IssuedSources,
     #[cfg(all(target_os = "android", feature = "clipboard-writer"))]
     clipboard: clipboard::Writes,
     #[cfg(exact_android_open_url)]
@@ -237,6 +247,9 @@ pub struct BootInputs<'a> {
     pub material: Option<exact_core::style_ir::BodyFont>,
     pub kept: Option<&'a [u8]>,
     pub ibc: Option<Vec<u8>>,
+    /// Names in the order used by the calling application's Rust provider.
+    #[cfg(exact_rust_sources)]
+    pub rust_sources: &'a [&'a str],
     #[cfg(any(exact_wall_clock, not(exact_core_product)))]
     pub wall_clock: Option<WallClockSample>,
 }
@@ -244,17 +257,53 @@ pub struct BootInputs<'a> {
 #[cfg(all(exact_rust_sources, any(feature = "ibex-carrier", exact_local_calls)))]
 compile_error!("only one carrier may drain app sources");
 
-impl Session {
-    /// Run a linked Rust provider on the owner thread before taking a delta.
-    /// Return true after delivering replies to run their effects before the next drain.
-    #[cfg(exact_rust_sources)]
-    pub fn drive_sources(&mut self, mut pump: impl FnMut(&mut ActiveEngine) -> bool) {
-        self.drain_engine();
-        while pump(&mut self.engine) {
-            self.drain_engine();
+/// Supply the JNI launcher's fixed registration from the embedding crate.
+/// Link the application and host with the same Rust toolchain.
+#[cfg(exact_rust_sources)]
+#[macro_export]
+macro_rules! register_rust_sources {
+    ($names:expr) => {
+        #[unsafe(no_mangle)]
+        pub fn exact_android_rust_sources() -> &'static [&'static str] {
+            &$names
         }
-    }
+    };
+}
 
+#[cfg(exact_rust_sources)]
+impl Session {
+    fn sources(&mut self) -> SourceTurn<'_, ActiveEngine> {
+        self.issued_sources.turn(&mut self.engine, None)
+    }
+}
+
+#[cfg(exact_rust_sources)]
+impl SourceSession for Session {
+    fn take_source_calls(&mut self, now_ms: u64) -> Vec<Call<Capability>> {
+        self.drain_engine();
+        self.pump_loader(now_ms);
+        self.sources().take_source_calls(now_ms)
+    }
+    fn take_source_cancels(&mut self) -> Vec<Ticket> {
+        self.drain_engine();
+        self.sources().take_source_cancels()
+    }
+    fn complete_source(&mut self, cap: &Capability, result: SourceResult, now_ms: u64) -> Verdict {
+        self.drain_engine();
+        let verdict = self.sources().complete_source(cap, result, now_ms);
+        self.drain_engine();
+        self.pump_loader(now_ms);
+        verdict
+    }
+    fn publish_surface(&mut self, name: &str, json: &str) -> Verdict {
+        self.engine.publish_surface(name, json)
+    }
+    fn source_slot(&self, name: &str) -> Option<&exact_plan::Value> {
+        self.engine.source_slot(name)
+    }
+}
+
+impl Session {
     #[inline]
     fn engine(&self) -> &ActiveEngine {
         &self.engine
@@ -361,22 +410,21 @@ impl Session {
         insets: SafeAreaInsets,
         inputs: BootInputs<'_>,
     ) -> Result<Self, String> {
-        let BootInputs { kept, ibc, .. } = inputs;
+        #[cfg(not(feature = "ibex-carrier"))]
+        core_engine::refuse_unlinked_ibc(&engine, &inputs)?;
         #[cfg(any(exact_wall_clock, not(exact_core_product)))]
         let wall_clock = wall_clock::launch_facts(&mut engine, inputs.wall_clock);
         #[cfg(exact_material_type)]
         engine.stage_window_font(inputs.material);
         #[cfg(feature = "ibex-carrier")]
-        let carrier = core_engine::open_ibc_carrier(&engine, ibc)?;
-        #[cfg(not(feature = "ibex-carrier"))]
-        core_engine::refuse_unlinked_ibc(&engine, ibc)?;
+        let carrier = core_engine::open_ibc_carrier(&engine, inputs.ibc)?;
         #[cfg(exact_native)]
         if insets != SafeAreaInsets::default() {
             let _ = engine.resize_with_insets(viewport, insets);
         }
         #[cfg(not(exact_native))]
         let _ = (viewport, insets);
-        match kept.filter(|b| !b.is_empty()) {
+        match inputs.kept.filter(|b| !b.is_empty()) {
             Some(bytes) => engine
                 .open_kept("/", bytes)
                 .map_err(|error| format!("open_kept /: {error:?}"))?,
@@ -433,6 +481,8 @@ impl Session {
             shown_identity,
             loader: Loader::new(BODY_CEILING),
             transport: QueueTransport::new(),
+            #[cfg(exact_rust_sources)]
+            issued_sources: IssuedSources::default(),
             #[cfg(all(target_os = "android", feature = "clipboard-writer"))]
             clipboard: Default::default(),
             #[cfg(exact_android_open_url)]
@@ -981,4 +1031,42 @@ fn style_warning(action: &str, reason: &str) -> Option<String> {
     };
     let action = action.replace(['\0', '\r', '\n'], " ");
     Some(format!("{action} refused. {repair}"))
+}
+
+/// Bit 6 is field-only on inputs. Images use it to request the file dimensions.
+pub const FLAG_IMAGE_SIZE: u32 = exact_scene::flag::FIELDLITERAL;
+
+#[cfg(all(
+    exact_canvas_images,
+    any(exact_android_image_sizes, not(target_os = "android"))
+))]
+impl Session {
+    /// Each record is five little-endian words and the UTF-8 source they name.
+    /// Validate the whole frame before handing it to layout in one turn.
+    pub fn image_sizes(&mut self, revision: u64, bytes: &[u8]) -> Verdict {
+        let mut sizes = Vec::new();
+        let mut rest = bytes;
+        while !rest.is_empty() {
+            let Some((header, tail)) = rest.split_first_chunk::<20>() else {
+                return Verdict::AppRefused;
+            };
+            let word = |i: usize| u32::from_le_bytes(header[i..i + 4].try_into().unwrap());
+            let count = word(16);
+            let Some(next) = tail.get(count as usize..) else {
+                return Verdict::AppRefused;
+            };
+            sizes.push(exact_scene::NaturalImageSize {
+                session: self.snapshot.header.session,
+                revision,
+                node: word(0),
+                generation: word(4),
+                source_offset: (bytes.len() - tail.len()) as u32,
+                source_count: count,
+                width: word(8) as f32,
+                height: word(12) as f32,
+            });
+            rest = next;
+        }
+        self.engine.image_sizes_raw(&self.snapshot, &sizes, bytes)
+    }
 }

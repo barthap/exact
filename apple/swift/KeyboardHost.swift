@@ -71,13 +71,6 @@ final class KeyboardHost: NSObject {
       Self.revealInsertionPoint(input, in: session)
     }
 
-    static func revealCaret(
-      in scroll: UIScrollView, owner: SessionView, previous: CGFloat?, clearance: CGFloat
-    ) {
-      guard previous != clearance else { return }
-      revealCaret(in: scroll, owner: owner)
-    }
-
     // Ignore the text view tracking its own selection tap. Enclosing scrolls still take priority.
     private static func isScrolling(_ input: UIView) -> Bool {
       sequence(first: input, next: { $0.superview }).dropFirst().contains { view in
@@ -86,10 +79,15 @@ final class KeyboardHost: NSObject {
       }
     }
 
-    fileprivate static func revealCaret(in scroll: UIScrollView, owner: SessionView) {
-      guard let window = scroll.window, window.isKeyWindow,
-        !window.isHidden, let screen = window.rootViewController as? ScreenController,
-        let input = attached(to: screen)?.activeEditor(in: window) as? (UIView & UITextInput),
+    static func revealCaret(
+      in scroll: UIScrollView, owner: SessionView, previous: CGFloat? = nil,
+      clearance: CGFloat? = nil
+    ) {
+      guard clearance == nil || previous != clearance,
+        let window = scroll.window, window.isKeyWindow, !window.isHidden,
+        let screen = window.rootViewController as? ScreenController,
+        let input = attached(to: screen)?.activeEditor(in: window, search: clearance != nil)
+          as? (UIView & UITextInput),
         input.isDescendant(of: scroll), owns(input, in: owner), !nativeSearchField(input),
         !isScrolling(input)
       else { return }
@@ -102,6 +100,9 @@ final class KeyboardHost: NSObject {
         let host = attached(to: screen),
         let id = UInt32(exactly: input.tag), owner.views[id] === input, !nativeSearchField(input)
       else { return }
+      // Remember the editing field even without a software keyboard.
+      // A shorter list can then check focus without searching the window.
+      if host.editor !== input { host.editor = input }
       if host.laidOutMinY != nil {
         #if VIEWPORT
           guard !isScrolling(input) else { return }
@@ -323,8 +324,9 @@ final class KeyboardHost: NSObject {
     return input.isDescendant(of: view)
   }
 
-  private func activeEditor(in window: UIWindow) -> UIView? {
+  private func activeEditor(in window: UIWindow, search: Bool = true) -> UIView? {
     if let editor, editor.window === window, editor.isFirstResponder { return editor }
+    guard search else { return nil }
     editor = Self.firstResponder(in: window)
     return editor
   }
@@ -458,18 +460,21 @@ final class KeyboardHost: NSObject {
   }
 
   static func overlapRect(in host: UIView) -> CGRect? {
-    guard let screenRect = observer(for: host)?.observedFrame else { return nil }
+    guard let source = observer(for: host), let screenRect = source.observedFrame,
+      let root = source.controller?.viewIfLoaded
+    else { return nil }
     guard !screenRect.isEmpty else { return .zero }
     let local =
-      host.window.map { host.convert(screenRect, from: $0.screen.coordinateSpace) }
-      ?? host.convert(screenRect, from: nil)
-    // A narrow floating keyboard can cross the bottom without blocking the whole window.
-    let safe = host.bounds.inset(by: host.safeAreaInsets)
+      root.window.map { root.convert(screenRect, from: $0.screen.coordinateSpace) }
+      ?? root.convert(screenRect, from: nil)
+    // A floating keyboard can span a child without docking in the window.
+    let safe = root.bounds.inset(by: root.safeAreaInsets)
     guard (local.origin.x + local.origin.y + local.size.width + local.size.height).isFinite,
       local.minX <= safe.minX + 1, local.maxX >= safe.maxX - 1,
-      local.maxY >= host.bounds.maxY - 1
+      local.maxY >= root.bounds.maxY - 1
     else { return .zero }
-    let overlap = host.bounds.intersection(local)
+    let frame = root === host ? local : host.convert(local, from: root)
+    let overlap = host.bounds.intersection(frame)
     return overlap.isNull || overlap.isEmpty ? .zero : overlap
   }
 }
@@ -485,9 +490,7 @@ final class KeyboardHost: NSObject {
   }
 
   @MainActor func revealResizedEditor(_ scroll: UIScrollView, in owner: SessionView) {
-    guard endsAtKeyboard(scroll), let id = UInt32(exactly: scroll.tag),
-      owner.views[id] === scroll, owner.scrollInsets.applied[id]?.keyboard != true
-    else { return }
+    guard let id = UInt32(exactly: scroll.tag), owner.views[id] === scroll else { return }
     KeyboardHost.revealCaret(in: scroll, owner: owner)
   }
 

@@ -18,6 +18,8 @@ use windows_sys::{
     },
 };
 
+#[cfg(feature = "button-access")]
+pub(super) mod access;
 #[cfg(feature = "post-attention")]
 pub(crate) mod attention;
 #[cfg(feature = "before-unload")]
@@ -244,6 +246,8 @@ unsafe fn client_size(hwnd: HWND) -> Result<(u32, u32), String> {
 pub(super) type Drag = std::sync::Arc<std::sync::Mutex<Option<i32>>>;
 
 struct Port {
+    #[cfg(feature = "button-access")]
+    access: Option<access::Provider>,
     #[cfg(feature = "slider")]
     drag: std::cell::RefCell<Drag>,
     #[cfg(feature = "before-unload")]
@@ -264,6 +268,8 @@ struct Port {
 impl Drop for Port {
     fn drop(&mut self) {
         unsafe { SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, 0) };
+        #[cfg(feature = "button-access")]
+        drop(self.access.take());
         #[cfg(feature = "fields")]
         if self.children[0].get().is_some() {
             unsafe {
@@ -349,6 +355,8 @@ unsafe fn pump<C: crate::Sources>(hwnd: HWND, app: App<C>) -> Result<(), String>
     #[cfg(feature = "before-unload")]
     let (guard, decisions) = closing::pair(app.program.guarded);
     let port = Box::new(Port {
+        #[cfg(feature = "button-access")]
+        access: access::provider::<C>(),
         #[cfg(feature = "slider")]
         drag: Default::default(),
         #[cfg(feature = "before-unload")]
@@ -466,6 +474,12 @@ unsafe fn handle(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LR
     if sender.is_null() {
         return DefWindowProcW(hwnd, message, wparam, lparam);
     }
+    #[cfg(feature = "button-access")]
+    if hwnd == (*sender).hwnd {
+        if let Some(result) = access::handle(&*sender, message, wparam, lparam) {
+            return result;
+        }
+    }
     #[cfg(feature = "post-attention")]
     if hwnd == (*sender).hwnd
         && matches!(
@@ -582,7 +596,11 @@ unsafe fn handle(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LR
         #[cfg(feature = "copy-text")]
         let event = {
             let mut event = event;
-            if matches!(input, Input::Up(..) | Input::Stroke(_, _, false)) && foreground() {
+            if matches!(
+                input,
+                Input::Up(..) | Input::MouseUp(..) | Input::Stroke(_, _, false)
+            ) && foreground()
+            {
                 event.press = Some(targets.copies.lock().unwrap().interval());
             }
             event
@@ -658,7 +676,14 @@ unsafe fn handle(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LR
             }
         }
         WM_LBUTTONUP => {
-            post(Input::Up(x, y));
+            const MK_SHIFT: usize = 0x0004;
+            const MK_CONTROL: usize = 0x0008;
+            let held = Held {
+                shift: wparam & MK_SHIFT != 0,
+                control: wparam & MK_CONTROL != 0,
+                ..modifiers()
+            };
+            post(Input::MouseUp(x, y, held));
             if GetCapture() == hwnd {
                 ReleaseCapture();
             }
@@ -973,14 +998,19 @@ fn engine<C: crate::Sources>(
                             .is_some_and(|meta| meta.semantic_tag.as_deref() != Some("audio"))
                     });
                 // A clock repaint changes the revision stamped on queued controls.
-                if C::MEDIA_TIME && pending.is_none() {
+                let timed = C::MEDIA_TIME || C::MEDIA_RATE;
+                if timed && pending.is_none() {
                     pending = rx.try_recv().ok();
                 }
-                let idle = C::MEDIA_TIME && pending.is_none() && !display.host.pointer_pressed();
+                let idle = timed && pending.is_none() && !display.host.pointer_pressed();
                 let volume = track.and_then(|t| companion.audio_volume.get(&t.node).copied());
-                if let (Some(track), Some(event)) =
-                    (track, player.update(track, volume, video, minimized, idle))
-                {
+                let rate = track
+                    .filter(|_| C::MEDIA_RATE)
+                    .map(|t| companion.audio_rate.get(&t.node).copied().unwrap_or(1.));
+                if let (Some(track), Some(event)) = (
+                    track,
+                    player.update(track, volume, rate, video, minimized, idle),
+                ) {
                     display.host.audio_event(&track.clone(), event)?;
                     pending.get_or_insert_with(|| targets.capture(Input::Tick));
                 }

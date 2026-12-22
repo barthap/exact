@@ -642,7 +642,14 @@ unsafe fn boot_inputs(
     let material = window_font(env, font)?;
     #[cfg(exact_material_type)]
     let font = material.points();
+    #[cfg(exact_rust_sources)]
+    unsafe extern "Rust" {
+        // The embedding crate defines this symbol with register_rust_sources!.
+        fn exact_android_rust_sources() -> &'static [&'static str];
+    }
     let inputs = crate::BootInputs {
+        #[cfg(exact_rust_sources)]
+        rust_sources: exact_android_rust_sources(),
         kept: (!kept.is_empty()).then_some(kept),
         ibc: ibc.map(|_| code),
         #[cfg(exact_material_type)]
@@ -1219,3 +1226,22 @@ pub unsafe extern "system" fn Java_exact_android_OpenUrlNative_take(
     urls.clear();
     result
 }
+
+#[cfg(all(
+    exact_canvas_images,
+    any(exact_android_image_sizes, not(target_os = "android"))
+))]
+session_jni!(Java_exact_android_images_ImageNative_report(
+    env, session: &mut Session,
+    revision: JLong,
+    batch: JByteArray,
+) -> JBoolean, fallback(0) {
+    use exact_engine_api::Verdict;
+    let Some(bytes) = read_byte_array(env, batch) else {
+        return 0;
+    };
+    u8::from(matches!(
+        session.image_sizes(revision as u64, &bytes),
+        Verdict::Accepted | Verdict::Idle | Verdict::Dropped
+    ))
+});

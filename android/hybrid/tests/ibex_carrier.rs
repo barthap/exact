@@ -1,6 +1,11 @@
 //! Integration & P9 opt-in tests for precompiled `app.ibc` (`ibex-carrier`) on `android/hybrid`.
 
+#[cfg(exact_rust_sources)]
+mod wire;
+
 use exact_android::{FixedMeasure, Session};
+#[cfg(exact_rust_sources)]
+use exact_core_engine::sources::SourceSession;
 use exact_engine_api::{SafeAreaInsets, Viewport};
 
 fn viewport() -> Viewport {
@@ -82,59 +87,89 @@ fn without_ibex_reject_bytecode_and_require_exactly_the_linked_sources() {
         .expect("any Some(ibc) must fail closed without ibex-carrier feature");
         assert!(err.contains("ibex-carrier"), "{err}");
     }
-    let src_plan = contract::compile(
-        "type Out = { msg: string }\ncomponent App\n  resource r = greet(\"world\") as shape Out else empty()\n  view\n    text r.msg\n",
-    )
-    .expect("compile app-source contract")
-    .encode();
-    let boot = Session::boot(
+    let source = "type Out = { msg: string }\ncomponent App\n  resource r = greet(\"world\") as shape Out else empty()\n  view\n    text r.msg\n";
+    let src_plan = contract::compile(source).unwrap().encode();
+    let error = Session::boot(
         &src_plan,
         1,
         viewport(),
         SafeAreaInsets::default(),
         FixedMeasure,
-    );
+    )
+    .err()
+    .expect("no carrier registered");
+    #[cfg(not(exact_rust_sources))]
+    assert!(error.contains("ibex-carrier"));
     #[cfg(exact_rust_sources)]
     {
-        use exact_engine_api::{Calls, Engine, Reply, Verdict};
-        const LINKED: &[&str] = &include!(env!("EXACT_ANDROID_SOURCES"));
-        if LINKED != ["greet"] {
-            assert!(boot.is_err());
-            return;
+        use exact_engine_api::Verdict;
+        assert!(error.contains("sources differ"));
+        let other = contract::compile(&source.replace("greet", "welcome"))
+            .unwrap()
+            .encode();
+        let open = |bytes: &[u8], rust_sources: &[&str]| {
+            let inputs = exact_android::BootInputs {
+                rust_sources,
+                ..Default::default()
+            };
+            Session::boot_with_inputs(
+                bytes,
+                1,
+                viewport(),
+                SafeAreaInsets::default(),
+                FixedMeasure,
+                inputs,
+            )
+        };
+        for bad in [
+            open(&plan, &["greet"]),
+            open(&src_plan, &["welcome"]),
+            open(&other, &["greet"]),
+            open(&src_plan, &["greet", "welcome"]),
+        ] {
+            assert!(bad.err().unwrap().contains("sources differ"));
         }
-        let mut session = boot.unwrap();
-        let mut delivered = false;
-        session.drive_sources(|engine| {
-            let calls = engine.take_calls();
-            if delivered {
-                assert!(calls.is_empty());
-                return false;
-            }
+        let first = open(&src_plan, &["greet"]).unwrap();
+        let second = open(&other, &["welcome"]).unwrap();
+        for (mut session, name, answer) in [
+            (first, "greet", "hello"),
+            (second, "welcome", "good morning"),
+        ] {
+            let calls = session.take_source_calls(10);
             let [call] = calls.as_slice() else {
                 panic!("expected one call")
             };
-            let value = exact_plan::Value::record(vec![exact_plan::Value::str("hello")]);
-            let reply = Reply::Called(Ok(value.to_bytes()));
-            assert_eq!(engine.deliver(&call.capability, reply), Verdict::Accepted);
-            assert!(!engine.accepts_reply(&call.capability));
-            delivered = true;
-            true
-        });
-        assert!(delivered);
-        assert!(session.take_and_acknowledge_delta().is_some());
-        let snapshot = session.snapshot();
-        assert!(snapshot.all_reading_order().into_iter().any(|id| snapshot
-            .row::<exact_scene::Text>(id)
-            .is_some_and(|(_, text)| text == "hello")));
+            assert_eq!(call.source, name);
+            let value = exact_plan::Value::record(vec![exact_plan::Value::str(answer)]);
+            let complete = |session: &mut Session| {
+                session.complete_source(&call.capability, Ok(value.to_bytes()), 10)
+            };
+            assert_eq!(complete(&mut session), Verdict::Accepted);
+            assert_eq!(complete(&mut session), Verdict::Consumed);
+            assert!(session.take_source_calls(10).is_empty());
+            assert!(session.take_source_cancels().is_empty());
+            let mut view = wire::Mirror::default();
+            view.apply(session.take_delta().unwrap());
+            let snapshot = session.snapshot();
+            assert!(view.reachable().into_iter().any(|id| {
+                let node = &view.nodes[&id];
+                node.text == answer
+                    && snapshot.item(id).unwrap().node.generation == node.generation
+                    && snapshot
+                        .row::<exact_scene::Text>(id)
+                        .is_some_and(|(_, text)| text == answer)
+            }));
+            assert!(session.acknowledge_in_flight());
+        }
     }
-    #[cfg(not(exact_rust_sources))]
-    assert!(boot.err().unwrap().contains("ibex-carrier"));
 }
 
-#[cfg(feature = "ibex-carrier")]
-mod ibex_runtime_tests {
+#[cfg(any(exact_rust_sources, feature = "ibex-carrier"))]
+mod source_runtime_tests {
     use super::*;
+    #[cfg(feature = "ibex-carrier")]
     use exact_android::window::AndroidApp;
+    #[cfg(feature = "ibex-carrier")]
     use exact_js_ibex_compile::compile_module;
     use exact_scene::{Kind, Snapshot, Text};
 
@@ -157,6 +192,7 @@ component NotesApp:
       text `Words: ${summary.words}`
 "#;
 
+    #[cfg(feature = "ibex-carrier")]
     const NOTES_TS: &str = r#"
 let turnLeak = 0;
 export function summarizeNote(query: string): { title: string; words: number } {
@@ -188,6 +224,7 @@ export function summarizeNote(query: string): { title: string; words: number } {
         panic!("switch button not found");
     }
 
+    #[cfg(feature = "ibex-carrier")]
     #[test]
     fn long_list_recipe_loads_all_three_pages_across_fresh_calls() {
         let recipe = include_str!("../../../contract/reference/docs/recipes/long-lists.md");
@@ -238,6 +275,7 @@ export function summarizeNote(query: string): { title: string; words: number } {
             .any(|s| s == "Product 1"));
     }
 
+    #[cfg(feature = "ibex-carrier")]
     #[test]
     fn session_drives_precompiled_ibex_calls_on_boot_and_events_end_to_end() {
         let plan = contract::compile(NOTES_CONTRACT)
@@ -308,6 +346,7 @@ export function summarizeNote(query: string): { title: string; words: number } {
         );
     }
 
+    #[cfg(feature = "ibex-carrier")]
     #[test]
     fn corrupt_empty_or_missing_ibc_fails_closed_at_boot() {
         let plan = contract::compile("component App\n  view\n    text \"hello\"\n")
@@ -360,7 +399,7 @@ export function summarizeNote(query: string): { title: string; words: number } {
     }
 
     #[test]
-    fn http_to_ibex_to_http_chain_pumps_without_extra_events() {
+    fn http_to_source_to_http_chain_pumps_without_extra_events() {
         const CHAIN_CONTRACT: &str = r#"
 type Box = { value: string }
 
@@ -372,29 +411,39 @@ source fetchDetail(slug: string) -> Box:
 
 component ChainApp:
   resource seed = fetchSeed() as shape Box else empty()
-  resource slug = makeSlug(seed.value) when seed.value != "" as shape Box else empty()
+  resource slug = greet(seed.value) when seed.value != "" as shape Box else empty()
   resource detail = fetchDetail(slug.value) when slug.value != "" as shape Box else empty()
   view:
     column:
       text `Detail: ${detail.value}`
 "#;
+        #[cfg(feature = "ibex-carrier")]
         const CHAIN_TS: &str = r#"
-export function makeSlug(seed: string): { value: string } {
+export function greet(seed: string): { value: string } {
   return { value: seed ? seed.trim().toUpperCase() : "" };
 }
 "#;
         let plan = contract::compile(CHAIN_CONTRACT)
             .expect("compile chain contract")
             .encode();
-        let ibc = compile_module("app.ts", CHAIN_TS).expect("compile chain ts");
-        let mut session = Session::boot_with_kept_and_ibc(
+        let inputs = exact_android::BootInputs {
+            #[cfg(feature = "ibex-carrier")]
+            ibc: Some(
+                compile_module("app.ts", CHAIN_TS)
+                    .expect("compile chain ts")
+                    .bytes,
+            ),
+            #[cfg(exact_rust_sources)]
+            rust_sources: &["greet"],
+            ..Default::default()
+        };
+        let mut session = Session::boot_with_inputs(
             &plan,
             1,
             viewport(),
             SafeAreaInsets::default(),
             FixedMeasure,
-            None,
-            Some(ibc.bytes),
+            inputs,
         )
         .expect("boot chain session");
         let reqs1 = session.take_http_requests();
@@ -408,14 +457,26 @@ export function makeSlug(seed: string): { value: string } {
             br#"{"value":"alpha"}"#.to_vec(),
             10,
         ));
-        // Follow-on HTTP request released by the Ibex TS reply must be immediately queued
-        // without injecting any unrelated UI event.
+        #[cfg(exact_rust_sources)]
+        {
+            use exact_plan::Value;
+            let calls = session.take_source_calls(10);
+            let [call] = calls.as_slice() else {
+                panic!("expected one call")
+            };
+            assert_eq!(call.source, "greet");
+            assert_eq!(call.args, Value::list(vec![Value::str("alpha")]).to_bytes());
+            session.take_and_acknowledge_delta();
+            assert!(session.take_http_requests().is_empty());
+            let value = Value::record(vec![Value::str("ALPHA")]);
+            assert_eq!(
+                session.complete_source(&call.capability, Ok(value.to_bytes()), 15),
+                exact_engine_api::Verdict::Accepted
+            );
+        }
         let reqs2 = session.take_http_requests();
-        assert_eq!(
-            reqs2.len(),
-            1,
-            "HTTP -> Ibex -> HTTP must release follow-on HTTP request in the same turn"
-        );
+        assert_eq!(reqs2.len(), 1, "source reply must queue the detail request");
+        assert_eq!(reqs2[0].method, "GET");
         assert_eq!(reqs2[0].url, "https://api.example/items/ALPHA");
 
         assert!(session.complete_http(
@@ -433,6 +494,38 @@ export function makeSlug(seed: string): { value: string } {
         );
     }
 
+    #[cfg(exact_rust_sources)]
+    #[test]
+    fn switching_queries_cancels_only_the_revoked_worker_ticket() {
+        let plan = contract::compile(NOTES_CONTRACT).unwrap().encode();
+        let inputs = exact_android::BootInputs {
+            rust_sources: &["summarizeNote"],
+            ..Default::default()
+        };
+        let mut session = Session::boot_with_inputs(
+            &plan,
+            1,
+            viewport(),
+            SafeAreaInsets::default(),
+            FixedMeasure,
+            inputs,
+        )
+        .unwrap();
+        let [old]: [_; 1] = session.take_source_calls(1).try_into().unwrap();
+        assert!(session.take_and_acknowledge_delta().is_some());
+        let (id, generation) = button_id_and_gen(session.snapshot());
+        assert!(session.press(session.snapshot().header.revision, id, generation, 2));
+        let [new]: [_; 1] = session.take_source_calls(3).try_into().unwrap();
+        assert_ne!(old.capability.ticket(), new.capability.ticket());
+        assert_eq!(session.take_source_cancels(), [old.capability.ticket()]);
+        assert!(session.take_source_cancels().is_empty());
+        assert_eq!(
+            session.complete_source(&old.capability, Ok(Vec::new()), 4),
+            exact_engine_api::Verdict::Cancelled
+        );
+    }
+
+    #[cfg(feature = "ibex-carrier")]
     #[test]
     fn ibex_delivery_syncs_sibling_window_auth_epoch() {
         use exact_core_engine::ibex_carrier::drive_ibex_calls_with_fence;

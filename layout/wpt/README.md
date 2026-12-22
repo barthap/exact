@@ -39,9 +39,10 @@ checks the window, root client and scroll dimensions at every checker call.
 It then loads the converter's reading of the document. This keeps the same
 elements, attributes, text and scripts. The reading drops author sheets.
 Elements in the markup carry the converter's computed styles inline.
-Generated rules apply those styles to supported pseudo-elements and to
-flex columns the script creates. A rule also replays the grid width change
-described below. For every node each checker call visits,
+Checker selectors cannot depend on the `style` attribute, even after a script edit.
+Generated rules style supported pseudo-elements and
+[script-created flex boxes](flex-columns.md#replaying-constructed-boxes).
+Another rule replays a grid width change. For every node each call visits,
 the browser must compute the same boxes, client and scroll sizes,
 display, padding and margins in both documents, and must use every declaration
 of the reading. The expected widths and heights of both the border box and
@@ -109,7 +110,7 @@ refuse lost matches by name, and the ordinary replay names new matches.
   supply block display for `html body div p section article main header footer aside nav hgroup search figure figcaption form`,
   headings `h1` through `h6`, `pre`, `hr`, `fieldset` and `legend`,
   inline display for `span a code img canvas svg video`, for text-only
-  `label` elements, for `em` in the independent scrollport labels below,
+  `label` elements, for `strong` in paragraphs and `em` in scrollport labels,
   and for the unknown HTML elements `container item`,
   a forced break for `br` in the inline contexts below,
   and no box for `head style script title meta link`.
@@ -248,20 +249,10 @@ refuse lost matches by name, and the ordinary replay names new matches.
   Only the named logical box properties map to physical properties. The root
   must have zero margin and retain normal placement in the initial containing
   block. [CSS Values 4 §10](https://www.w3.org/TR/css-values-4/#calc-notation)
-- **Flex basis.** A basis can precede or follow the pair of flex factors.
-  Discard a static shorthand such as `flex: 1 0% 1` before the cascade
-  because the percentage splits the pair. A unitless zero can be a factor.
-  Refuse an invalid scripted assignment.
-
-  On an in-flow flex item, `flex-basis: stretch` fits the margin box to
-  the container's inner main size. The content size supplies the shrink
-  weight. In a 120 px row, an item with 20 px of margins and 20 px of
-  padding and borders starts with 80 px of content. Beside a 120 px item
-  with the same shrink factor, their final widths are 52 px and 48 px.
-  An indefinite main size makes the basis depend on content.
-  [Flexbox §7.1](https://www.w3.org/TR/css-flexbox-1/#flex-property) ·
-  [§7.2.3](https://www.w3.org/TR/css-flexbox-1/#flex-basis-property) ·
-  [CSS Sizing 4 §3.2](https://drafts.csswg.org/css-sizing-4/#stretch-fit-sizing)
+- **[Flex basis](flex-columns.md#flex-basis).** Keep the flex factors
+  together. On in-flow items, `content` measures the content even when
+  `auto` would use a preferred size. With `stretch`, fit the margin box
+  to the container's inner main size.
 - **Size containment.** A horizontal inline block directly under an
   unstyled body can use `contain: size`. An empty `div`, `span` or
   `button` may have a generated block. Keep the button's native font
@@ -570,17 +561,14 @@ refuse lost matches by name, and the ordinary replay names new matches.
   `document.fonts.ready` callback at either site. Inline `window.onload`
   assignments and `window.addEventListener("load", …)` accept a parameterless
   function or arrow block containing the same checks. Inline scripts and
-  `onload` attributes allow ASCII and the JavaScript line terminators U+2028
-  and U+2029. Named handlers cannot reuse the implicit `event` or `arguments`
-  bindings. Global functions must leave the checker, harness and browser
-  observer bindings intact. These include built-ins such as `Array` and
-  `Reflect`, the harness callbacks and the observer's
-  `add_completion_callback` registration. The optional
-  `setup({explicit_done:true})` must be inline after `testharness.js` and before checks.
-  No line terminator may stand between an arrow function's parameters and its
-  arrow. Exactly the last call in a static sequence completes the harness.
-  Linked scripts, imports and handlers discovered outside these forms can
-  enter the census and receive a refusal.
+  `onload` allow ASCII, U+2028 and U+2029. Named handlers must preserve
+  `event` and `arguments`. Global functions must preserve checker, harness
+  and observer bindings, including `Array`, `Reflect`, harness callbacks
+  and `add_completion_callback`. Allow one inline `setup({explicit_done:true})`
+  after `testharness.js` and before checks, alone or followed by a semicolon
+  and grid helpers. Refuse line breaks before an arrow. Only the last call
+  in a static sequence completes the harness. Other linked scripts, imports
+  and handlers can enter the census and receive a refusal.
   [HTML §13.2.7](https://html.spec.whatwg.org/multipage/parsing.html#the-end)
 - **Synchronous tests.** A final body script may call `test` with a block
   that reads a body offset, makes one edit by ID and calls `checkLayout`
@@ -615,21 +603,24 @@ refuse lost matches by name, and the ordinary replay names new matches.
   `auto-fit` tracks. Both browser documents run the original script.
   [CSS Grid 2 §7](https://www.w3.org/TR/css-grid-2/#grid-definition)
 
-  An initial check may precede the first edit. A helper may set
-  `grid-auto-flow` on a grid container or `order` on an in-flow grid item.
-  Either edit can move items even if all box sizes stay the same.
+  When a load handler edits tracks in stages, a grid can lack expectations
+  until its first edit. Every call must visit all grids and check each
+  edited grid. Require an unstyled root and body, class selectors in sheets
+  and only relatively positioned, nonfloating grids with zero margins as
+  visible body children. Reserve one line for progress after the first call.
+
+  An initial check may precede the first edit. Changing a grid's
+  `grid-auto-flow` or an in-flow item's `order` can move items without resizing.
   An invalid single identifier assigned to `grid-auto-flow` leaves its last
   value intact. CSS-wide keywords and unresolved values remain unsupported.
   Clearing `grid-template-areas` or `grid-auto-flow` requires an absent
-  original declaration. The entry function can call `done()` last, or a
-  fonts-ready callback can call it after the function returns. Count each
-  expanded write and check toward the 256-action limit. Refuse selectors
-  that read attributes or depend on later siblings. Helper writes can
-  change attributes and the harness can append a log before measuring.
-  Each checker selector must end in a class or an ID other than `#log`
-  so a later call cannot select the new log. Reserve the class prefix
-  `exact-before-` in markup, class replacements and checker selectors.
-  The browser reading uses those classes to apply each element's `::before` style.
+  original declaration. Call `done()` last in the entry function or in the
+  fonts-ready callback after it returns. Count expanded writes and checks
+  toward the 256-action limit. Helpers change attributes and the harness
+  can append a log, so refuse selectors that read attributes or depend on
+  later siblings. End each checker selector in a class or an ID other than
+  `#log`. Reserve the `exact-before-` prefix in markup, class replacements
+  and checker selectors for the reading's `::before` styles.
   Resolve logical declarations and script writes in the target's initial
   writing mode and direction. The reading stores physical edges and
   inherited values inline, so refuse changes to either setting.
@@ -940,7 +931,7 @@ refuse lost matches by name, and the ordinary replay names new matches.
   lets an item with a zero basis keep a zero client height even when its
   content needs an 18 px line.
 
-  [Nested flex columns](flex-columns.md) can use an intrinsic minimum
+  [Nested flex columns](flex-columns.md#nested-flex-columns) can use an intrinsic minimum
   with a zero basis. Preserve the text baseline of each one-character
   item and require every row to fit the body. A final body script can
   construct the columns before one synchronous class check. Replay
@@ -968,6 +959,11 @@ refuse lost matches by name, and the ordinary replay names new matches.
   the text unshaped only if all expectations measure border-box sizes in
   sibling subtrees or offsets from relatively positioned ancestors inside
   those subtrees. No check may measure the text block or its ancestors.
+  For a single static check, an unstyled paragraph directly under the body
+  may mix text with unstyled, text-only `strong` elements. Keep their
+  `bolder` weight in the browser reading because it can change line breaks.
+  A following `fit-content` block with a 100 px minimum width gives its
+  empty `fit-content` child a 100 px basis for `min-width: 100%`.
   Allow `visible`, `auto` or `scroll` overflow and scrollbar properties on
   the root. When the root has visible overflow on both axes, the body
   may use these declarations too.
@@ -1204,21 +1200,26 @@ refuse lost matches by name, and the ordinary replay names new matches.
   script edits and checks affected by the harness log. Both browser
   documents retain the spaces and separators.
 
-  A normal block directly inside the body can also group text-free inline
-  containers with fixed widths and heights. In that case every check must
-  measure the border-box size of a container or its direct child. This
-  excludes the block's own height, which depends on wrapping.
+  A block in the body can group text-free inline containers with fixed
+  sizes. Check only their border-box sizes or those of their direct
+  children. The block's own height depends on wrapping.
 
   In a horizontal block with regular 16 px serif and normal line height,
-  the pinned browser measures a space at 4 px when the checker runs.
-  Keep collapsible whitespace between baseline-aligned replaced inlines
-  and inline-blocks in the line breaker. Require normal whitespace,
+  keep the pinned browser's 4 px spaces between baseline-aligned replaced
+  inlines and inline-blocks in the line breaker. Require normal whitespace,
   nonnegative pixel margins on the boxes, no generated content in the
   row and no script edits. An inline-block can be empty or contain one
   empty block or inline-block. A container with a child must have visible
   overflow and the same line metrics as the row. Exclude block children
   that create scroll containers. The browser can use their synthesized
   baseline even when the child has no line of text.
+
+  Keep these spaces between fixed-width inline blocks containing one flex
+  container each. One static call can check flex widths there and in an
+  unstyled body with an unstyled root. Count a leading empty `div#log`
+  styled only as an inline-block with `line-height: 0` before a block flex
+  container. Keep a visible log in independent body flow. Reject checks on
+  the log, its detached contents and boxes its progress can resize or move.
 
   A 100 px canvas, a space and a 50 px inline-block fit a 154 px line.
   At 153 px the inline-block wraps. Its baseline comes from the last
@@ -1356,7 +1357,7 @@ a nonnumeric attribute fails against a finite CSSOM observation.
 | Order | Attribute or step | Pinned expression | Observation |
 | --- | --- | --- | --- |
 | Before checks | Selector | `document.querySelectorAll(selectorList)` | Snapshot at the call, in document order |
-| Per selected node | Visit | `checkExpectedValues(t, node.parentNode, prefix)`, then `checkSubtreeExpectedValues(t, node, prefix)` | Parent, then the selected node and descendants in preorder. A selected node whose visit holds no expectation is refused, and the visits of all calls together are bounded at 65,536 |
+| Per selected node | Visit | `checkExpectedValues(t, node.parentNode, prefix)`, then `checkSubtreeExpectedValues(t, node, prefix)` | Parent, then the selected node and descendants in preorder. Require an expectation per target except for the isolated flex progress log and grids awaiting their first track edit. Limit all calls together to 65,536 visits. |
 | Per visited node | Keys and presence | `assert_true(validData.has(name), name + " is a valid data attribute")`, then `output.checked \|= !!result` | Recognized keys, with the checker's `data-test*` exception |
 | 1 | `data-expected-width` | `assert_tolerance(node.offsetWidth, expectedWidth, ...)` | Snapped border-box width |
 | 2 | `data-expected-height` | `assert_tolerance(node.offsetHeight, expectedHeight, ...)` | Snapped border-box height |

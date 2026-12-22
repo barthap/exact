@@ -22,6 +22,13 @@
       check(
         docked?.0 == 2 && docked?.1 == openRect.offsetBy(dx: -20, dy: -120),
         "a nested guide retains the portion below the sheet")
+      let pane = UIView(frame: CGRect(x: 40, y: 0, width: 210, height: 410))
+      let embedded = UIView(frame: pane.bounds)
+      sheet.addSubview(pane)
+      pane.addSubview(embedded)
+      check(
+        openKeyboardMinY(in: pane) == 388 && FoldHost.sampleKeyboardHeight(of: embedded) == 22,
+        "embedded session lost the local docked overlap")
       let prior = root.fakeKeyboard.overrideFrame
       let floated = CGRect(x: 40, y: 310, width: 290, height: 220)
       root.fakeKeyboard.overrideFrame = floated
@@ -29,6 +36,10 @@
       check(
         KeyboardHost.keyboardGuide(in: sheet)?.0 == 3 && openKeyboardMinY(in: root) == nil,
         "a settled floating guide inherited the old docked height")
+      check(
+        openKeyboardMinY(in: pane) == nil && FoldHost.sampleKeyboardHeight(of: embedded) == 0
+          && KeyboardHost.keyboardGuide(in: pane)?.1 == floated.offsetBy(dx: -60, dy: -120),
+        "floating keyboard spanning a child reserved its bottom edge")
       postKeyboard(UIResponder.keyboardWillChangeFrameNotification, screenRect: floated)
       postKeyboard(UIResponder.keyboardWillHideNotification, screenRect: floated)
       postKeyboard(UIResponder.keyboardDidChangeFrameNotification, screenRect: floated)
@@ -252,6 +263,20 @@
         list.bounds.inset(by: list.adjustedContentInset).maxY - 40 >= last.maxY,
         "credited padding left the caret under the keyboard")
       check(list.contentInset.bottom == 622, "revealing the caret rewrote the signed range")
+      // Growing a header shrinks the list from above. The keyboard stays
+      // put and the bottom inset remains the same.
+      body.scrollInsets.applied[8]?.credit.bottom = 0
+      list.contentInset.bottom = 336
+      list.contentOffset.y = last.maxY - openRect.minY + 12
+      check(caretVisible(), "the caret must start above the fixed keyboard")
+      let selection = note.selectedRange
+      list.frame = list.frame.inset(by: UIEdgeInsets(top: 140, left: 0, bottom: 0, right: 0))
+      check(!caretVisible(), "the growing header must cover the caret")
+      revealResizedEditor(list, in: body)
+      check(caretVisible(), "a shorter inset list left the caret covered")
+      check(
+        list.contentInset.bottom == 336 && note.selectedRange == selection,
+        "revealing the resized editor changed its inset or selection")
       // A content resize spends the keyboard clearance in the frame.
       body.scrollInsets.applied.removeAll()
       list.contentInset = .zero
@@ -270,6 +295,14 @@
       // An undocked keyboard can move over a stationary caret. Only the
       // enclosing list should move, even without a settled-height listener.
       postKeyboard(UIResponder.keyboardWillHideNotification, screenRect: nil)
+      list.frame = panel.bounds
+      list.contentOffset = .zero
+      KeyboardHost.revealInsertionPoint(note, in: body)
+      check(caretVisible(), "the editor must fit with the keyboard hidden")
+      list.frame = list.frame.inset(by: UIEdgeInsets(top: 180, left: 0, bottom: 0, right: 0))
+      check(!caretVisible(), "the header must hide the last line without a keyboard")
+      revealResizedEditor(list, in: body)
+      check(caretVisible(), "a shorter list clipped the editor without a software keyboard")
       list.frame = panel.bounds
       list.contentOffset = .zero
       list.contentInset = UIEdgeInsets(top: 12, left: 0, bottom: 14, right: 0)

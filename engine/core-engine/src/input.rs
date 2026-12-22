@@ -127,6 +127,9 @@ where
 {
     pub(super) fn refused_at_posting(&self, event: &Event) -> Option<Verdict> {
         match event {
+            Event::MousePress {
+                x, y, modifiers, ..
+            } if !x.is_finite() || !y.is_finite() || *modifiers > 15 => Some(Verdict::AppRefused),
             Event::Field { .. } => Some(Verdict::AppRefused),
             Event::Shown { input, .. } => self.refused_at_posting(input),
             #[cfg(exact_native)]
@@ -480,6 +483,7 @@ where
                 Verdict::Accepted
             }
             Event::Press { node }
+            | Event::MousePress { node, .. }
             | Event::Text { node, .. }
             | Event::Enter { node }
             | Event::Paste { node, .. }
@@ -532,7 +536,7 @@ where
                         Some(verdict) => return verdict,
                         None => self.session.as_ref().expect("mounted target"),
                     };
-                    if !matches!(event, Event::Press { .. }) {
+                    if !matches!(event, Event::Press { .. } | Event::MousePress { .. }) {
                         return Verdict::AppRefused;
                     }
                     if session.handler(id, EventKind::Press).is_none() {
@@ -575,6 +579,17 @@ where
                         if let Some(verdict) = self.dispatch_toggle_press(id, writes) {
                             return verdict;
                         }
+                    }
+                    if let Event::MousePress {
+                        x, y, modifiers, ..
+                    } = *event
+                    {
+                        let sample = self.prepare_input();
+                        let session = self.session.as_mut().expect("mounted target");
+                        let result = session.dispatch_press_at(id, sample, &|| {
+                            exact_core_plan::mouse_record(modifiers, x.into(), y.into(), 1.)
+                        });
+                        return self.finish_input(id, EventKind::Press, result, writes);
                     }
                     (EventKind::Press, None)
                 };
@@ -937,6 +952,23 @@ where
             }
             _ => return Verdict::Dropped,
         };
+        #[cfg(exact_mac_text_export)]
+        if event == EventKind::Press && request != 0 {
+            // An ordinary button without a handler may invoke a dialog or follow a link.
+            if !has {
+                return if payload.is_none() {
+                    self.dispatch(&mut Event::Press { node: target.node }, writes)
+                } else {
+                    Verdict::Accepted
+                };
+            }
+            // Only this commit can spend the foreground press. Discard older, unactivated saves.
+            self.collect_host_commands(None);
+            self.window.export_activation = request as u32;
+            let verdict = self.deliver_action(id, event, payload, writes);
+            self.window.export_activation = 0;
+            return verdict;
+        }
         let verdict = if has {
             self.deliver_action(id, event, payload, writes)
         } else {
