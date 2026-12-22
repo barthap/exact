@@ -125,70 +125,40 @@ fn expand_style_list_attrs(
         return Ok(attrs);
     };
     let style_attr = attrs.remove(pos);
-    let items: Vec<&Expr> = match &style_attr.value {
-        Expr::List(xs, _) => xs.iter().collect(),
-        other => vec![other],
+    let mut items = match &style_attr.value {
+        Expr::List(xs, _) => xs.as_slice(),
+        other => std::slice::from_ref(other),
     };
 
-    let explicit = attrs;
-    let has_explicit_class = explicit.iter().any(|a| a.name == "class");
-
-    // Preserve a leading static style as `class=Base` (`Origin::Class`, `P19`).
-    let mut static_class: Option<Attr> = None;
-    let mut prior: Vec<Attr> = Vec::new();
-    let mut start_idx = 0usize;
-    if !has_explicit_class {
-        if let Some(Expr::Ident(name, sp)) = items.first() {
-            if let Some(decl) = styles.get(name.as_str()) {
-                if decl.params.is_empty() {
-                    static_class = Some(Attr {
-                        name: "class".into(),
-                        value: Expr::Ident(name.clone(), *sp),
-                        span: style_attr.span,
-                        written: true,
-                    });
-                    prior = decl.attrs.clone();
-                    start_idx = 1;
-                }
-            }
-        }
-    }
-
-    // Fast path: single static `style=[Card]` -> `class=Card` only.
-    if static_class.is_some() && start_idx == items.len() {
-        let mut out = Vec::with_capacity(explicit.len() + 1);
-        out.push(static_class.unwrap());
-        out.extend(explicit);
-        return Ok(out);
-    }
-
-    let mut overrides: Vec<Attr> = Vec::new();
-    for item in &items[start_idx..] {
-        let rows = resolve_style_item(item, &prior, styles)?;
-        // Track only rows that actually differ from `prior` when a `static_class` prefix carries `prior`.
-        if static_class.is_some() {
-            for r in &rows {
-                let unchanged_from_base = prior
-                    .iter()
-                    .rfind(|p| p.name == r.name)
-                    .is_some_and(|p| p.value == r.value);
-                if !unchanged_from_base {
-                    overrides = merge_attrs(&overrides, std::slice::from_ref(r));
-                }
-            }
-            prior = merge_attrs(&prior, &rows);
-        } else {
-            prior = merge_attrs(&prior, &rows);
-            overrides = prior.clone();
-        }
-    }
-
+    // A conditional arm that omits a property falls back to the class, whether
+    // written explicitly or as the first style in the list.
+    let class = attrs.iter().find(|a| a.name == "class");
+    let base = match class.map(|a| &a.value).or_else(|| items.first()) {
+        Some(Expr::Ident(name, _)) => styles.get(name).filter(|s| s.params.is_empty()),
+        _ => None,
+    };
     let mut out = Vec::new();
-    if let Some(cls) = static_class {
-        out.push(cls);
+    if class.is_none() && base.is_some() {
+        out.push(Attr {
+            name: "class".into(),
+            value: items[0].clone(),
+            span: style_attr.span,
+            written: true,
+        });
+        items = &items[1..];
     }
-    let merged = merge_attrs(&overrides, &explicit);
-    out.extend(merged);
+
+    let inherited = base.map_or(&[][..], |s| s.attrs.as_slice());
+    let mut prior = inherited;
+    let mut merged = Vec::new();
+    for item in items {
+        let rows = resolve_style_item(item, prior, styles)?;
+        merged = merge_attrs(prior, &rows);
+        prior = &merged;
+    }
+    // Leave unchanged properties on the class so they keep Origin::Class.
+    merged.retain(|row| !inherited.contains(row));
+    out.extend(merge_attrs(&merged, &attrs));
     Ok(out)
 }
 
