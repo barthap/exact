@@ -2,16 +2,10 @@ import UIKit
 
 // Core Animation commits in a before-waiting observer. This observer runs after it.
 @discardableResult
-func afterFrameCommit(
-  waitingFor frame: CFRunLoopObserver? = nil, _ action: @escaping () -> Void
-) -> CFRunLoopObserver? {
+func afterFrameCommit(_ action: @escaping () -> Void) -> CFRunLoopObserver? {
   let observer = CFRunLoopObserverCreateWithHandler(
-    nil, CFRunLoopActivity.beforeWaiting.rawValue, true, CFIndex.max
-  ) { observer, _ in
-    if let frame, CFRunLoopObserverIsValid(frame) { return }
-    CFRunLoopObserverInvalidate(observer)
-    action()
-  }
+    nil, CFRunLoopActivity.beforeWaiting.rawValue, false, CFIndex.max
+  ) { _, _ in action() }
   CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
   return observer
 }

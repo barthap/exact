@@ -343,23 +343,27 @@ extension MotionHost: AppleKeyframeTracks {
         anim.fillMode = .backwards
       }
       if let session, !CFEqual(from as CFTypeRef, to as CFTypeRef) {
-        // A moving bar can delay acknowledgement, which queues the selection update.
         let pending = FillRelease()
         anim.delegate = pending
         anim.speed = 0
-        afterFrameCommit(waitingFor: session.acknowledgement) { [weak layer] in
-          DispatchQueue.main.async {
-            guard let layer, layer.animation(forKey: key)?.delegate === pending,
-              Self.reconcileFill(layer)
-            else { return }
-            anim.delegate = nil
-            anim.speed = 1
-            if anim.beginTime <= layer.convertTime(CACurrentMediaTime(), from: nil) {
-              anim.beginTime = 0
+        // A layout can publish another frame ahead of the queued tap.
+        func resume(_ layer: CALayer, _ session: SessionView) {
+          afterFrameCommit { [weak layer, weak session] in
+            DispatchQueue.main.async {
+              guard let layer, let session, layer.animation(forKey: key)?.delegate === pending,
+                Self.reconcileFill(layer)
+              else { return }
+              if session.acknowledgement != nil { return resume(layer, session) }
+              anim.delegate = nil
+              anim.speed = 1
+              if anim.beginTime <= layer.convertTime(CACurrentMediaTime(), from: nil) {
+                anim.beginTime = 0
+              }
+              layer.add(anim, forKey: key)
             }
-            layer.add(anim, forKey: key)
           }
         }
+        resume(layer, session)
       }
       layer.add(anim, forKey: key)
     }

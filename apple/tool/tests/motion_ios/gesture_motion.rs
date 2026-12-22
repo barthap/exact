@@ -168,7 +168,7 @@ pub(super) fn checks() -> String {
   paintLayer.backgroundColor = oldFill
   // A moving bar can defer acknowledgement for more than one commit.
   paintLayer.speed = 0
-  for deferrals in [0, 2] {{
+  for deferrals in [0, 1, 2] {{
     var allowAck = false
     var waits = 0
     var followUp = false
@@ -189,11 +189,16 @@ pub(super) fn checks() -> String {
         followUp = true
       }}
     }}
-    session.acknowledgement = ack
-    CFRunLoopAddObserver(CFRunLoopGetMain(), ack, .commonModes)
+    // A layout can publish another frame between the tap and its queued input turn.
+    if deferrals == 1 {{
+      afterFrameCommit {{ DispatchQueue.main.async {{ session.acknowledgement = ack }} }}
+    }} else {{
+      session.acknowledgement = ack
+    }}
     paintLayer.backgroundColor = oldFill
     triggerEvent(control, .touchDown)
     triggerEvent(control, .touchUpInside)
+    CFRunLoopAddObserver(CFRunLoopGetMain(), ack, .commonModes)
     for _ in 0..<deferrals {{
       drainTap()
       check(!followUp && paintLayer.animation(forKey: pressFillKey)?.speed == 0,
