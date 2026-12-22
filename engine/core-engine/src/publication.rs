@@ -133,7 +133,7 @@ impl<const SELECT: u32> Sites<SELECT> {
         let mut authored = Vec::with_capacity(order.len());
         let mut roots = Vec::new();
         for id in order {
-            let s = Site::with_styles(plan, id, None, links.clips);
+            let s = Site::read(plan, id, links.clips);
             if s.root {
                 roots.push(SlotId::initial(authored.len() as u32));
             }
@@ -811,14 +811,13 @@ impl<const SELECT: u32> Sites<SELECT> {
         {
             let linked = self.native.copied();
             if kind == Kind::Field {
-                let mut site = site;
-                site.placeholder_colour = paint.as_ref().and_then(|p| p.placeholder);
                 let dynamic_type = carried_ref
                     .and_then(|s| crate::carried::column_text(s, PropId::Type))
                     .and_then(|t| t.try_string().ok());
                 let control = dynamic_type.as_deref().or_else(|| site.control(&self.plan));
                 let margins = extended.map(|e| e.field_margins()).unwrap_or_default();
-                crate::native::field(sides, node, margins, site, control, row, linked)?;
+                let color = paint.as_ref().and_then(|p| p.placeholder);
+                crate::native::field(sides, &host, margins, site, control, color, linked)?;
             }
             if let Some([top, right, bottom, left]) = extended.and_then(|e| e.content_insets()) {
                 side(

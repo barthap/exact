@@ -41,7 +41,7 @@ impl<const SELECT: u32> Sites<SELECT> {
             self.repeated_reads.set(self.repeated_reads.get() + 1);
             Self::kind(
                 &self.plan,
-                Site::with_styles(&self.plan, declared, None, self.clips),
+                Site::read(&self.plan, declared, self.clips),
                 None,
                 self.hidden_text,
             )

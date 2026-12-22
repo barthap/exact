@@ -1208,17 +1208,17 @@ fn close_id(props: &Properties) -> Option<Text> {
 
 pub(super) fn field(
     sides: &mut Sides,
-    node: u32,
+    host: &HostRow,
     margins: [f32; 2],
     site: Site,
     control: Option<&str>,
-    source: &exact_core::scene_delta::TextNode,
-    linked: Option<exact_core_plan::native_tables::NativeTables>,
+    placeholder_colour: Option<[u32; 2]>,
+    linked: Option<NativeTables>,
 ) -> Result<(), String> {
     use exact_scene::{field_capitalization, field_content, field_keyboard, field_returnkey};
     let raw_ty = control.unwrap_or("text").to_ascii_lowercase();
-    let is_textarea = source
-        .properties
+    let props = &host.row.properties;
+    let is_textarea = props
         .string(StringProperty::SemanticTag)
         .is_some_and(|tag| tag == "textarea");
     let ty = if is_textarea { "text" } else { raw_ty.as_str() };
@@ -1231,9 +1231,9 @@ pub(super) fn field(
         _ => (ty, "on", "done"),
     };
     let keyboard = field_keyboard(keyboard).or_else(|_| field_keyboard("text"))?;
-    let [light, dark] = site.placeholder_colour.unwrap_or_default();
+    let [light, dark] = placeholder_colour.unwrap_or_default();
     let mut row = FieldHints {
-        node,
+        node: host.node,
         capitalization: field_capitalization(if special { "none" } else { "sentences" })?,
         keyboard,
         returnkey: field_returnkey(returnkey)?,
@@ -1243,7 +1243,7 @@ pub(super) fn field(
         secure: u32::from(ty == "password"),
         selection_change: ((is_textarea || Site::SELECTION) && site.selection_change).into(),
         content_sizing: u32::from(is_textarea && site.content_sizing),
-        coloured: site.placeholder_colour.is_some().into(),
+        coloured: placeholder_colour.is_some().into(),
         light,
         dark,
         scroll_margin_top: margins[0],
@@ -1251,10 +1251,9 @@ pub(super) fn field(
         ..FieldHints::default()
     };
     if let Some(read) = linked.and_then(|rows| rows.field) {
-        read(&source.properties, ty, &mut row)?;
+        read(props, ty, &mut row)?;
     }
-    let placeholder = source
-        .properties
+    let placeholder = props
         .owned(StringProperty::Placeholder)
         .map_err(|e| format!("{e:?}"))?
         .unwrap_or_default();

@@ -4,17 +4,17 @@ use super::{
 };
 
 #[test]
-fn search_field_hint_carries_input_type_through_trait_overrides() {
+fn repeated_inputs_keep_their_traits_and_placeholder_colors() {
     let manifest = r#"{"name":"Search","app":{"id":"org.example.search","name":"Search"}}"#;
     let plan = compile_app(
         manifest,
-        r#"component App:
+        r##"component App:
   state query = ""
-  state isSearch = false
+  state active = "To"
   action edit(value: string):
     query = value
   action toggle:
-    isSearch = !isSearch
+    active = (active == "From" ? "To" : "From")
   view:
     column:
       input type="search" value=query input=edit aria-label="Bare search" testId="bare-search"
@@ -23,9 +23,12 @@ fn search_field_hint_carries_input_type_through_trait_overrides() {
       input type="search" appearance="none" value=query input=edit aria-label="Unstyled search" testId="appearance-none-search"
       input type="search" background-color="transparent" value=query input=edit aria-label="Custom search" testId="painted-search"
       input type="search" padding-top=6 padding-right=12 padding-bottom=8 padding-left=16 value=query input=edit aria-label="Padded search" testId="padded-search"
-      input type=(isSearch ? "search" : "text") value=query input=edit aria-label="Dynamic field" testId="dynamic-field"
+      for place in ["From", "To"] key=place:
+        input type=(place == active ? "search" : "text") value=query input=edit placeholder=place aria-label=place testId=place:
+          ::placeholder:
+            color=(place == active ? "light-dark(#ff000080, #0000ffff)" : none)
       button "Toggle" press=toggle testId="toggle"
-"#,
+"##,
     )
     .unwrap();
     let host = HostInputs {
@@ -54,7 +57,7 @@ fn search_field_hint_carries_input_type_through_trait_overrides() {
     let unstyled = find(&mut engine, "appearance-none-search");
     let painted = find(&mut engine, "painted-search");
     let padded = find(&mut engine, "padded-search");
-    let dynamic = find(&mut engine, "dynamic-field");
+    let [from, to] = ["From", "To"].map(|id| find(&mut engine, id));
     let toggle = find(&mut engine, "toggle");
 
     let hints = |snap: &Snapshot, node: u32| snap.row::<exact_scene::FieldHints>(node).unwrap().0;
@@ -126,21 +129,27 @@ fn search_field_hint_carries_input_type_through_trait_overrides() {
         (6.0, 12.0, 8.0, 16.0)
     );
 
-    assert_eq!(hints(&snapshot, dynamic).search, 0);
-    assert_eq!(engine.post(Event::Press { node: toggle }), Verdict::Queued);
-    assert_eq!(engine.run(), Verdict::Accepted);
-    apply_next(&mut engine, &mut snapshot);
-    assert_eq!(
-        hints(&snapshot, dynamic).search,
-        1,
-        "dynamic type flip to search sets FieldHints.search"
-    );
-    assert_eq!(engine.post(Event::Press { node: toggle }), Verdict::Queued);
-    assert_eq!(engine.run(), Verdict::Accepted);
-    apply_next(&mut engine, &mut snapshot);
-    assert_eq!(
-        hints(&snapshot, dynamic).search,
-        0,
-        "dynamic type flip back to text clears FieldHints.search"
-    );
+    let inputs = [from, to].map(|n| (n, snapshot.item(n).unwrap().node.generation));
+    for (turn, active) in [to, from, to].into_iter().enumerate() {
+        if turn > 0 {
+            assert_eq!(engine.post(Event::Press { node: toggle }), Verdict::Queued);
+            assert_eq!(engine.run(), Verdict::Accepted);
+            apply_next(&mut engine, &mut snapshot);
+        }
+        for (node, generation) in inputs {
+            assert_eq!(snapshot.item(node).unwrap().node.generation, generation);
+            let row = hints(&snapshot, node);
+            assert_eq!(row.search, u32::from(node == active));
+            let colors = if node == active {
+                [1, 0xff000080, 0x0000ffff]
+            } else {
+                [0; 3]
+            };
+            assert_eq!(
+                [row.coloured, row.light, row.dark],
+                colors,
+                "input {node} on turn {turn}"
+            );
+        }
+    }
 }

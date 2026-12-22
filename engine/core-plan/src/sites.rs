@@ -199,7 +199,6 @@ pub struct Site {
     pub control: Option<StrId>,
     pub root: bool,
     pub clips: bool,
-    pub placeholder_colour: Option<[u32; 2]>,
     pub press: bool,
     #[cfg(exact_native)]
     pub content_sizing: bool,
@@ -254,12 +253,11 @@ impl Site {
                 .any(|b| b.is_style(StyleId::FieldSizing) && b.direct_text(p) == Some("content"))
     }
 
-    /// The site with the product's style and clip links; admission through the same
-    /// links has refused a plan that needs one the product lacks.
-    pub fn with_styles(
+    /// Read what each instance of this declaration shares, using the same clip
+    /// link that admitted the plan.
+    pub fn read(
         p: &Plan,
         id: exact_plan::NodesId,
-        styles: Option<crate::StyleLink>,
         clips: Option<&'static crate::ClipUnit>,
     ) -> Self {
         let node = p.node(id);
@@ -272,16 +270,6 @@ impl Site {
             #[cfg(exact_native)]
             selection_change: node.node_type == NodeType::TextInput as u8
                 && handles(p, &node, EventKind::Selectionchange),
-            placeholder_colour: node_bindings(p, &node)
-                .filter(|b| b.is_style(StyleId::PlaceholderColor))
-                .last()
-                .and_then(|b| {
-                    let id = crate::direct(&p.code_at(b.expr), Opcode::Str)?;
-                    match styles?(p, &b, &exact_plan::Value::str(p.str(StrId(id))))? {
-                        crate::Declaration::PlaceholderColour(pair) => Some(pair),
-                        _ => None,
-                    }
-                }),
             root: node.parent.is_none() && node.arm.is_none(),
             press: press_handler(p, &node),
             control: literal_prop(p, &node, PropId::Type),
