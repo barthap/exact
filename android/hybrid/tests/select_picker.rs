@@ -54,6 +54,7 @@ fn options_supply_the_menu_but_only_the_trigger_receives_input() {
     assert_eq!(select.picker, Some((8, 0, 0)));
     assert_ne!(select.flags & wire::PRESSABLE, 0);
     assert_ne!(last.flags & wire::COVERED, 0);
+    assert!(!last.inert);
     assert!(!session.text(scene.revision, id, generation + 1, "l".into(), 1));
     assert!(!session.text(scene.revision, id, generation, "missing".into(), 2));
     assert!(session.text(scene.revision, id, generation, "l".into(), 3));
