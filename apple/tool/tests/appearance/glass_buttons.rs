@@ -129,6 +129,10 @@ fn clearing_styled_button_drops_update_handler_before_nil_configuration() -> Res
 enum SceneTable: UInt32 { case material = 1, effect = 2, textcolour = 3, slop = 4 }
 enum SceneFlag { static let pressable: UInt32 = 1; static let disabled: UInt32 = 2 }
 typealias SceneButtonBase = UIButton
+func refreshGradient(_ view: UIView, keepBounds: Bool) {}
+@MainActor protocol ScenePressContact: AnyObject {
+  var pressOwner: UIControl? { get }
+}
 struct ExactSceneNode { var node: UInt32; var flags: UInt32 = 0 }
 struct ExactSceneMaterial {
   var node: UInt32; var material: UInt32 = 0; var group: UInt32 = 0; var interactive: UInt32 = 0
@@ -156,7 +160,11 @@ final class SessionView: UIView {
   var views: [UInt32: UIView] = [:]
   var layers: [UInt32: CALayer] = [:]
   func platformFont(_ id: UInt32) -> UIFont { .preferredFont(forTextStyle: .body) }
-  func mount(_ id: UInt32, ordering: Bool, framing: Bool) {}
+  func paintChildren(_ id: UInt32, in snapshot: Snapshot) -> [UInt32] { snapshot.children(id) }
+  func mount(
+    _ id: UInt32, ordering: Bool, tail: Bool, framing: Bool,
+    lastView: inout [ObjectIdentifier: UIView], lastLayer: inout [ObjectIdentifier: CALayer]
+  ) {}
 }
 @main @MainActor struct ClearStyleProbe {
   static func main() {
