@@ -1150,6 +1150,23 @@ component App:
     text `${morning.title}${evening.title}`
 "#,
     );
+    let mut night = Session::boot_with_inputs(
+        &plan,
+        2,
+        exact_engine_api::DEFAULT_VIEWPORT,
+        SafeAreaInsets::default(),
+        FixedMeasure,
+        exact_android::BootInputs {
+            dark: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let initial = night.take_http_requests();
+    assert_eq!(initial.len(), 1);
+    assert_eq!(initial[0].url, "https://example.org/night");
+    assert!(night.take_aborted_http().is_empty());
+
     let mut session = Session::boot(
         &plan,
         1,
@@ -1213,7 +1230,7 @@ component App:
     text `${vp.prefersColorScheme}:${vp.safeAreaTop}` testId="appearance"
 "#,
     );
-    let mut session = Session::boot(
+    let mut session = Session::boot_with_inputs(
         &plan,
         1,
         exact_engine_api::DEFAULT_VIEWPORT,
@@ -1222,17 +1239,27 @@ component App:
             ..Default::default()
         },
         FixedMeasure,
+        exact_android::BootInputs {
+            dark: true,
+            ..Default::default()
+        },
     )
     .unwrap();
     let mut view = wire::Mirror::default();
-    for (dark, expected) in [(true, "dark:24"), (false, "light:24"), (true, "dark:24")] {
-        assert!(session.set_dark(dark));
+    for (change, expected) in [
+        (None, "dark:24"),
+        (Some(false), "light:24"),
+        (Some(true), "dark:24"),
+    ] {
+        if let Some(dark) = change {
+            assert!(session.set_dark(dark));
+        }
         view.apply(&session.take_and_acknowledge_delta().expect("scheme change"));
         assert_eq!(
             view.nodes[&view.by_test_id("appearance").unwrap()].text,
             expected
         );
-        assert!(!session.set_dark(dark));
+        assert!(!session.set_dark(change.unwrap_or(true)));
     }
 }
 

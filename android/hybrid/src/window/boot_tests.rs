@@ -521,6 +521,7 @@ fn root_settings_and_clock_belong_to_the_opening_window() {
         font: 16.,
     };
     let inputs = || crate::BootInputs {
+        dark: true,
         wall_clock: Some(clock.clone()),
         ..Default::default()
     };
@@ -541,6 +542,7 @@ fn root_settings_and_clock_belong_to_the_opening_window() {
             let nested =
                 Session::boot(&plan, 2, viewport, Default::default(), crate::FixedMeasure)?;
             assert_eq!(nested.wall_clock.time_zone, "UTC");
+            assert!(!nested.dark);
             Ok(())
         },
     )
@@ -553,6 +555,8 @@ fn root_settings_and_clock_belong_to_the_opening_window() {
             .any(|(_, text)| text == "2 Asia/Singapore 480 en-SG 1765883820000"),
         "{texts:?}"
     );
+    assert!(first.dark);
+    assert_ne!(first.engine().viewport_sample().preferences & 16, 0);
     assert!(!first.refresh_wall_clock(clock, 0));
 }
 

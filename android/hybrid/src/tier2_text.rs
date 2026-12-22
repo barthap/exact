@@ -306,7 +306,6 @@ impl crate::Session {
         install_with_bridge(&mut engine, Some(&decoded_plan), bridge);
         Self::finish_boot(
             engine,
-            viewport,
             insets,
             crate::BootInputs {
                 kept,

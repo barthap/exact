@@ -239,9 +239,14 @@ enum ShownAction {
     Callback,
 }
 
+fn scheme_preferences(preferences: u32, dark: bool) -> u32 {
+    (preferences & !16) | (u32::from(dark) << 4)
+}
+
 /// Optional inputs owned or borrowed by one attempt to open a session.
 #[derive(Default)]
 pub struct BootInputs<'a> {
+    pub dark: bool,
     #[cfg(exact_material_type)]
     pub material: Option<exact_core::style_ir::BodyFont>,
     pub kept: Option<&'a [u8]>,
@@ -336,40 +341,71 @@ impl Session {
             Box::new(CachedMeasure::new(measure)),
             viewport,
         )?;
-        Self::finish_boot(engine, viewport, insets, inputs)
+        Self::finish_boot(engine, insets, inputs)
     }
 
     pub(crate) fn finish_boot(
-        mut engine: core_engine::CoreEngine,
-        viewport: Viewport,
+        engine: core_engine::CoreEngine,
         insets: SafeAreaInsets,
         inputs: BootInputs<'_>,
     ) -> Result<Self, String> {
-        let BootInputs { kept, ibc, .. } = inputs;
+        Self::open_window(engine, insets, inputs, "/", None, |_| Ok(()))
+    }
+
+    fn open_window(
+        mut engine: core_engine::CoreEngine,
+        insets: SafeAreaInsets,
+        inputs: BootInputs<'_>,
+        url: &str,
+        saved_nav: Option<&[u8]>,
+        before_open: impl FnOnce(&mut core_engine::CoreEngine) -> Result<(), String>,
+    ) -> Result<Self, String> {
+        let BootInputs {
+            dark, kept, ibc, ..
+        } = inputs;
         #[cfg(any(exact_wall_clock, not(exact_core_product)))]
         let wall_clock = wall_clock::launch_facts(&mut engine, inputs.wall_clock);
         #[cfg(exact_material_type)]
         engine.stage_window_font(inputs.material);
+        before_open(&mut engine)?;
         #[cfg(feature = "ibex-carrier")]
         let carrier = core_engine::open_ibc_carrier(&engine, ibc)?;
         #[cfg(not(feature = "ibex-carrier"))]
         core_engine::refuse_unlinked_ibc(&engine, ibc)?;
-        #[cfg(exact_native)]
-        if insets != SafeAreaInsets::default() {
-            let _ = engine.resize_with_insets(viewport, insets);
-        }
-        #[cfg(not(exact_native))]
-        let _ = (viewport, insets);
-        match kept.filter(|b| !b.is_empty()) {
-            Some(bytes) => engine
-                .open_kept("/", bytes)
-                .map_err(|error| format!("open_kept /: {error:?}"))?,
-            None => engine
-                .open("/")
-                .map_err(|error| format!("open /: {error:?}"))?,
+        let insets = if cfg!(exact_native) {
+            insets
+        } else {
+            SafeAreaInsets::default()
         };
+        if dark || insets != SafeAreaInsets::default() {
+            let mut sample = engine.viewport_sample();
+            sample.safe_area = insets;
+            sample.preferences = scheme_preferences(sample.preferences, dark);
+            if !matches!(
+                engine.resize_with_sample(sample),
+                Verdict::Accepted | Verdict::Idle
+            ) {
+                return Err("the window refused its initial viewport".into());
+            }
+        }
+        match kept.filter(|b| !b.is_empty()) {
+            Some(bytes) => engine.open_kept(url, bytes),
+            None => engine.open(url),
+        }
+        .map_err(|r| {
+            format!(
+                "the window refused to open {}: {:?} ({})",
+                window::url_named(url),
+                r.reason,
+                r.fix
+            )
+        })?;
+        if let Some(bytes) = saved_nav.filter(|b| !b.is_empty()) {
+            let _ = engine.restore_nav_snapshot(bytes);
+        }
         let mut out = Self::from_engine(
             engine,
+            dark,
             #[cfg(any(exact_wall_clock, not(exact_core_product)))]
             wall_clock,
         );
@@ -381,8 +417,9 @@ impl Session {
         Ok(out)
     }
 
-    pub(crate) fn from_engine(
+    fn from_engine(
         #[allow(unused_mut)] mut engine: core_engine::CoreEngine,
+        dark: bool,
         #[cfg(any(exact_wall_clock, not(exact_core_product)))]
         wall_clock: exact_core_plan::host_facts::HostFacts,
     ) -> Self {
@@ -434,7 +471,7 @@ impl Session {
             #[cfg(all(exact_native, exact_android_refresh))]
             changed_refresh: BTreeSet::new(),
             delta_buf: Vec::with_capacity(16 * 1024),
-            dark: false,
+            dark,
             pending_theme_refresh: false,
             flight: FlightState::Idle,
             next_flight_seq: 0,
@@ -517,7 +554,7 @@ impl Session {
             return false;
         }
         let mut sample = self.engine.viewport_sample();
-        sample.preferences = (sample.preferences & !16) | (u32::from(dark) << 4);
+        sample.preferences = scheme_preferences(sample.preferences, dark);
         let verdict = self.engine.resize_with_sample(sample);
         self.pump_loader(self.engine.now_ms() as u64);
         if !matches!(verdict, Verdict::Accepted | Verdict::Idle) {
