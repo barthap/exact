@@ -16,7 +16,7 @@ mod components;
 mod leaves;
 mod store;
 pub use components::{component_fills, component_scopes, Call, ComponentScope};
-pub use leaves::{LeafBinding, LeafBindingPlan};
+pub use leaves::{LeafBinding, LeafBindingPlan, RetainedLabel};
 pub(crate) use store::{eval_literal, ExecBody};
 
 type Body = Vec<Step>;
@@ -233,27 +233,7 @@ impl Scope for CallerScope<'_> {
         super::read_slot(self.context, self.base, self.track_owned, id, pc)
     }
     crate::forward_reads!(base);
-    fn cut(&self, region: Option<u32>) -> Option<u16> {
-        self.context.cut(region)
-    }
-    fn bound(&self, depth: u16, pc: usize) -> Result<Value, Trap> {
-        self.context
-            .bound(depth)
-            .cloned()
-            .ok_or(Trap::BadScope { pc, depth })
-    }
-    fn item(&self, depth: u16, pc: usize) -> Result<Value, Trap> {
-        self.context
-            .item(depth)
-            .map(|(v, _)| v.clone())
-            .ok_or(Trap::BadScope { pc, depth })
-    }
-    fn index(&self, depth: u16, pc: usize) -> Result<Value, Trap> {
-        self.context
-            .item(depth)
-            .map(|(_, i)| Value::Number(i as f64))
-            .ok_or(Trap::BadScope { pc, depth })
-    }
+    exact_core_eval::context_reads!();
 }
 
 /// The frame of an enclosing arm: its region, item, index and lexical context.

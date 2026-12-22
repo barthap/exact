@@ -339,9 +339,7 @@ pub(super) fn worlds(
     manifest: &serde_json::Value,
 ) -> Result<std::collections::BTreeMap<String, String>> {
     let mut out = std::collections::BTreeMap::new();
-    let Some(raw) = manifest.get("worlds") else {
-        return Ok(out);
-    };
+    let_or_return!(Some(raw) = manifest.get("worlds") => Ok(out));
     let map = raw
         .as_object()
         .ok_or("worlds must be an object mapping canvas surface names to world package names")?;
@@ -357,9 +355,7 @@ pub(super) fn worlds(
 }
 
 pub(super) fn launch_link(manifest: &serde_json::Value) -> Result<bool> {
-    let Some(apple) = manifest.get("apple") else {
-        return Ok(true);
-    };
+    let_or_return!(Some(apple) = manifest.get("apple") => Ok(true));
     let apple = apple
         .as_object()
         .ok_or("apple must be an object; use {\"launchLink\": false} to opt out")?;
@@ -524,9 +520,7 @@ fn scan_executable_markers(binary: &[u8]) -> [bool; 5] {
             if !found[slot] && tail.starts_with(NEEDLES[slot]) {
                 found[slot] = true;
                 remaining -= 1;
-                if remaining == 0 {
-                    return found;
-                }
+                return_if!(remaining == 0 => found);
             }
         }
     }

@@ -31,7 +31,7 @@ bun run --cwd docs/site snapshot-version exact3 --from-git --next exact4
 ## 3. Update the guides and navigation
 
 - Use **Exact** in general copy, page titles, descriptions, share tags and JSON-LD. Use version numbers where readers need to distinguish releases, including the switcher, archive banner, archive indexes and migration guide.
-- Update `constants/navigation.ts`. Group Learn and Reference by topic and refresh `homeCards`, `searchSuggestions` and `headTitles`. Register each section in `SITEMAP_SECTION_TYPES` in `tools/page-lists.ts`. Review `WEB_GUIDE_PAGES` and `prerequisites()` in `tools/postbuild.ts`, then check page types and prerequisites in `sitemap.md`.
+- Update `constants/navigation.ts`. Group Learn and Reference by topic and refresh `homeCards`, `searchSuggestions` and `headTitles`. Register each section in `SITEMAP_SECTION_TYPES` in `tools/page-lists.ts`. Review `READ_BEFORE` and `prerequisites()` in `tools/postbuild.ts`, then check page types and prerequisites in `sitemap.md`.
 - Review each published guide, including any README, for contributor notes, LLPs and internal checklists. Start Markdown with its H1. A leading HTML comment can prevent `tools/postbuild.ts` from inserting `<AgentInstructions>` below the heading.
 - Match every `@main/` path to both the push and pull request filters in the docs workflow. Check the docs entry in the repository's `copied/contract.toml` and any units in `loop/tables/units/` that read the changed paths.
 - Compare the two versions' navigation with `modules/registry/declarations/*.json` and `cli/tables/operations.toml`. Account for shipped modules, language features, commands, testing and delivery. Check `cli/REFERENCE.md`, `diag/REFERENCE.md` and generated Contract references for retired commands. Fix their sources and regenerate.
@@ -47,7 +47,7 @@ Check for route collisions, invalid redirect sources and targets, and broken lin
 
 - Verify that the switcher label, accessible name, menu options and archive banner link name the current release. The generator derives the label from `CURRENT_DOCS_VERSION`. The switcher appears when `archivedVersions` has entries.
 - Keep the archived page groups in `tools/gen.ts` aligned with the lookups in `app.contract`. Check the `docsExact2Learn`, `docsExact2Recipes`, `exact2Recipe` and `docsExact2Reference` prefixes and the fallback for other archives. Load a page from each group to catch an empty article.
-- Update `ARCHIVED_VERSIONS` in `assets/webmcp.source.js` and check the archive notice returned by `get_page_markdown`. Match the feedback command in `agentInstructions()` in `tools/postbuild.ts` and its check in `tools/markdown-check.ts` to each version. Exact 2 uses `bun exact.mjs feedback` and Exact 3 uses `exact feedback`.
+- Check that `get_page_markdown` returns the archive notice from `constants/versions.ts` through both MCP and WebMCP. Match the feedback command in `agentInstructions()` in `tools/postbuild.ts` and its check in `tools/markdown-check.ts` to each version. Exact 2 uses `bun exact.mjs feedback` and Exact 3 uses `exact feedback`.
 - Check representative queries in `tools/postbuild.ts` for `/.well-known/ard.json` and `/.well-known/ai-catalog.json`. Refresh `INSTRUCTIONS`, example paths and error messages in `worker/mcp.ts`.
 - Update [AGENTS.md](AGENTS.md) and the affected tests. Check that `tests/versioning.mjs` and `tests/pages.test.ts` exercise each archive. Review `tests/browser.test.mjs` and the last Home page's navigation in `tests/article-layout.mjs`.
 

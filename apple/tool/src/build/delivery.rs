@@ -121,9 +121,7 @@ pub fn prepare(
     sources: &mut Vec<PathBuf>,
     packages: &native_views::local::Packages,
 ) -> Result<Option<Vec<u8>>> {
-    let Some(mut cfg) = read(app_dir)? else {
-        return Ok(None);
-    };
+    let_or_return!(Some(mut cfg) = read(app_dir)? => Ok(None));
     if let Some(bytes) = &packages.receipt {
         let release: exact_module_schema::local::Release =
             serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
@@ -140,9 +138,7 @@ pub fn prepare(
 
 fn read(app_dir: &Path) -> Result<Option<exact_delivery::DeliveryBootstrap>> {
     let path = app_dir.join("delivery.json");
-    if !path.is_file() {
-        return Ok(None);
-    }
+    return_if!(!path.is_file() => Ok(None));
     let file = path.display();
     let raw = fs::read(&path)
         .map_err(|e| format!("read {file}: {e}; supply a readable delivery.json"))?;
@@ -290,9 +286,7 @@ pub fn record(
     ibc: Option<&[u8]>,
     exls: Option<&[u8]>,
 ) -> Result<()> {
-    let Some(canonical) = canonical else {
-        return Ok(());
-    };
+    let_or_return!(Some(canonical) = canonical => Ok(()));
     fs::write(bundle.join("delivery.json"), canonical).map_err(|e| e.to_string())?;
     let blob = |bytes: &[u8]| exact_delivery::Blob {
         sha256: Sha256::digest(bytes).into(),
@@ -328,11 +322,8 @@ pub fn target_archive(plan: &CoreArchivePlan) -> Result<PathBuf> {
 pub(super) struct AccountArchive<'a> {
     pub catalogue: &'a str,
     pub paged: bool,
-    pub images: bool,
-    pub sources: bool,
-    pub files: bool,
-    pub clipboard: bool,
-    pub gestures: bool,
+    pub origin: &'a origin::Origin,
+    pub button_hints: bool,
 }
 
 /// Builds the opt-in link unit `exact-apple-<unit>` (`delivery`, `auth` or `account-origin`)
@@ -361,20 +352,19 @@ pub(super) fn build_archive(
     let directory = target_dir.to_str().ok_or("the archive path is not UTF-8")?;
     let mut args = rust_archive_in(target, directory, &package);
     let mut flags = Vec::new();
-    catalogue_flags(&mut flags, catalogue, account.is_some_and(|a| a.images));
-    if account.is_some_and(|a| a.clipboard) {
-        args.extend(strings(&[
-            "--features",
-            "exact-apple-session/clipboard-writer",
-        ]));
-    }
-    if account.is_some_and(|a| a.gestures) {
-        args.extend(strings(&["--features", "exact-apple-session/gestures"]));
-    }
-    if account.is_some_and(|a| a.files) {
-        args.extend(strings(&["--features", "account-files"]));
-    } else if account.is_some_and(|a| a.sources) {
-        args.extend(strings(&["--features", "app-sources"]));
+    if let Some(account) = account {
+        let app = account.origin;
+        catalogue_flags(&mut flags, catalogue, app.account_images);
+        flags.extend(cfgs([(account.button_hints, "exact_advisory")]));
+        let clipboard = app.account_clipboard;
+        for feature in selected([
+            (clipboard, "exact-apple-session/clipboard-writer"),
+            (app.account_gestures, "exact-apple-session/gestures"),
+            (app.account_files, "account-files"),
+            (app.account_sources && !app.account_files, "app-sources"),
+        ]) {
+            args.extend(strings(&["--features", feature]));
+        }
     }
     if development && !target.ends_with("-darwin") {
         flags.extend(["--cfg", IOS_DEVELOPMENT]);
@@ -387,10 +377,8 @@ pub(super) fn build_archive(
     if let Some(account) = account {
         origin_product::select_code(&mut cargo, account.paged);
     }
-    let output = catalogue::run_recipe_command(&root, cargo, "cargo", &args)
-        .map_err(|e| format!("{package} build failed for {target}: {e}"))?;
-    core_product::artifact_archive(&output, &library)
-        .ok_or_else(|| format!("Cargo did not report the {package} archive").into())
+    core_product::run_archive(cargo, &args, &library)
+        .map_err(|e| format!("{package} build failed for {target}: {e}").into())
 }
 
 #[cfg(test)]
