@@ -154,10 +154,7 @@ extension CABasicAnimation {
       }
       return
     }
-    guard timing.duration + timing.delay > 0 else {
-      cancel()
-      return
-    }
+    if timing.duration + timing.delay <= 0 { return cancel() }
     let start = transfer?.displayed ?? displayed()
     // A missing fill is transparent in the other endpoint's color space.
     guard let from = start ?? end?.copy(alpha: 0), let to = end ?? start?.copy(alpha: 0) else {
@@ -168,6 +165,7 @@ extension CABasicAnimation {
     let previous = transfer?.clock ?? (owner?.animation(forKey: Self.key) as? CABasicAnimation)
     if let transfer { previous?.beginTime = now - transfer.elapsed }
     let animation = timing.animation(path, from: from, to: to, now: now, replacing: previous)
+    guard animation.duration > 0 else { return cancel() }
     if timing.duration == 0 { animation.beginTime = now }
     target.add(animation, forKey: Self.key)
   }

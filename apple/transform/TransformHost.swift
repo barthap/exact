@@ -443,6 +443,8 @@ private final class PresentationPolicy {
         if !layout && timing.curve != 5 && (from as? CGFloat) == value { return cancel() }
         let animation = timing.animation(
           key, from: from, to: value, now: now, replacing: layout ? nil : previous)
+        // Core Animation substitutes the transaction duration for a zero-length reversal.
+        guard animation.duration > 0 else { return cancel() }
         // Start transforms and fades at commit so keyboard preparation cannot
         // consume the animation before its first visible frame.
         if (transformsOnly || key == "opacity") && timing.delay == 0 { animation.beginTime = 0 }

@@ -10,7 +10,6 @@ extension SessionView {
     layer.speed = 0
     layer.timeOffset = 10
     views[id] = button
-    addSubview(button)
     defer {
       retireTransform(id)
       views.removeValue(forKey: id)
@@ -40,7 +39,13 @@ extension SessionView {
       let shown = layer.presentation()?.opacity ?? -1
       check(abs(shown - expected) < 0.015, "\(label) expected \(expected), displayed \(shown)")
     }
-    update(1, 0.5, 3)
+    // Both targets arrive before the first frame has a presentation layer.
+    update(1, 0.5, 3, commit: false)
+    update(0.5, 0.11, 0, commit: false)
+    update(1, 0.5, 3, commit: false)
+    check(layer.animation(forKey: "exact.opacity") == nil, "an unseen fade left a reversal")
+    addSubview(button)
+    sample(0, 1, "first visible frame")
     // Preparing the keyboard can hold the transaction longer than the fade.
     update(0.5, 0.11, 0, hold: 0.12)
     sample(0, 1, "press at commit")
@@ -85,5 +90,17 @@ extension SessionView {
     update(0.5, 0.11, 0)
     check(
       layer.animation(forKey: "exact.opacity") == nil, "a reversal during the delay kept a clock")
+    let paint = CALayer()
+    let background = BackgroundTransition()
+    background.configure(row.opacity_timing)
+    for color in [UIColor.black, .white, .black] {
+      paint.backgroundColor = color.cgColor
+      background.painted(paint, reduced: false)
+    }
+    check(
+      paint.animation(forKey: BackgroundTransition.key) == nil, "an unseen color kept a clock")
+    update(1, 0, 0)
+    sample(0.05, 0.5, "delayed step")
+    sample(0.06, 1, "delayed step complete")
   }
 }
