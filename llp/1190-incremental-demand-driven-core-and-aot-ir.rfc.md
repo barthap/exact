@@ -121,6 +121,8 @@ For wide-gamut backgrounds, pressed backgrounds and borders, the product generat
 
 On each border side, an `includes()` condition can choose between two literal colours. Whether the condition appears inline or in a `derive`, UIKit and AppKit links carry both colours without the runtime parser. Android needs no dynamic palette for that choice. If either branch uses `currentcolor`, a visible solid border needs a literal text colour or a host that supports colour roles (`includes_keeps_border_colour_choices_closed_on_every_side`).
 
+Android products resolve `currentcolor` and `unset` on open border colours before trying sRGB. Both can follow the text colour, even when identical conditional branches leave only one value or a shorthand omits the colour. With no text colour, the scene supplies the `CanvasText` role. With a fixed text colour, the border needs no palette (`android_list_borders`).
+
 In plans without themes or state looks, Android also accepts a direct test on a root list (`includes()` with a string or loop item, or `length >` a number) if every border is uniform on all four sides, both style arms are `solid` or `none`, and the width (0–65535 px) and colour (`#RRGGBB`) are both fixed or both follow that test (LLP 1258.003 D4, `android_list_borders`).
 
 AppKit links the dynamic paint reader for open fill, stroke, caret colour, colour scheme and placeholder colour, even on a field with no other paint. An open shadow has at most eight layers. Each needs a colour and two to four consecutive lengths for offsets, blur and spread. The colour and optional `inset` may precede or follow the lengths. Commas inside a colour function stay in that layer (`appkit_open_paints_match_the_linked_values`).
@@ -837,6 +839,8 @@ Four rules hold for every turn the core's public turn interface admits, each wit
 - **An edit list has no step that replays** (`1190/splice-replay`). `coalesce_splices` refuses with `StaleBase` a list whose output head is not past its input head (C4), on its first call; an accepted list resubmitted on the base it returns is refused the same way. The core's own lists carry the turn's epoch, one past the base they read.
 - **A mount takes only a container** (`1190/mount-container`). `mount_collection` refuses with `TypeMismatch` a live slot laid out as a text and one not laid out at all, by the rule a window's root is held to.
 
+After layout settles, a turn with no full layout row in its journal can keep the accepted box and paint for the same slot and generation. Saving only the old text leaves both intact. A change to geometry, style, scroll bounds or the body size used in paint records a full row and forces settlement to read layout again. The reader still compares every touched node and composes changes against the pending base, including while a revision is in flight.
+
 On the Android canvas, an editor's vertical scroll margins can change while its frame and text stay fixed. Keep both resolved lengths beside its content insets for change detection. An editor has no scrollport of its own in layout, so the margins fit in the two vertical edge slots of the existing layout extension. Clearing the margins alone must reach the focused editor (LLP 1246.000 D4).
 
 A scroll view or list keeps its own indicator setting alongside scroll snap for change detection. A new width can advance the scene head at unchanged geometry. Emit `scrollbarHidden` for `none`, `scrollbarThin` for `thin` and neither flag for `auto` or an absent setting. The indicator choice does not enter the layout comparison or propagate to children. Bits 4 and 5 of the layout extension byte carry the width directly (0 for auto, 1 for thin, 2 for hidden). The wire reader rejects 3 and any reserved high bit. Keep the length of the lower four sections independent of the width.
@@ -966,7 +970,7 @@ A `display` guard can read the first item with `first(items)` or a position with
 
 A native button that inherits a direction can have one direct text leaf with an authored, literal `text-align="center"`. This declaration fixes the caption’s alignment in either direction. A product selects the check only when its plan relies on it. The scene reports centre alignment and the inherited direction before and after a press changes the caption. The button’s frame matches one with the same alignment written on the button as well (`centered_caption_matches_a_centered_button_in_both_directions`).
 
-When Exact draws the button, its label inherits the button’s default `text-align="center"` even inside a right-aligned container. An alignment on the button replaces the default. An alignment on the label takes precedence over both. The default leaves the authored bit clear so native buttons keep the platform’s alignment (`painted_button_labels_inherit_the_button_alignment`).
+A painted button centres its label by default, including when it has an `href`. A `link` without an `href` renders as a button and shares that default. A link with a destination inherits alignment from its parent, even with a painted background. An alignment on the pressable overrides the default and one on the label takes precedence over both. When a sheet resolves the alignment to `unset`, the label inherits without a button default. A grouped title button on Mac therefore has no alignment override. The default leaves the authored bit clear so native buttons keep the platform’s alignment (`painted_button_labels_inherit_the_button_alignment`).
 
 A noninteractive text leaf with literal `visibility="hidden"` keeps its measured frame at the root or under a view or scroll view. The scene publishes an inert box with the label’s identity. It carries no paint, text, accessibility label or glyphs. Text queries skip it. After a resize or a change of text, the box and its siblings have the same frames as they would with visible text.
 
@@ -1576,13 +1580,30 @@ When the two overlap, recompute the ranks. With four keyed rows,
 opacity on an unrelated box must add zero core row reads to a rotation
 (`unrelated_opacity_does_not_reread_the_rows_of_a_keyed_move`).
 
-A native delta projects the edited nodes before rebuilding snap and
-reorder rows from the current reader. A wrapper can move every snap
-target inside it. A list edit can change a handle’s row or index.
-Compare the resulting tables with the acknowledged scene. In
-`scene_wide_tests`, all 20 edits must match a full projection and
-each must project fewer nodes. Counting projected nodes excludes the
-side table scans and the copy of the previous projection.
+A wrapper can move every snap target inside it. A list edit can
+change a handle’s row or index. Rebuild snap and reorder rows from
+the current reader. When those rows match and the structure and
+paint order hold, compare only the edited nodes against the retained
+projection. Otherwise compare the resulting tables with the
+acknowledged scene. Cache repeated declarations in these scenes.
+Read each mounted control’s role and value on every projection.
+
+Reuse the window cache where the host already has one. Elsewhere
+only a snap or reorder plan allocates a cache. The authored rows
+are fixed at construction, so their slice and the cache pointer fit
+in the space of one vector (`plain_sites_fit_the_authored_vector`).
+
+Before opening a snap delta, count one read and one projection per
+edit, plus a paint input check when stacking is active. When that
+count reaches the number of retained nodes, walk the tree once and
+emit snap rows during the walk. This avoids copying the retained
+projection when most nodes change.
+
+In `scene_wide_tests`, each of the 20 mixed edits must match the
+revision from a full projection and project fewer nodes. A label edit
+must also copy fewer bytes. Swapping opacity on two pages and replacing
+every key and label on two or 91 pages must match a full projection
+without copying more bytes or comparing more entries.
 
 During a list refill, index a published row by slot and check its
 generation before using the stored position. Keep colliding generations

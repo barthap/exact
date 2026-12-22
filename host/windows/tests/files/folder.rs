@@ -628,6 +628,7 @@ fn seeded_folder_reveal_cannot_edit_the_filter_copy_or_repeat() {
     for invalid in [
         source.replace("change(revealFolder)", "after(10, revealFolder)"),
         source.replace("change(revealFolder)", "change(copyName)"),
+        source.replacen("offset=-26", "offset=-matchIndex", 1),
         source.replace(scroll, r#"focus("filter")"#),
         source.replace(scroll, "choice = revealKey"),
         source.replace(scroll, &format!("{scroll}\n    copyName()")),
@@ -1237,19 +1238,8 @@ fn seeded_large_folder_bounds_the_page_and_renders_on_answer() {
     assert_eq!(display.host.text("content"), None);
     click(&mut display, "selection");
     assert_eq!(display.host.text("detail"), None);
-    let folder = display.host.find("open-1").unwrap();
-    let row = display
-        .host
-        .presented()
-        .unwrap()
-        .controls
-        .iter()
-        .find(|c| c.node == folder)
-        .unwrap()
-        .rect;
-    display
-        .dispatch(Input::Context(Some((row.x + 8, row.y + 8))), show)
-        .unwrap();
+    let row = point(&display, "open-1");
+    display.dispatch(Input::Context(Some(row)), show).unwrap();
     assert_eq!(
         display.host.text("detail").as_deref(),
         Some("Morning    /    Enter to open")
@@ -1263,6 +1253,7 @@ fn seeded_large_folder_bounds_the_page_and_renders_on_answer() {
             ("Open folder".into(), true),
             ("Copy name".into(), true),
             ("Refresh".into(), true),
+            ("Select same extension on page".into(), false),
         ]
     );
     display.host.invoke_shortcut(&menu, 1).unwrap();

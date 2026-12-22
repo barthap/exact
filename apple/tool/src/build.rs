@@ -2,6 +2,7 @@ use crate::selection;
 use crate::{artifact, ledger, root, run, run_swift, sdk_tool, strings, Failure, Result};
 use exact_op::Outcome;
 use exact_plan::EventKind;
+use exact_scene::{EXGL_SWIFT, MOTION_SWIFT, SHADOW_SWIFT};
 use prebuilt::ResidentKind;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -118,6 +119,13 @@ pub use origin_product::{
 mod app_bytecode;
 
 pub mod actor;
+
+pub const APP_HTTP_STUB: &str = "@inline(__always) func installIbexHTTP(_ worker: UnsafeMutableRawPointer) -> UnsafeMutableRawPointer? { worker }\n";
+pub const APP_HTTP_HEADER: &str = "bool exact_http_sender_install(void *, void *(*)(const uint8_t *, size_t, const uint8_t *, size_t, const void *, bool (*)(const void *, uint8_t, uint16_t, const uint8_t *, size_t)), void (*)(void *, bool));\n";
+
+pub fn app_http(ibc: Option<&[u8]>) -> bool {
+    ibc.is_some_and(|bytes| exact_js_ibex::fetch_grants(bytes).is_ok_and(|lines| !lines.is_empty()))
+}
 
 mod products;
 pub(crate) use products::build_preparing;
@@ -422,12 +430,17 @@ fn build_at(
     };
     // Account apps dispatch through the door. Their view is never a Session pointer.
     let ibex_carrier = origin.is_none() && app_bytecode.is_some();
-    let (dedicated, session_archive) = own.select_session_archive(
+    let app_http = ibex_carrier && app_http(app_bytecode.as_deref());
+    own.config.app_http = app_http;
+    let (dedicated, mut session_archive) = own.select_session_archive(
         compiled.as_ref().map(|((plan, _), _, _)| plan),
         origin.is_some() || resident.is_some() || !standalone_drawers.is_empty(),
         ibex_carrier,
         development.then_some(app_dir),
     );
+    if let Some(archive) = &mut session_archive {
+        archive.app_http = app_http;
+    }
     let archive_root = if unpublished || dedicated || session_archive.is_some() {
         root().join("target/skelios")
     } else if let BuildAction::PrepareAndLink(prebuild) = action {
@@ -511,7 +524,10 @@ fn build_at(
             &out,
             options,
             standalone_drawers,
-            canvas::Host::Standalone { ibex_carrier },
+            canvas::Host::Standalone {
+                ibex_carrier,
+                app_http,
+            },
             false,
             plan,
         )?)
@@ -626,6 +642,7 @@ fn build_at(
             || selection::navigation_chrome(&plan)
             || hooks.native_tab_bar
             || (owner.enabled && owner.routed);
+        sources.swift(hooks.hrefs, "controls/LinkFeedbackControl");
         sources.swift(hooks.hrefs, "swift/Href");
         sources.swift(hooks.viewport, "swift/Viewport");
         if fold_env {
@@ -792,7 +809,7 @@ fn build_at(
         flags.routed_paint = navigation && (reloadable || plan_paints);
         typography |= canvas;
         let text_styles = hooks.field || typography || selection::text_styles(&plan);
-        hooks.inline_controls =
+        (hooks.inline_controls, hooks.text_controls) =
             swift_link::text_sources(&mut sources, text_styles, typography, &plan, reloadable);
         let request_catalogue = is_resident || {
             let links = selection::required_links(&bytes)?;
@@ -875,6 +892,7 @@ fn build_at(
             resident: is_resident,
             development,
             ibex_carrier,
+            app_http,
             account_view: account,
             tier2_text: own.is_tier2(),
             ..hooks
@@ -1074,7 +1092,8 @@ fn build_at(
         }
         hooks.heading = navigation || selection::heading(&plan);
         let has_buttons = hooks.button || selection::native(&plan, "Pressable");
-        hooks.scroll_touch = scroll && (has_buttons || hooks.hrefs || hooks.inline_controls);
+        hooks.scroll_touch =
+            scroll && (has_buttons || hooks.hrefs || hooks.inline_controls || hooks.text_controls);
         if has_buttons && !hooks.accessibility {
             registry += "@inline(__always) func hasButtonCaptions(_: Snapshot) -> Bool { true }\n";
         }
@@ -1159,6 +1178,9 @@ fn build_at(
         sources.swift(hooks.scroll_touch, "swift/ScrollTouch");
         sources.swift(hooks.scroll_touch && hooks.button, "swift/ScrollButton");
         sources.swift(appearance, "swift/Style");
+        hooks.group_opacity = is_resident || selection::group_opacity(&plan);
+        sources.swift(hooks.group_opacity, "swift/GroupOpacity");
+        sources.swift(hooks.group_opacity && hooks.motion, "motion/GroupedMotion");
         sources.swift(hooks.heading, "swift/Heading");
         hooks.accessibility_acceptance =
             hooks.accessibility && development && (accessibility_fixture || is_resident && !canvas);
@@ -1186,7 +1208,14 @@ fn build_at(
             hooks.gestures || hooks.layout_pan.is_some() || flags.back_guards,
             "swift/GestureScroll",
         );
-        hooks.attach_optional_bridges(app_dir, simulator, &mut header, &mut sources);
+        hooks.attach_optional_bridges(
+            app_dir,
+            simulator,
+            &plan,
+            reloadable || own.config.delivery_check || origin.is_some(),
+            &mut header,
+            &mut sources,
+        );
         own.config.ibex_carrier = ibex_carrier;
         header += &delivery_header;
         own.select_plan_updates(
@@ -1344,19 +1373,20 @@ fn build_at(
             images || companion,
         );
         fs::write(out.join("Scene.h"), scene_h).map_err(|e| e.to_string())?;
-        fs::write(out.join("Scene.swift"), scene_swift).map_err(|e| e.to_string())?;
-        motion::emit_wire_sources(
-            &out,
-            own.is_tier2(),
-            hooks.box_shadow,
-            hooks.motion,
-            &mut sources,
-        )?;
-        sources.push(out.join("Scene.swift"));
-        sources.group(
-            "swift",
-            &["Applier", "ApplierTake", "ApplierApply", "Snapshot"],
-        );
+        for (selected, name, text) in [
+            (own.is_tier2(), "ExglWire.swift", EXGL_SWIFT),
+            (hooks.box_shadow, "ShadowWire.swift", SHADOW_SWIFT),
+            (hooks.motion, "MotionWire.swift", MOTION_SWIFT),
+            (true, "Scene.swift", scene_swift),
+        ] {
+            if selected {
+                let file = out.join(name);
+                fs::write(&file, text).map_err(|e| e.to_string())?;
+                sources.push(file);
+            }
+        }
+        let appliers = ["Applier", "ApplierTake", "ApplierApply", "Snapshot"];
+        sources.group("swift", &appliers);
         sources.push(root().join("apple/scene/SceneReads.swift"));
         if simulator_dev && own.packages.selected() && !own.packages.can_reuse_host() && !hooks.sdui
         {

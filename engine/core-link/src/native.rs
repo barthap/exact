@@ -4,6 +4,33 @@ use exact_kernel_style::StyleId;
 use exact_plan::{BindingsId, BindingsRow, EventKind::Scrolldragstart, Plan};
 use std::{collections::BTreeSet, fmt::Write};
 
+// The Android build uses the general emitters. Its compiled configuration
+// selects the canvas tables. An explicit terminal or Apple target takes precedence.
+pub(super) fn emit_current(
+    p: &Plan,
+    images: bool,
+    tier2: bool,
+    development: bool,
+) -> Result<String, String> {
+    let canvas = (cfg!(exact_native)
+        && AdmissionHost::CURRENT.presenter() == AdmissionHost::AndroidCanvas)
+        .then_some(NativeTarget {
+            host: AdmissionHost::CURRENT,
+            scene_admission: None,
+        });
+    let images = images || exact_core_plan::IMAGE_NODES;
+    emit_for(p, false, images, tier2, canvas, false, development).map(|(src, _)| src)
+}
+
+/// Generate canvas links on a build host without Android configuration flags.
+pub fn emit_android(p: &Plan) -> Result<String, String> {
+    let canvas = NativeTarget {
+        host: AdmissionHost::AndroidCanvas,
+        scene_admission: None,
+    };
+    emit_for(p, false, false, false, Some(canvas), false, false).map(|(src, _)| src)
+}
+
 /// Emit product-scoped links for a target native archive whose `exact_native` /
 /// `exact_scene_admission` cfgs are known at build time (independent of the host tool's cfgs).
 pub fn emit_native(
@@ -93,7 +120,7 @@ pub fn emit_apple_with_sites(
 
 /// Android supplies its native selection via the tool's own build configuration.
 pub fn emit_module_development(p: &Plan, images: bool, tier2: bool) -> Result<String, String> {
-    super::emit_current(p, images, tier2, true)
+    emit_current(p, images, tier2, true)
 }
 
 /// Select the reader for replacement plans before compiling the product.
@@ -453,7 +480,18 @@ pub fn check_android_source_plan(plan: &Plan) -> Result<(), String> {
     {
         return Err("An inline text run supports text, color, font styles and letter spacing. Set padding and background-color on the paragraph. Place images outside it.".into());
     }
-    let supported = |b: BindingsRow, button: bool| {
+    let supported = |b: BindingsRow, button: bool, field: bool| {
+        if field {
+            if b.is_prop(PropId::Value) {
+                return interactive::slot_read(plan, b.expr, exact_plan::TypeKind::String);
+            }
+            if b.is_prop(PropId::Placeholder) || b.is_prop(PropId::AccessibilityLabel) {
+                return b.direct_text(plan).is_some();
+            }
+            if b.is_prop(PropId::Type) {
+                return b.direct_text(plan) == Some("text");
+            }
+        }
         if button
             && !b.written
             && (b.is_prop(PropId::Type)
@@ -492,17 +530,23 @@ pub fn check_android_source_plan(plan: &Plan) -> Result<(), String> {
     };
     if !plan.nodes.iter().all(|n| {
         let button = exact_core_plan::button_box(plan, &n) || exact_core_plan::button(plan, &n);
-        (button
+        let input = exact_core_plan::handles(plan, &n, exact_plan::EventKind::Input);
+        let field = n.node_type == NodeType::TextInput as u8
+            && n.handlers.len == 1
+            && input
+            && exact_core_plan::node_bindings(plan, &n).any(|b| b.is_prop(PropId::Value));
+        ((button && !input)
+            || field
             || (n.handlers.is_empty()
                 && matches!(
                     NodeType::from_wire(n.node_type),
                     Some(NodeType::View | NodeType::Text | NodeType::Image)
                 )))
-            && exact_core_plan::node_bindings(plan, &n).all(|b| supported(b, button))
+            && exact_core_plan::node_bindings(plan, &n).all(|b| supported(b, button, field))
     }) || !plan.looks.iter().all(|look| {
         look.bindings
             .iter()
-            .all(|id| supported(plan.binding(id), false))
+            .all(|id| supported(plan.binding(id), false, false))
     }) || !interactive::supported(plan)
         || !plan.resources.is_empty()
         || !plan.routes.is_empty()
@@ -513,7 +557,7 @@ pub fn check_android_source_plan(plan: &Plan) -> Result<(), String> {
         || exact_core_plan::wakelock_required(plan)
         || (paragraphs && super::plan_needs_tier2_text(plan))
     {
-        return Err("Windows source builds support views, text, bundled images and buttons with local state. Supply --host-pack STAGE for another app.".into());
+        return Err("Windows source builds support views, text, bundled images, buttons, keyed rows and text inputs with local state. Supply --host-pack STAGE for another app.".into());
     }
     Ok(())
 }

@@ -30,12 +30,13 @@ mod native;
 pub use native::{
     admit_appkit, admit_ios, admit_ios_account, admit_ios_with_sites, android_presenter_refusals,
     app_clipboard_writer, check_android_commands, check_android_source_plan, clipboard_writer,
-    emit_appkit, emit_appkit_development, emit_apple_with_sites, emit_module_development,
-    emit_native, emit_native_with_colours, emit_uikit, emit_uikit_development, enable_plan_updates,
-    uikit_filter_repair, uikit_paint_repair, PresenterRefusal,
-    PresenterRefusal as AndroidPresenterRefusal, UIKIT_FILTER_REPAIR, UIKIT_PAINT_REPAIR,
+    emit_android, emit_appkit, emit_appkit_development, emit_apple_with_sites,
+    emit_module_development, emit_native, emit_native_with_colours, emit_uikit,
+    emit_uikit_development, enable_plan_updates, uikit_filter_repair, uikit_paint_repair,
+    PresenterRefusal, PresenterRefusal as AndroidPresenterRefusal, UIKIT_FILTER_REPAIR,
+    UIKIT_PAINT_REPAIR,
 };
-use native::{emit_for, NativeTarget};
+use native::{emit_current, emit_for, NativeTarget};
 mod post_stream;
 pub use post_stream::PostStream;
 mod predicates;
@@ -45,25 +46,9 @@ pub use style::app_accent;
 pub mod tier2;
 
 pub use development::development;
-pub use fonts::{
-    material_sp, plan_uses_android_typography, plan_uses_custom_fonts, plan_uses_font_typography,
-    plan_uses_select, serialize_custom_font_stacks,
-};
-pub use predicates::{
-    literal_gesture, plan_paints_accent, plan_uses_accent_color, plan_uses_android_overflow,
-    plan_uses_android_transforms, plan_uses_border_patterns, plan_uses_button_face,
-    plan_uses_color_scheme, plan_uses_colour_roles, plan_uses_dialogs, plan_uses_element_scroll,
-    plan_uses_field_commands, plan_uses_glass_button, plan_uses_growing_textarea,
-    plan_uses_host_commands, plan_uses_hrefs, plan_uses_image_events, plan_uses_images,
-    plan_uses_material, plan_uses_native_tab_bar, plan_uses_native_views, plan_uses_open_window,
-    plan_uses_paragraphs, plan_uses_refresh, plan_uses_scroll_edge, plan_uses_set_scheme,
-    plan_uses_standalone_translate, plan_uses_vectors, plan_uses_video, plan_uses_video_controls,
-    plan_uses_window_commands, refresh_sites, video_control_sites,
-};
-pub use style::paint_values::{
-    animation_bindings, plan_uses_animations, plan_uses_box_shadow, plan_uses_foreground_blur,
-    plan_uses_gradient, plan_uses_press_feedback, plan_uses_translate, press_feedback_bindings,
-};
+pub use fonts::*;
+pub use predicates::*;
+pub use style::paint_values::*;
 
 pub use tier2::{
     format_tier2_promotion_diagnostic, plan_needs_tier2_text, plan_tier2_text_promotions,
@@ -407,19 +392,6 @@ pub fn boot_at_with_facts(
     links.property_mask |= exact_core_plan::CONTROLS;
     let admitted = exact_core_plan::Admitted::<true, { u32::MAX }>::new(plan, links)?;
     admitted.boot_with_facts(inputs, space, location, now, host_facts)
-}
-
-// The Android build uses the general emitters. Its compiled configuration
-// selects the canvas tables. An explicit terminal or Apple target takes precedence.
-fn emit_current(p: &Plan, images: bool, tier2: bool, development: bool) -> Result<String, String> {
-    let canvas = (cfg!(exact_native)
-        && AdmissionHost::CURRENT.presenter() == AdmissionHost::AndroidCanvas)
-        .then_some(NativeTarget {
-            host: AdmissionHost::CURRENT,
-            scene_admission: None,
-        });
-    let images = images || exact_core_plan::IMAGE_NODES;
-    emit_for(p, false, images, tier2, canvas, false, development).map(|(src, _)| src)
 }
 
 /// A Rust expression for the plan's runtime links. Matching the complete
@@ -1199,6 +1171,17 @@ fn style_entries(
                     style::open_roles(p, &b, parse_fn, &mut arm)?;
                 }
                 if native::supports_open_paint(host, id, field) {
+                    // Identical alternatives also reach the open reader. Resolve border
+                    // keywords before the sRGB fallback, even without a palette.
+                    if host == AdmissionHost::AndroidCanvas && matches!(field, Some(F::Border(_))) {
+                        for word in ["currentcolor", "unset"] {
+                            let decl = render_decl(parse_fn(p, &b, &Value::str(word))?)?;
+                            open_values.insert(format!(
+                                "if b.id == {} && v.as_str()?.trim().eq_ignore_ascii_case({word:?}) {{ return Some({decl}); }}",
+                                b.id
+                            ));
+                        }
+                    }
                     paints = true;
                     bound_paint = true;
                     open_paint = true;
