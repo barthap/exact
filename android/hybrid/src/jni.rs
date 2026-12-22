@@ -574,12 +574,22 @@ session_jni!(Java_exact_android_Native_takeKept(
 // The Ibex entry point has one extra array between the saved state and viewport.
 macro_rules! create_jni {
     ($name:ident $(, $ibc:ident)?) => {
+        create_jni!(@entry $name, create_with_kept_and_ibc_inner,
+            (plan_bytes: JByteArray), ($($ibc)?));
+    };
+    (window $name:ident $(, $ibc:ident)?) => {
+        create_jni!(@entry $name, create_in_app_with_kept_and_ibc_inner,
+            (app_handle: JLong, session_id: JLong, is_primary: JBoolean, rooted: JBoolean,
+             initial_url: JString, saved_nav: JByteArray), ($($ibc)?));
+    };
+    (@entry $name:ident, $create:ident, ($($input:ident: $ty:ty),+),
+        ($($ibc:ident)?)) => {
         #[no_mangle]
         #[allow(clippy::too_many_arguments)]
         pub unsafe extern "C" fn $name(
             env: JNIEnv,
             _class: JClass,
-            plan_bytes: JByteArray,
+            $($input: $ty,)+
             kept_bytes: JByteArray,
             $($ibc: JByteArray,)?
             width: JFloat,
@@ -592,9 +602,9 @@ macro_rules! create_jni {
             measurer: JObject,
             waker: JObject,
         ) -> JLong {
-            create_with_kept_and_ibc_inner(
+            $create(
                 env,
-                plan_bytes,
+                $($input,)+
                 kept_bytes,
                 create_jni!(@ibc $($ibc)?),
                 #[cfg(exact_wall_clock)]
@@ -611,6 +621,8 @@ macro_rules! create_jni {
     (@ibc) => { None };
     (@ibc $bytes:ident) => { Some($bytes) };
 }
+
+use create_jni;
 
 create_jni!(Java_exact_android_Native_createWithKept);
 #[cfg(feature = "ibex-carrier")]

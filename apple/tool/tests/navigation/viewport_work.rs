@@ -159,7 +159,8 @@ fn system_bars_follow_the_visible_route_and_presentation() -> Result<()> {
     let result = check_bars(&mut device, "system-bars", &plain)
         .and_then(|_| check_bars(&mut device, "system-bars-scoped", scoped));
     device.delete()?;
-    result
+    result?;
+    duo_status_bar::toggle_follows_the_controller_guide()
 }
 
 fn follows_guide(tops: &[[f64; 2]], end: f64) -> bool {
@@ -616,7 +617,7 @@ fn moving_edge_applies_bar_settings_and_moves_the_first_row_once() -> Result<()>
             "step {i} row {row} {port:?}"
         );
     }
-    Ok(())
+    duo_navigation::titles_follow_the_controller()
 }
 
 #[test]
@@ -980,6 +981,15 @@ fn duo_form_sheet_follows_the_window_edge() -> Result<()> {
     Ok(())
 }
 
+#[path = "duo_navigation.rs"]
+mod duo_navigation;
+
+#[path = "duo_status_bar.rs"]
+mod duo_status_bar;
+
+#[path = "fitted_sheet.rs"]
+mod fitted_sheet;
+
 #[path = "compact_sheet.rs"]
 mod compact_sheet;
 
@@ -1088,7 +1098,7 @@ fn duo_sheet_detents_follow_the_live_presentation() -> Result<()> {
             expect("sheet-detents-taps", if index < 2 { "0" } else { "1" });
         }
     }
-    Ok(())
+    fitted_sheet::tracks_content()
 }
 
 #[test]
