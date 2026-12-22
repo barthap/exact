@@ -875,6 +875,11 @@ internal class CanvasAccessibility(
         return absRects.keys
     }
 
+    fun exposedPosition(id: Int, out: android.graphics.Point) {
+        val bounds = absRects.getValue(id).bounds
+        out.set(bounds.left - screenLoc[0], bounds.top - screenLoc[1])
+    }
+
     fun getVirtualViewAt(xPx: Float, yPx: Float): Int {
         val hit = rawVirtualViewAt(xPx, yPx, includeSentinels = false)
         return if (hit != HOST_VIEW_ID && absRects.containsKey(hit)) hit else HOST_VIEW_ID

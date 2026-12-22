@@ -715,11 +715,21 @@ internal class ExactFieldHost(
             }
         }
         edit.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            private var sameBefore = false
+
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
+                if (NATIVE_CONTROLS) {
+                    sameBefore = count == after && android.text.TextUtils.equals(s, binding.lastDispatchedText)
+                }
+            }
+
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable?) {
                 if (binding.suppressWatch) return
-                if (NATIVE_CONTROLS && bindings[id] === binding) canvasView?.buttons?.invalidatePress()
+                if (NATIVE_CONTROLS && bindings[id] === binding) {
+                    val unchanged = sameBefore && android.text.TextUtils.equals(s, binding.lastDispatchedText)
+                    canvasView?.buttons?.invalidatePress(canvasOnly = unchanged)
+                }
                 val value = s ?: ""
                 if (binding.changeOnlyMode) {
                     binding.changeDraftDirty = !android.text.TextUtils.equals(value, binding.changeDraftOriginal)

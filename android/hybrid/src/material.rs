@@ -7,6 +7,35 @@ use exact_scene::{ColourScope, Revision, ScopeAccent, ScopeScheme, Table};
 #[cfg(all(exact_native, exact_scene_admission))]
 use std::collections::{BTreeSet, HashMap};
 
+/// Item selection affects paint. A supported native bar also changes geometry.
+pub(crate) fn tab_changes(rev: &exact_scene::Revision, mut mark: impl FnMut(u32, u8)) {
+    if !crate::core_engine::TABS {
+        return;
+    }
+    #[cfg(feature = "material-tabs")]
+    for row in &rev.tab_bars {
+        mark(row.node, crate::delta::MASK_GEOM);
+    }
+    for row in &rev.tab_bar_items {
+        mark(row.node, crate::delta::MASK_PAINT);
+    }
+}
+
+#[cfg(feature = "material-tabs")]
+pub(crate) fn tab_flags(snapshot: &Snapshot, id: u32, flags: u32) -> u32 {
+    if !crate::core_engine::TABS {
+        return flags;
+    }
+    if snapshot
+        .row::<exact_scene::TabBar>(id)
+        .is_some_and(|(bar, _)| bar.hidden == 0 && bar.accessory == 0)
+    {
+        flags | crate::FLAG_TAB_BAR
+    } else {
+        flags & !crate::FLAG_TAB_BAR
+    }
+}
+
 /// Cached non-inherit `Table::ColourScope` state per node: `(scheme, accent, light, dark)`.
 #[cfg(exact_scene_admission)]
 pub(crate) type ScopeKey = (u32, u32, u32, u32);

@@ -8,11 +8,16 @@ internal class NativePress(
     private val scene: SceneState,
     private val active: () -> Boolean,
     private val defer: (() -> Unit) -> Unit,
+    private val leavePage: () -> Unit = {},
     private val dispatch: (Long, Int, Int) -> Unit,
 ) {
     constructor(scene: SceneState, canvas: ExactCanvasView, dispatch: (Long, Int, Int) -> Unit) :
         this(scene, { canvas.isShown && canvas.hasWindowFocus() && canvas.isAnnouncementSurfaceActive() },
-            { action -> canvas.post { action() } }, dispatch)
+            { action -> canvas.post { action() } },
+            {
+                canvas.cancelActiveInteractionForPredictiveBack()
+                canvas.buttons?.invalidatePress(canvasOnly = true)
+            }, dispatch)
 
     private var guard: WindowPress? = null
     private var down: Long? = null
@@ -46,7 +51,7 @@ internal class NativePress(
     // however, still belongs to its original target when the next finger lands.
     fun begin(
         node: SceneNode,
-        root: Int = 0,
+        root: Int? = null,
         downTime: Long? = down,
         stillCurrent: () -> Boolean = { true },
     ): () -> Unit {
@@ -62,13 +67,15 @@ internal class NativePress(
         val revision = scene.revision
         fun live() = interval == epoch && scene.generation == session && scene.nodes[id] === node &&
             node.mountedAt == mounted && scene.enclosingEntryVisit(id) == visit &&
-            isCanvasTargetLive(scene, id, generation, root) &&
+            isCanvasTargetLive(scene, id, generation, root ?: 0) &&
             node.isPressable && !node.isDisabled && active() && stillCurrent()
         if (!live()) return {}
         return release@{
             if (sequence != held) return@release
             held++
             if (!live()) return@release
+            // A bar action supersedes page input waiting for the focus queue.
+            if (root == null) leavePage()
             val send = { if (live()) dispatch(revision, id, generation) }
             if (focus == null) defer(send) else focus.afterFocusEvents(send)
         }

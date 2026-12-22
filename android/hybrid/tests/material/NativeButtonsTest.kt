@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -52,7 +53,8 @@ class NativeButtonsTest {
         dispatch, { _, _ -> }, { _, _, _, _, _ -> }, {},
     )
     private val page = FrameLayout(activity)
-    private val root = mountControls(page, scene, canvas, dispatch)
+    private val press = NativePress(scene, canvas, dispatch)
+    private val root = ExactControls(page, scene, press, canvas)
 
     init {
         scene.nodes[button.id] = button
@@ -174,6 +176,30 @@ class NativeButtonsTest {
         check(sent == listOf(button.id, button.id))
     }
 
+    @Test fun secondaryInputCannotActivate() {
+        for (state in listOf(MotionEvent.BUTTON_STYLUS_PRIMARY, MotionEvent.BUTTON_SECONDARY, MotionEvent.BUTTON_PRIMARY)) {
+            SystemClock.sleep(500)
+            val down = SystemClock.uptimeMillis()
+            val stylus = state == MotionEvent.BUTTON_STYLUS_PRIMARY
+            val pointer = MotionEvent.PointerProperties().apply {
+                id = 0
+                toolType = if (stylus) MotionEvent.TOOL_TYPE_STYLUS else MotionEvent.TOOL_TYPE_MOUSE
+            }
+            val pos = MotionEvent.PointerCoords().apply {
+                x = 30f
+                y = 24f
+            }
+            val source = if (stylus) InputDevice.SOURCE_STYLUS else InputDevice.SOURCE_MOUSE
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(down, down, action, 1, arrayOf(pointer), arrayOf(pos),
+                    0, if (action == MotionEvent.ACTION_DOWN) state else 0, 1f, 1f, 0, 0, source, 0)
+                try { check(root.dispatchTouchEvent(event)) } finally { event.recycle() }
+            }
+            update()
+            check(sent.size == if (state == MotionEvent.BUTTON_PRIMARY) 1 else 0) { "state $state sent $sent" }
+        }
+    }
+
     private var pressedAt = 0L
 
     private fun touch(action: Int, delay: Long = 2, target: View = root) {
@@ -200,9 +226,29 @@ class NativeButtonsTest {
         check(sent == listOf(button.id))
     }
 
-    @Test fun compositionInterruptsAPressButRebindingDoesNot() {
+    @Test fun navigationRetiresQueuedAndHeldPageTaps() {
+        val tab = SceneNode(3).apply {
+            role = ROLE_TAB
+            flags = FLAG_PRESSABLE
+        }
+        scene.nodes[tab.id] = tab
+        touch(MotionEvent.ACTION_DOWN)
+        touch(MotionEvent.ACTION_UP)
+        touch(MotionEvent.ACTION_DOWN)
+        press.begin(tab)()
+        touch(MotionEvent.ACTION_UP)
+        update()
+        check(sent == listOf(tab.id)) { "Navigation dispatched $sent" }
+        touch(MotionEvent.ACTION_DOWN, 500)
+        touch(MotionEvent.ACTION_UP)
+        update()
+        check(sent == listOf(tab.id, button.id))
+    }
+
+    @Test fun compositionCancelsStaleActionsAndKeepsAnUnchangedNavigationPress() {
         val field = SceneNode(3).apply {
             kind = KIND_FIELD
+            text = "old"
             y = 72f
             width = 160f
             height = 44f
@@ -221,8 +267,26 @@ class NativeButtonsTest {
         val editor = (0 until page.childCount).map(page::getChildAt).filterIsInstance<EditText>().single()
         check(editor.requestFocusFromTouch())
         update()
-        touch(MotionEvent.ACTION_DOWN)
         val input = checkNotNull(editor.onCreateInputConnection(android.view.inputmethod.EditorInfo()))
+        val other = SceneNode(5).apply { flags = FLAG_PRESSABLE }
+        scene.nodes[other.id] = other
+        fun rewrite() {
+            check(input.setComposingRegion(0, 3))
+            check(input.commitText("old", 1))
+        }
+        val held = press.begin(other)
+        rewrite()
+        held()
+        rewrite()
+        update()
+        check(sent == listOf(other.id))
+        sent.clear()
+        touch(MotionEvent.ACTION_DOWN)
+        rewrite()
+        touch(MotionEvent.ACTION_UP)
+        update()
+        check(sent.isEmpty())
+        touch(MotionEvent.ACTION_DOWN, 500)
         check(input.setComposingText("A", 1))
         touch(MotionEvent.ACTION_UP)
         update()
