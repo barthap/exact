@@ -170,6 +170,8 @@ pub struct HostTemplate {
     pub view_margins: bool,
     #[serde(default)]
     pub system_bars: bool,
+    #[serde(default)]
+    pub clipboard_writer: bool,
     pub surface_set: ArtifactSurfaceSet,
     #[serde(default)]
     pub required_privacy_apis: Vec<RequiredPrivacyApi>,
@@ -180,6 +182,16 @@ pub struct HostTemplate {
 }
 
 impl HostTemplate {
+    pub fn supports_copy_text(&self, sdk: SdkTarget) -> bool {
+        self.clipboard_writer
+            && self.flavor == "development"
+            && matches!(
+                (sdk, self.id.as_str(), self.engine.as_str()),
+                (SdkTarget::Device, "dev-device", "core")
+                    | (SdkTarget::Simulator, "dev-sim", "interim")
+            )
+    }
+
     pub fn parse_style_column(&self) -> Result<StyleColumn, StampError> {
         parse_style_column(&self.style_column)
     }
@@ -450,6 +462,7 @@ impl HostPackManifest {
                 scroll_policy: true,
                 view_margins: true,
                 system_bars: true,
+                clipboard_writer: false,
                 surface_set: empty_surface_set(id),
                 required_privacy_apis: Vec::new(),
                 ledger_path: None,

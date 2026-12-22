@@ -120,6 +120,7 @@ impl ResidentKind {
     }
 }
 
+#[derive(PartialEq, Eq)]
 pub(super) struct Recipe {
     pub(super) kind: ResidentKind,
     pub(super) live_transport: bool,
@@ -162,13 +163,12 @@ impl Recipe {
     }
 
     fn key(&self, read: impl Fn(&Path) -> std::io::Result<Vec<u8>>) -> Result<Identity> {
-        input_key(
-            &root(),
-            self.packages(),
-            SDK,
-            &format!("{TRIPLE};{}", self.cache_version()),
-            read,
-        )
+        let mut recipe = format!("{TRIPLE};{}", self.cache_version());
+        if self == &Self::SIMULATOR_PACK {
+            let runtime = root().join("modules/apple-runtime/ExactModules.swift");
+            recipe.push_str(&digest(&read(&runtime)?));
+        }
+        input_key(&root(), self.packages(), SDK, &recipe, read)
     }
 
     pub(super) fn rust_flags(&self, development: bool, app: Option<Configuration>) -> String {
@@ -271,6 +271,16 @@ impl Recipe {
             ))
     }
 
+    fn rust_features(&self) -> Option<&'static str> {
+        match self.kind {
+            ResidentKind::Core if self == &Self::SIMULATOR_PACK => {
+                Some("exact-apple-images/clipboard-writer")
+            }
+            _ if self.kind.calls() => Some("app-calls"),
+            _ => None,
+        }
+    }
+
     fn selection(&self, sdk: String, swift: String) -> BTreeMap<String, String> {
         BTreeMap::from([
             ("catalogue".into(), self.archive().into()),
@@ -280,12 +290,7 @@ impl Recipe {
             ("rust flag selection".into(), self.rust_flags(true, None)),
             (
                 "rust features".into(),
-                if self.kind.calls() {
-                    "app-calls"
-                } else {
-                    "default"
-                }
-                .into(),
+                self.rust_features().unwrap_or("default").into(),
             ),
             ("swift flag selection".into(), swift),
         ])

@@ -821,6 +821,8 @@ fn dynamic_archive(
                 "exact-apple-session/app-modules,clipboard-writer"
             },
         ]));
+    } else {
+        args.extend(strings(&["--features", "clipboard-writer"]));
     }
     let cargo = catalogue::device_cargo(&root(), &dir, &mut args)?;
     run_archive(cargo, &args, library)
