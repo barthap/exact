@@ -98,11 +98,20 @@ button **Change speed. Normal**. Invoking it changes the name to
 The first request schedules a presentation, even in an idle window.
 A client can then find visible buttons, check their bounds and enabled
 state, request focus or invoke them. Only the active window reports
-keyboard focus. This preview excludes windows with native input fields,
-buttons inside scrolling content and other controls such as sliders.
+keyboard focus. This preview excludes windows with native input fields
+and controls such as sliders.
 
-From a signed-in Windows session, check the name change and try the
-saved command again after closing Player. The test uses its own
+By default, buttons inside scrolling content stay private. With
+`COMMAND_BUTTONS`, set `const SCROLL_BUTTONS: bool = true;` to expose
+the visible portion of each button there too. Give list items stable
+keys and label commands with information the reader should hear.
+Player exposes track titles and formats. It leaves out directory paths.
+A command that scrolls entirely out of view expires. Find it again
+after scrolling back.
+
+From a signed-in Windows session, check the speed change, scroll to
+the last track and back, and invoke Play next. Try the old command
+again after closing Player. The test uses its own
 desktop and leaves playback stopped.
 
 ```sh
@@ -621,6 +630,13 @@ Cancel returns `Ok(None)`. In `open_table`, check the selected
 path and file contents just as you would a path argument.
 The filter helps people find a file. It cannot validate a file.
 
+Enable `new-document` to offer a blank document in the Open dialog.
+Call `choose_file_or_new(title, filter, "New blank table")` in place
+of `choose_file`. Match the returned `DocumentChoice`. Open the path
+only for `Open(path)`. Build an in-memory document for `New` and exit
+on `Cancel`. [Sheet](sheet/main.rs) uses the same parser for a new
+table and an imported TSV.
+
 Use `choose(title, Some(filter))` for multiple files and
 `choose(title, None)` for one folder. Both return an empty list
 on cancellation.
@@ -722,6 +738,12 @@ more. Scrolling elsewhere or moving focus cancels the request.
 ## Calculate a table
 
 [Sheet](../../apps/sheet/app.contract) opens a local TSV or CSV file.
+To start without a file, run Sheet and choose **New blank table**.
+Select one cell with an empty draft. **Add row** takes you to a new
+row at the bottom in the same column. **Add column** takes you to the
+right edge in the same row. Press Ctrl+Z in the grid to undo either
+change. Choose **Save a copy** to keep the expanded table.
+
 [TypeScript](../../apps/sheet/app.ts) calculates numeric cells,
 references such as `=B2*C2`, and sums such as `=SUM(D2:D7)`. Arithmetic
 supports parentheses, addition, subtraction, multiplication and division.
@@ -742,8 +764,13 @@ cargo build --release -p exact-windows --features sheet --bin exact-sheet
 .\target\release\exact-sheet.exe
 ```
 
-Choose one local TSV or CSV file, or pass its path at launch.
-For a guided example, choose [Market.tsv](../../apps/sheet/Market.tsv).
+Choose **New blank table** in the Open dialog to start with six
+columns and 20 rows. Select A1, type `=2*3` in **New value or formula**
+and press Ctrl+Enter. Choose **Save a copy** to create a TSV.
+Nothing is written until you save.
+
+To open an existing table, choose one local TSV or CSV file or pass
+its path at launch. For a guided example, choose [Market.tsv](../../apps/sheet/Market.tsv).
 Select B2 and enter `=20+20` in **New value or formula**. Press
 Ctrl+Enter or click **Apply to B2**. D2 becomes 140. Press End to see
 426.5 after fees. The input keeps the last replacement. Select its
@@ -1076,6 +1103,13 @@ Changing order clears the selection and keeps your filter and search.
 For text searches, it reads the files on the new first page.
 Back restores the parent folder's page and order.
 
+Choose **Largest on page** to put the biggest files at the top of
+the current page. Folders follow the files. Choose it again to return
+to name order. A single selection and its preview stay open. Changing
+the sort clears a group selection. Each page still contains the same
+names. To compare files across pages, narrow the folder search to
+128 results or fewer. Text results and **All names** stay in name order.
+
 Press Ctrl+F or click **Filter names** and type part of a name. The
 filter applies to the current page of up to 128 items. Changing the
 search term shows the first match, even after End. Paging and Refresh
@@ -1369,6 +1403,12 @@ to add or remove rows. The other modifiers are `altKey` and `metaKey`.
 the top left of the client area. Keyboard activation supplies false
 modifiers and zero coordinates. Windows does not supply a click count.
 
+To start with a permanent input ready for typing, add
+`autofocus=true`. Use a literal boolean. If two inputs request
+focus, the first in reading order wins. This applies once when
+the display opens. A later reply or resize leaves focus where
+the user put it. See [Notes search](../../apps/notes/document/search.contract).
+
 For two independent editors, enable `paired-fields` and set
 `const INPUTS: usize = 2;` in the display's `Sources` implementation.
 Give each field its own string and input action. Place both in fixed,
@@ -1507,14 +1547,23 @@ through 16 MiB remain searchable by name. Opening a name reads
 the current file under the 16 MiB editor limit. Both limits include
 any UTF-8 byte order mark. Repeat the search to refresh the list.
 
-Press Ctrl+F and type part of a name or a phrase on one line. Press
-Enter in the search field to move to the results. Use Up, Down, Home
-and End. Press Enter again to open the first matching line, or the
-start of the file for a name match.
+Type part of a name or a phrase on one line. Press Enter in
+the search field to move to the results. Home and End move the
+caret in the field and visit the first and last notes in the
+results. Use Up and Down to choose a match. Press Enter again to
+open the first matching line, or the start of the file for a
+name match. Ctrl+F returns to the field. Escape in the field
+cancels the search.
 
 In text search, choose **Preview** or press Ctrl+R
-from the results. Left and Right visit matches in this note. Page Up
-and Page Down scroll the text without changing the chosen match.
+from the results. The first view shows the saved Markdown source.
+Press Ctrl+R again for **Reading view**. This uses one Contract
+`text` with `markup="markdown"` for the whole note. Lists and
+checkboxes become text. Links show their labels and stay inactive.
+This version uses one font style. Choose **Source** to see the
+punctuation again. Left and Right visit matches in the source,
+including text hidden in Reading view. Page Up and Page Down scroll
+without changing the chosen match.
 Press Escape to return to the results with that line selected.
 Editing the search starts over at the first result.
 
