@@ -1,0 +1,60 @@
+package exact.android
+
+import kotlin.math.abs
+
+// An authored face can have its own frame. Preserve the canvas path when one
+// TextView cannot represent it, including symbols, multiline content and runs.
+internal inline fun SceneState.plainButton(node: SceneNode, fits: (SceneNode) -> Boolean): SceneNode? {
+    if (node.role != ROLE_BUTTON || node.isScrollable || !node.isPressable ||
+        node.isDisabled || node.isPointerNone || node.inert || node.children.size != 1
+    ) return null
+    val label = nodes[node.children.single()] ?: return null
+    if (label.kind != KIND_TEXT || label.children.isNotEmpty() || label.isPressable ||
+        label.isEditable || label.isCovered || label.opacity != 1f || label.bgColor != 0 || label.text.isBlank() ||
+        label.maxLines > 1 || '\n' in label.text || '\r' in label.text
+    ) return null
+    if (node.isFieldReadonly || label.isDialogRoot) return null
+    if (node.kind == KIND_BUTTON) {
+        if ((node.fieldHints?.traits ?: 0) != 0) return null
+    } else if ((!label.singleLine && label.maxLines != 1 && !fits(label)) ||
+        abs(label.shownX * 2 + label.shownWidth - node.shownWidth) > 1f ||
+        abs(label.shownY * 2 + label.shownHeight - node.shownHeight) > 1f
+    ) return null
+    var parent = nodes[node.parentId]
+    repeat(MAX_SCENE_DEPTH) {
+        val ancestor = parent ?: return label
+        if (ancestor.role == ROLE_TOOLBAR || ancestor.role == ROLE_TABLIST) return null
+        parent = nodes[ancestor.parentId]
+    }
+    return null
+}
+
+// A quick second tap can land on the control that replaced the first one.
+// Only consume completed taps. Preserve pans and repeats on the same action.
+internal class ButtonTaps {
+    private var previous: CanvasHitResult? = null
+    private var name = ""
+    private var until = -1L
+
+    fun replaced(hit: CanvasHitResult, role: Int, caption: String, down: Long, expires: Long, slop: Float): Boolean {
+        val last = previous
+        if (last != null && down <= until &&
+            (last.pressableId != hit.pressableId || last.pressableGen != hit.pressableGen ||
+                name != caption || role == ROLE_CHECKBOX)
+        ) {
+            val moved = ExactCanvasView.exceededTouchSlop(
+                hit.pressableTouchX - last.pressableTouchX, hit.pressableTouchY - last.pressableTouchY, slop,
+            )
+            if (!moved || hit.pressableTouchX in last.pressableX..last.pressableX + last.pressableW &&
+                hit.pressableTouchY in last.pressableY..last.pressableY + last.pressableH
+            ) {
+                until = expires
+                return true
+            }
+        }
+        name = caption
+        previous = hit.takeIf { role == ROLE_BUTTON || role == ROLE_CHECKBOX }
+        until = expires
+        return false
+    }
+}

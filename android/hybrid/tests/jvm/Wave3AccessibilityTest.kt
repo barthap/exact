@@ -10,6 +10,7 @@ internal object Wave3AccessibilityTest {
         testWireValidationAndAxvlDecoding()
         testValuedProgressUpdatesAndGenerationReuse()
         testModalSheetEscapeAndInertOcclusionParity()
+        testPlainButtons()
         testLiveRegionRolesAndSemantics()
         testLiveRegionTrackerLifecycleAndCadence()
         testInactiveLiveRegionPruneAndGestureOpacity()
@@ -374,6 +375,66 @@ internal object Wave3AccessibilityTest {
         requireHybridTrue(barrierScene.coveredByLaterSibling(1, 0f, 0f, 100f, 40f, forAccessibility = true)) {
             "transparent modal root wrapping opaque card nested 6 inert wrappers deep covers earlier sibling"
         }
+    }
+
+    private fun testPlainButtons() {
+        val scene = SceneState()
+        val button = SceneNode(1).apply {
+            kind = KIND_PRESSABLE
+            role = ROLE_BUTTON
+            flags = FLAG_PRESSABLE
+            width = 120f
+            height = 48f
+            children = intArrayOf(2)
+        }
+        val label = SceneNode(2).apply {
+            kind = KIND_TEXT
+            text = "Continue"
+            x = 12f
+            y = 14f
+            width = 96f
+            height = 20f
+        }
+        scene.nodes[label.id] = label
+        fun face(fits: Boolean = true) = scene.plainButton(button) { fits }
+        check(face() === label)
+        check(face(false) == null)
+        label.x = 0f
+        check(face() == null)
+        button.kind = KIND_BUTTON
+        check(face() === label)
+        button.flags = FLAG_PRESSABLE or FLAG_DISABLED
+        check(face() == null)
+        button.flags = FLAG_PRESSABLE
+        button.parentId = 3
+        val bar = SceneNode(3)
+        scene.nodes[bar.id] = bar
+        for (role in listOf(ROLE_TOOLBAR, ROLE_TABLIST)) {
+            bar.role = role
+            check(face() == null)
+        }
+        button.parentId = 0
+        button.children = intArrayOf(2, 3)
+        check(face() == null)
+        button.children = intArrayOf(2)
+        label.kind = KIND_IMAGE
+        check(face() == null)
+
+        val taps = ButtonTaps()
+        fun tap(id: Int, x: Float, time: Long, generation: Int = 1): Boolean {
+            val hit = CanvasHitResult().apply {
+                button.id = id
+                button.generation = generation
+                press(button, 0f, 0f, x, 16f, button.height)
+            }
+            return taps.replaced(hit, ROLE_BUTTON, "Continue", time, time + 300, 8f)
+        }
+        check(!tap(1, 4f, 0))
+        check(!tap(1, 4f, 50))
+        check(tap(1, 120f, 100, generation = 2))
+        check(tap(3, -4f, 170))
+        check(!tap(3, -5f, 200))
+        check(!tap(4, 0f, 501))
     }
 
     private fun testLiveRegionRolesAndSemantics() {

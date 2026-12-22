@@ -1,0 +1,257 @@
+package exact.android
+
+import android.app.Activity
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Button
+import android.widget.EditText
+import android.widget.FrameLayout
+import exact.android.images.ImageStore
+import org.junit.After
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29, 36, 37], manifest = Config.NONE, qualifiers = "mdpi")
+class NativeButtonsTest {
+    private val controller = Robolectric.buildActivity(Activity::class.java).setup()
+    private val activity = controller.get()
+    private val sent = mutableListOf<Int>()
+    private val scene = SceneState()
+    private val button = SceneNode(1).apply {
+        kind = KIND_BUTTON
+        role = ROLE_BUTTON
+        flags = FLAG_PRESSABLE
+        width = 120f
+        height = 48f
+        children = intArrayOf(2)
+    }
+    private val face = SceneNode(2).apply {
+        parentId = button.id
+        kind = KIND_TEXT
+        text = "Continue"
+    }
+    private val images = ImageStore(activity, activity.assets, HttpTransport({ error("No HTTP") }, false), { it }) {}
+    private val dispatch: (Long, Int, Int) -> Unit = { _, id, _ -> sent.add(id) }
+    private val canvas = ExactCanvasView(
+        activity, scene, TextMeasurer(1f), images, ExactVectorRenderer(activity.assets), ExactThemeState(),
+        dispatch, { _, _ -> }, { _, _, _, _, _ -> }, {},
+    )
+    private val page = FrameLayout(activity)
+    private val root = mountControls(page, scene, canvas, dispatch)
+
+    init {
+        scene.nodes[button.id] = button
+        scene.nodes[face.id] = face
+        scene.roots = intArrayOf(button.id)
+        page.addView(canvas)
+        activity.setContentView(root)
+        controller.windowFocusChanged(true)
+        update()
+    }
+
+    @After fun finish() {
+        root.clear()
+        images.shutdown()
+        controller.pause().stop().destroy()
+    }
+
+    private fun update() {
+        scene.revision++
+        root.sync()
+        canvas.onSceneUpdated()
+        val events = Thread.getAllStackTraces().keys.filterIsInstance<HandlerThread>().single { it.name == "WindowPress" }
+        FutureTask { Unit }.also { check(Handler(events.looper).post(it)) }.get(3, TimeUnit.SECONDS)
+        repeat(3) { shadowOf(Looper.getMainLooper()).idle() }
+    }
+
+    private fun focus() {
+        val target = (0 until canvas.childCount).map(canvas::getChildAt).filterIsInstance<Button>().single()
+        check(target.text.toString() == face.text)
+        check(target.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO)
+        check(target.requestFocusFromTouch())
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun fittedCaptionKeepsItsFrameAndWrapsOnTheCanvas() {
+        button.kind = KIND_PRESSABLE
+        face.x = 14f
+        face.y = 14f
+        face.width = 92f
+        face.height = 20f
+        face.fontSize = 16f
+        update()
+        focus()
+        val caption = canvas.findFocus() as Button
+        check(caption.layout.width == 92 && caption.width == 120)
+        face.width = 0.49f
+        face.x = (button.width - face.width) / 2
+        face.maxLines = 1
+        update()
+        check((0 until canvas.childCount).none { canvas.getChildAt(it) is Button })
+        face.width = 92f
+        face.x = 14f
+        face.maxLines = 0
+        face.text = "Allow this caption to occupy multiple lines"
+        update()
+        check((0 until canvas.childCount).none { canvas.getChildAt(it) is Button })
+    }
+
+    @Test fun aSheetOwnsItsPressUntilDismissal() {
+        val sheet = SceneNode(3).apply {
+            flags = FLAG_DIALOG_ROOT
+            children = intArrayOf(button.id)
+            width = 320f
+            height = 480f
+        }
+        button.parentId = sheet.id
+        scene.nodes[sheet.id] = sheet
+        scene.roots = intArrayOf(sheet.id)
+        val surface = ExactCanvasView(
+            activity, scene, TextMeasurer(1f), images, ExactVectorRenderer(activity.assets), ExactThemeState(),
+            dispatch, { _, _ -> }, { _, _, _, _, _ -> }, {},
+        ).apply { renderRootOverride = sheet.id }
+        activity.setContentView(surface)
+        surface.onSceneUpdated()
+        update()
+        check((0 until surface.childCount).any { surface.getChildAt(it) is Button })
+        fun tap() {
+            touch(MotionEvent.ACTION_DOWN, target = surface)
+            touch(MotionEvent.ACTION_UP, target = surface)
+        }
+        tap()
+        update()
+        check(sent == listOf(button.id))
+        tap()
+        activity.setContentView(root)
+        update()
+        check(sent == listOf(button.id))
+        check(surface.buttons == null)
+    }
+
+    @Test fun activationKeepsItsOriginalTarget() {
+        var down = 0L
+        fun key(action: Int) {
+            if (action == KeyEvent.ACTION_DOWN) {
+                SystemClock.sleep(2)
+                down = SystemClock.uptimeMillis()
+            }
+            check(root.dispatchKeyEvent(KeyEvent(down, SystemClock.uptimeMillis(), action, KeyEvent.KEYCODE_SPACE, 0)))
+        }
+        focus()
+        key(KeyEvent.ACTION_DOWN)
+        face.text = "Previous"
+        update()
+        focus()
+        key(KeyEvent.ACTION_UP)
+        key(KeyEvent.ACTION_DOWN)
+        root.interrupt()
+        key(KeyEvent.ACTION_UP)
+        update()
+        check(sent.isEmpty())
+        key(KeyEvent.ACTION_DOWN)
+        check(canvas.accessibilityNodeProvider.performAction(button.id, AccessibilityNodeInfo.ACTION_CLICK, null))
+        key(KeyEvent.ACTION_UP)
+        update()
+        check(sent == listOf(button.id))
+        key(KeyEvent.ACTION_DOWN)
+        key(KeyEvent.ACTION_UP)
+        update()
+        check(sent == listOf(button.id, button.id))
+    }
+
+    private var pressedAt = 0L
+
+    private fun touch(action: Int, delay: Long = 2, target: View = root) {
+        if (action == MotionEvent.ACTION_DOWN) {
+            SystemClock.sleep(delay)
+            pressedAt = SystemClock.uptimeMillis()
+        }
+        val event = MotionEvent.obtain(pressedAt, SystemClock.uptimeMillis(), action, 30f, 24f, 0)
+        check(target.dispatchTouchEvent(event))
+        event.recycle()
+    }
+
+    @Test fun aCanceledTapCannotFallThroughToTheCanvas() {
+        face.kind = KIND_IMAGE
+        update()
+        touch(MotionEvent.ACTION_DOWN)
+        root.interrupt()
+        touch(MotionEvent.ACTION_UP)
+        update()
+        check(sent.isEmpty())
+        touch(MotionEvent.ACTION_DOWN)
+        touch(MotionEvent.ACTION_UP)
+        update()
+        check(sent == listOf(button.id))
+    }
+
+    @Test fun compositionInterruptsAPressButRebindingDoesNot() {
+        val field = SceneNode(3).apply {
+            kind = KIND_FIELD
+            y = 72f
+            width = 160f
+            height = 44f
+            fontSize = 16f
+        }
+        scene.nodes[field.id] = field
+        scene.roots = intArrayOf(button.id, field.id)
+        scene.editableIds.add(field.id)
+        val fields = ExactFieldHost(
+            activity, activity.packageName, page, scene, canvas,
+            onDispatchText = { _, _, _, _, _, _ -> error("composition must remain local") },
+            onDispatchFocus = { _, _, _, _ -> },
+            onDispatchSubmit = { _, _, _, _, _, _ -> error("unexpected submit") },
+        )
+        fields.sync(false)
+        val editor = (0 until page.childCount).map(page::getChildAt).filterIsInstance<EditText>().single()
+        check(editor.requestFocusFromTouch())
+        update()
+        touch(MotionEvent.ACTION_DOWN)
+        val input = checkNotNull(editor.onCreateInputConnection(android.view.inputmethod.EditorInfo()))
+        check(input.setComposingText("A", 1))
+        touch(MotionEvent.ACTION_UP)
+        update()
+        check(sent.isEmpty())
+        touch(MotionEvent.ACTION_DOWN, 500)
+        field.text = "B"
+        fields.sync(false)
+        touch(MotionEvent.ACTION_UP)
+        update()
+        check(sent == listOf(button.id))
+    }
+
+    @Test fun aReplacementCannotInheritThePreviousTap() {
+        fun tap(delay: Long) {
+            touch(MotionEvent.ACTION_DOWN, delay)
+            touch(MotionEvent.ACTION_UP)
+        }
+        tap(1)
+        face.text = "Previous"
+        update()
+        check(sent.isEmpty())
+        tap(500)
+        update()
+        face.text = "Continue"
+        update()
+        tap(100)
+        update()
+        check(sent == listOf(button.id))
+        tap(500)
+        update()
+        check(sent == listOf(button.id, button.id))
+    }
+}

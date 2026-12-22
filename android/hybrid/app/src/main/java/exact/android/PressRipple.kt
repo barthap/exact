@@ -25,7 +25,26 @@ import kotlin.math.roundToInt
  * the platform's tap timeout, so a touch that becomes a scroll shows none; a tap released
  * sooner shows it at once.
  */
-internal class PressRipple(private val view: View, private val density: Float) {
+internal class PressRipple(
+    private val host: ExactCanvasView,
+    private val scene: SceneState,
+    private val density: Float,
+) {
+    val view = object : View(host.context) {
+        override fun onDraw(canvas: Canvas) {
+            checkTarget()
+            if (targetId != 0 && !drawWave(canvas)) targetId = 0
+        }
+    }
+
+    var targetId = 0
+        private set
+    private var generation = 0
+
+    fun checkTarget() {
+        if (targetId != 0 && !isCanvasTargetLive(scene, targetId, generation, host.renderRootOverride)) cancel()
+    }
+
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val ease = PathInterpolator(0.4f, 0f, 0.2f, 1f)
     private val path = Path()
@@ -46,32 +65,30 @@ internal class PressRipple(private val view: View, private val density: Float) {
     val isActive: Boolean
         get() = waiting || startMs != UNSET_MS
 
-    /**
-     * Press a node at ([x], [y]) whose box is ([left], [top], [width], [height]) with corner radii
-     * [corners] (top left, top right, bottom right, bottom left), all in px, in [content].
-     * [inScroller] defers the wave by the tap timeout.
-     */
     fun press(
-        x: Float,
-        y: Float,
-        left: Float,
-        top: Float,
-        width: Float,
-        height: Float,
-        corners: FloatArray,
+        hit: CanvasHitResult,
+        node: SceneNode,
         content: Int,
         transform: GestureController.TransformState?,
         inScroller: Boolean,
     ) {
         cancel()
+        touchX = hit.pressableTouchX * density
+        touchY = hit.pressableTouchY * density
+        rect.set(hit.pressableX * density, hit.pressableY * density,
+            (hit.pressableX + hit.pressableW) * density, (hit.pressableY + hit.pressableH) * density)
         rotation = transform?.rotateDeg ?: 0f
         scale = transform?.scale ?: 1f
-        touchX = x
-        touchY = y
-        rect.set(left, top, left + width, top + height)
+        targetId = node.id
+        generation = node.generation
         var anyRadius = false
         for (i in 0 until 4) {
-            val r = corners[i].coerceAtLeast(0f)
+            val r = when (i) {
+                0 -> node.radiusTL
+                1 -> node.radiusTR
+                2 -> node.radiusBR
+                else -> node.radiusBL
+            }.coerceAtLeast(0f) * density
             if (r > 0f) anyRadius = true
             radii[i * 2] = r
             radii[i * 2 + 1] = r
@@ -97,6 +114,7 @@ internal class PressRipple(private val view: View, private val density: Float) {
 
     /** The press became a scroll or a gesture, or the node went away: no wave. */
     fun cancel() {
+        targetId = 0
         if (waiting) view.removeCallbacks(begin)
         waiting = false
         if (startMs != UNSET_MS) view.invalidate()
@@ -126,7 +144,7 @@ internal class PressRipple(private val view: View, private val density: Float) {
     }
 
     /** Draw the active ripple frame. Returns `true` while the ripple remains active. */
-    fun draw(canvas: Canvas): Boolean {
+    private fun drawWave(canvas: Canvas): Boolean {
         if (startMs == UNSET_MS || rect.isEmpty) return waiting
         val now = SystemClock.uptimeMillis()
         val elapsed = (now - startMs).coerceAtLeast(0L).toFloat()

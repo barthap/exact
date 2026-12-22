@@ -35,6 +35,7 @@ internal class ExactControls(
     private val toolbars = NativeToolbars(page, scene, press)
     private var window: WindowInsets? = null
     private var delivered: WindowInsets? = null
+    private val buttons = canvas?.let { NativeButtons(it, scene, press) }
 
     init {
         orientation = VERTICAL
@@ -73,12 +74,14 @@ internal class ExactControls(
     }
 
     override fun interrupt() {
+        buttons?.interrupt()
         press.interrupt()
         tabs.interrupt()
         toolbars.interrupt()
     }
 
     override fun clear() {
+        buttons?.clear()
         interrupt()
         tabs.clear()
         toolbars.clear()
