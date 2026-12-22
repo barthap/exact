@@ -52,6 +52,13 @@ func mixedLines(
   }
   guard leading else { return nil }
   let storage = NSTextStorage(attributedString: text)
+  // Paragraph truncation stops at the first line. Let the container truncate
+  // only the last line after TextKit wraps the preceding lines.
+  if label.numberOfLines > 1, style.lineBreakMode == .byTruncatingTail {
+    let wrapping = style.mutableCopy() as! NSMutableParagraphStyle
+    wrapping.lineBreakMode = .byWordWrapping
+    storage.addAttribute(.paragraphStyle, value: wrapping, range: NSRange(0..<storage.length))
+  }
   let layout = NormalLayout()
   let limit = width.isFinite ? width : .greatestFiniteMagnitude
   let container = NSTextContainer(size: CGSize(width: limit, height: .greatestFiniteMagnitude))

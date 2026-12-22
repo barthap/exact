@@ -573,32 +573,43 @@ struct MultilineLineHeightMain {
         "mixed line measured \(measured.height) at \(measured.baseline)")
     }
     let visible = UIFont.systemFont(ofSize: 32)
-    for clamp: UInt32 in [0, 1] {
+    for (clamp, count): (UInt32, Int) in [(0, 6), (1, 6), (2, 3), (2, 12), (3, 5), (3, 12)] {
+      let prefix = String(repeating: "H", count: count)
+      let tail = "HHHHHHH"
       var p = ExactSceneMeasureParagraph()
       p.clamp = clamp
       p.whitespace = clamp == 0 ? SceneKernelWhiteSpace.nowrap.rawValue : SceneKernelWhiteSpace.normal.rawValue
       p.overflow = SceneKernelTextOverflow.ellipsis.rawValue
-      let runs = [ExactSceneMeasureRun(text_count: 6),
-        ExactSceneMeasureRun(style: ExactSceneResolvedStyle(family: 1), text_offset: 6, text_count: 1)]
+      let runs = [ExactSceneMeasureRun(text_count: UInt32(count)),
+        ExactSceneMeasureRun(style: ExactSceneResolvedStyle(family: 1), text_offset: UInt32(count),
+          text_count: UInt32(tail.utf8.count))]
       let measured = runs.withUnsafeBufferPointer { buffer in
-        Array("HHHHHHH".utf8).withUnsafeBufferPointer { bytes in
+        Array((prefix + tail).utf8).withUnsafeBufferPointer { bytes in
           TextMeasurementResources().measure(buffer, p, bytes, 62) { $0.family == 0 ? visible : font }
         }
       }
       let truncated = TypographyLabel()
       truncated.font = visible
-      truncated.numberOfLines = 1
+      truncated.numberOfLines = max(1, Int(clamp))
       truncated.lineBreakMode = .byTruncatingTail
-      let text = NSMutableAttributedString(string: "HHHHHH",
+      let text = NSMutableAttributedString(string: prefix,
         attributes: lineAttributes(visible, nil, .left, .byTruncatingTail))
-      text.append(NSAttributedString(string: "H", attributes: lineAttributes(font, nil, .left, .byTruncatingTail)))
+      text.append(NSAttributedString(string: tail, attributes: lineAttributes(font, nil, .left, .byTruncatingTail)))
       truncated.attributedText = text
       truncated.bounds = CGRect(x: 0, y: 0, width: 62, height: CGFloat(measured.height))
       let bottom = inkBottom(truncated, scale)
-      let expectedInk = inkBottom(truncated, scale, baseline: visible.ascender)
-      check(measured.height == Float(ceil(visible.lineHeight * scale) / scale)
-        && measured.baseline == Float(visible.ascender) && abs(bottom - expectedInk) <= 1 / scale,
-        "tail truncation clamp \(clamp) measured \(measured.height) at \(measured.baseline), ink \(bottom)")
+      let native = UILabel()
+      native.font = visible
+      native.numberOfLines = truncated.numberOfLines
+      native.lineBreakMode = .byTruncatingTail
+      native.text = prefix + tail
+      let fit = native.sizeThatFits(CGSize(width: 62, height: 1000))
+      native.bounds = CGRect(x: 0, y: 0, width: 62, height: fit.height)
+      let expectedInk = inkBottom(native, scale)
+      check(measured.height == Float(fit.height) && measured.baseline == Float(visible.ascender)
+        && abs(bottom - expectedInk) <= 1 / scale,
+        "tail truncation clamp \(clamp) prefix \(count) measured \(measured.height) at \(measured.baseline), " +
+        "ink \(bottom), expected \(fit.height), ink \(expectedInk)")
     }
     label.font = font
     let resources = TextMeasurementResources()
@@ -1101,6 +1112,11 @@ fn multiline_line_height_measurement_matches_rendered_label() {
             "floor((height + font.ascender.rounded() + font.descender.rounded()) / 2)",
             "(height + font.ascender + font.descender) / 2",
             "FAIL: explicit line",
+        ),
+        (
+            "wrapping.lineBreakMode = .byWordWrapping",
+            "wrapping.lineBreakMode = .byTruncatingTail",
+            "FAIL: tail truncation clamp 2",
         ),
         (
             "layout.visibleEnd = hidden.location",
