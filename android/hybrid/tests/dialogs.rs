@@ -1051,9 +1051,11 @@ fn android_dialog_source_contracts_p9_selection_and_line_caps_hold() {
     assert!(real.contains("btn.alpha = if (spec.enabled) 1f else 0.38f"));
     // Sheet callbacks can run before the next sync. Palette changes still rebuild alerts.
     let (_, theme) = real.split_once("fun onThemeChanged(").unwrap();
-    let (before_redraw, _) = theme.split_once("for (").unwrap();
-    assert!(before_redraw.contains("lastDarkMode = darkMode"));
-    assert!(before_redraw.contains("pendingThemeRebuild = true"));
+    let (theme, _) = theme.split_once("\n    }").unwrap();
+    assert!(theme.contains("lastDarkMode = darkMode"));
+    assert!(theme.contains("pendingThemeRebuild = true"));
+    // An outgoing sheet must not consume the next top sheet's autofocus request.
+    assert!(!theme.contains("updateSheet("));
     // Updating sheet props can emit events. The native host must defer them until acknowledgement.
     let apply = activity_kt.split_once("scene.applyDelta(delta)").unwrap().1;
     let (setup, publish) = apply.split_once("nvHost.publishNativeViewScene(").unwrap();

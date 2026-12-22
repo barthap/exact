@@ -242,15 +242,11 @@ internal class ExactDialogHost(
         // Insets and local scroll can run before sync rebuilds the alerts.
         lastDarkMode = darkMode
         pendingThemeRebuild = true
-        for ((id, held) in presented) {
-            if (held.isAlert) continue
+        // Only sync knows which sheet will own focus after the stack changes.
+        for (held in presented.values) {
             held.sheetCanvas?.let { cv ->
                 cv.isDarkMode = darkMode
                 cv.invalidate()
-            }
-            val spec = specs[id]
-            if (spec != null && spec.open) {
-                updateSheet(held, spec, darkMode, publication = false)
             }
         }
     }
