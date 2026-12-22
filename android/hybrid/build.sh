@@ -337,6 +337,8 @@ EXACT_AAPT2="$build_tools/aapt2" EXACT_ANDROID_JAR="$android_jar" EXACT_ANDROID_
     stage-native-views "$stage/assets/app.plan" "$app_dir" "$nv_stage/src" > "$stage/providers.meta"
 has_inputs=$(sed -n 's/^single_line_inputs=//p' "$stage/providers.meta")
 : "${has_inputs:?Update exact-android-tool to report single-line inputs}"
+has_keyboard=$(sed -n 's/^keyboard=//p' "$stage/providers.meta")
+: "${has_keyboard:?Update exact-android-tool to report keyboard use}"
 api_level=$(sed -n 's/^min_sdk=//p' "$stage/providers.meta")
 : "${api_level:?Update exact-android-tool to report the app minimum API}"
 clang="$ndk/toolchains/llvm/prebuilt/$ndk_host/bin/aarch64-linux-android${api_level}-clang"
@@ -873,7 +875,7 @@ for f in "$host_dir"/*.kt; do
         continue
     fi
     if [ "$has_page" = "1" ] && [ "$base" = "ExactPageStub.kt" ]; then
-        continue
+        f="$host_dir/page/ExactPage.kt"
     fi
     if [ "$has_vectors" = "1" ] && [ "$base" = "ExactVectorRendererStub.kt" ]; then
         continue
@@ -885,7 +887,10 @@ for f in "$host_dir"/*.kt; do
         continue
     fi
     if [ "$has_layout_motion" = "1" ] && [ "$base" = "LayoutMotionStub.kt" ]; then
-        continue
+        f="$host_dir/layout/LayoutMotion.kt"
+    fi
+    if [ "$has_keyboard" = "1" ] && [ "$base" = "KeyboardMotionStub.kt" ]; then
+        f="$host_dir/keyboard/KeyboardMotion.kt"
     fi
     if [ "$has_transforms" = "1" ] && [ "$base" = "ExactTransformsStub.kt" ]; then
         continue
@@ -936,9 +941,6 @@ if [ "$has_wall_clock" = "1" ]; then
         set -- "$@" "$host_dir/clock/InstalledVersionStub.kt"
     fi
 fi
-if [ "$has_page" = "1" ]; then
-    set -- "$@" "$root/android/hybrid/app/src/main/java/exact/android/page/ExactPage.kt"
-fi
 if [ "$has_video" = "1" ]; then
     set -- "$@" "$root/android/hybrid/app/src/main/java/exact/android/video/VideoGeometry.kt"
     set -- "$@" "$root/android/hybrid/app/src/main/java/exact/android/video/ExactVideoHost.kt"
@@ -950,9 +952,6 @@ if [ "$has_video" = "1" ]; then
 fi
 if [ "$has_ibc" = "1" ]; then
     set -- "$@" "$root/android/hybrid/app/src/main/java/exact/android/ibex/ExactIbexBoot.kt"
-fi
-if [ "$has_layout_motion" = "1" ]; then
-    set -- "$@" "$root/android/hybrid/app/src/main/java/exact/android/layout/LayoutMotion.kt"
 fi
 if [ "$has_transforms" = "1" ]; then
     set -- "$@" "$root/android/hybrid/app/src/main/java/exact/android/transforms/ExactTransforms.kt"

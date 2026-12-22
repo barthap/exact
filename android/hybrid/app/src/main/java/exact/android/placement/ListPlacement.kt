@@ -186,9 +186,9 @@ internal class ListPlacement {
         }
     }
 
-    private fun report(scene: SceneState, node: SceneNode): ListReport {
+    private fun report(scene: SceneState, node: SceneNode): ListReport = scene.keyboardMotion.settled {
         val maximum = gestureMaxY(node)
-        return ListReport(scene.revision, node.id, node.generation, node.scrollY.coerceIn(0f, maximum), maximum)
+        ListReport(scene.revision, node.id, node.generation, node.scrollY.coerceIn(0f, maximum), maximum)
     }
 
     fun begin(scene: SceneState, id: Int, gesture: Any) {
@@ -207,12 +207,15 @@ internal class ListPlacement {
         // Accessibility and reorder steps are discrete user scrolls.
         val discrete = state.gesture == null
         if (discrete) begin(scene, node.id, node)
-        if (state.offset != node.scrollY) state.scrolled = true
-        state.offset = node.scrollY
+        val offset = scene.keyboardMotion.settled { node.scrollY }
+        if (state.offset != offset) state.scrolled = true
+        state.offset = offset
         if (discrete) {
             rest(scene, node.id, node)
         } else if (state.liveReport == null &&
-            ExactCanvasView.shouldWakeForScroll(shownScrollY(scene, node), node.quietLo, node.quietHi, force)
+            ExactCanvasView.shouldWakeForScroll(
+                scene.keyboardMotion.settled { shownScrollY(scene, node) }, node.quietLo, node.quietHi, force,
+            )
         ) {
             val report = report(scene, node).copy(live = true)
             state.liveReport = report

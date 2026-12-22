@@ -589,7 +589,7 @@ class ExactCanvasView(
 
     private fun maybeReportScroll(node: SceneNode, force: Boolean) {
         if (LIST_PLACEMENT && !node.reportsScrollX && scene.placements.move(scene, node, force)) return
-        val offset = node.reportOffset
+        val offset = scene.keyboardMotion.settled { node.reportOffset }
         if (isUnboundedQuiet(node.quietLo, node.quietHi)) {
             if (deferredScrollNodeId == node.id) deferredScrollNodeId = 0
             return
@@ -618,7 +618,7 @@ class ExactCanvasView(
         lastReportedScrollNodeId = node.id
         lastReportedGeneration = node.generation
         lastReportedAcross = node.reportsScrollX
-        lastReportedOffset = node.reportOffset
+        lastReportedOffset = scene.keyboardMotion.settled { node.reportOffset }
         scrollReportInFlight = true
         onScrollReport(node.id, lastReportedOffset)
     }
@@ -1018,7 +1018,7 @@ class ExactCanvasView(
                 primitives.drawSymbol(canvas, node, wPx, hPx, symbols, ink())
             } else {
                 val requestW = if (node.animatingLayout) node.width * density else wPx
-                val requestH = if (node.animatingLayout) node.height * density else hPx
+                val requestH = scene.keyboardMotion.imageHeight(node)?.times(density) ?: if (node.animatingLayout) node.height * density else hPx
                 val bmp = images.getOrFetch(node.imageUrl, ceil(requestW).toInt(), ceil(requestH).toInt(), node.objectFit)
                 if (bmp != null) {
                     primitives.drawFittedBitmap(canvas, bmp, node, wPx, hPx, hasRadius)

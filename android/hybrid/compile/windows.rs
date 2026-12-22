@@ -14,6 +14,7 @@ pub(crate) const KOTLIN: &str = "android/hybrid/app/src/main/java/exact/android"
 #[derive(Default)]
 pub(crate) struct Features {
     stub_inputs: bool,
+    keyboard: bool,
     images: bool,
     image_sizes: bool,
     paragraphs: bool,
@@ -70,6 +71,7 @@ impl Features {
         }
         Self {
             stub_inputs: !crate::uses_single_line_inputs(plan),
+            keyboard: crate::uses_keyboard(plan),
             images,
             image_sizes,
             tier2,
@@ -101,6 +103,10 @@ impl Features {
         if self.stub_inputs {
             sources.retain(|p| !p.ends_with("InputEditText.kt"));
             sources.push(src.join("fields/InputEditTextStub.kt"));
+        }
+        if self.keyboard {
+            sources.retain(|p| !p.ends_with("KeyboardMotionStub.kt"));
+            sources.push(src.join("keyboard/KeyboardMotion.kt"));
         }
         if self.tier2 {
             sources.retain(|p| !p.ends_with("Tier2HostStub.kt"));

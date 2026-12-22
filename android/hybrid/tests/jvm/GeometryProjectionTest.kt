@@ -606,6 +606,127 @@ internal fun testFieldReveal() {
     check(!reveal() && inner.scrollY == 320f)
 }
 
+internal fun testKeyboardMotion() {
+    val scene = SceneState()
+    val motion = scene.keyboardMotion
+    fun node(id: Int, parent: Int) = SceneNode(id).apply {
+        parentId = parent
+        scene.nodes[id] = this
+    }
+    val root = node(1, 0).apply { clipEnabled = true }
+    val bar = node(2, 1)
+    val list = node(3, 1).apply {
+        flags = FLAG_SCROLLS
+        contentHeight = 1000f
+    }
+    val composer = node(4, 1)
+    val field = node(5, 3).apply {
+        kind = KIND_FIELD
+        y = 640f
+        width = 300f
+        height = 40f
+    }
+    val focus = FieldFocus(field.id, field.generation)
+    var reveals = 0
+    // A 24dp system bar until the keyboard is taller, then the keyboard.
+    fun layOut(keyboard: Float, extra: Float = 0f, width: Float = 400f) {
+        val height = 800f - maxOf(24f, keyboard)
+        motion.hold(WindowSample(width, 800f, 16f, 0f, 0f, 24f, 0f, keyboard))
+        scene.revision++
+        root.height = height
+        root.clipH = height
+        bar.height = 50f
+        list.y = 50f
+        list.height = height - 110f - extra
+        composer.y = height - 60f - extra
+        composer.height = 60f + extra
+        focus.reveal(scene, 0) { node, y ->
+            node.moveScroll(0f, y)
+            reveals++
+        }
+        motion.release()
+    }
+    fun close(expected: Float, actual: Float, message: String) =
+        requireHybridTrue(kotlin.math.abs(expected - actual) < 0.01f) { "$message: expected $expected, got $actual" }
+    fun shows(inset: Float, message: String) {
+        close(800f - inset, composer.y + composer.height, "$message: composer bottom")
+        close(composer.y, list.y + list.height, "$message: no gap above the composer")
+        close(800f - inset, root.height, "$message: root")
+        close(800f - inset, root.clipH, "$message: root clip")
+        requireHybridTrue(bar.y == 0f && bar.height == 50f) { "$message: the top bar stays" }
+    }
+    layOut(0f)
+    layOut(300f)
+    shows(300f, "no animation")
+    close(290f, list.scrollY, "the field is revealed")
+    layOut(0f)
+    list.scrollY = 14f
+    reveals = 0
+
+    val show = Any()
+    motion.begin(show)
+    layOut(300f)
+    shows(24f, "before the first frame")
+    close(14f, list.scrollY, "the reveal starts with the keyboard")
+    requireHybridEquals(1, reveals, "one reveal")
+    motion.move(10f)
+    shows(24f, "behind the system bar")
+    motion.move(162f)
+    shows(162f, "opening")
+    close(152f, list.scrollY, "the reveal follows the keyboard")
+    layOut(300f, extra = 20f)
+    shows(162f, "an edit while opening")
+    layOut(300f)
+
+    val hide = Any()
+    motion.end(show)
+    motion.begin(hide)
+    motion.settle()
+    shows(162f, "reversed")
+    layOut(0f)
+    shows(162f, "reversed layout")
+    motion.end(hide)
+    motion.settle()
+    shows(24f, "hidden")
+
+    motion.begin(show)
+    layOut(300f)
+    motion.end(show)
+    motion.settle()
+    shows(300f, "shown")
+    list.scrollY = list.maxScrollY
+    motion.begin(hide)
+    layOut(0f)
+    motion.move(150f)
+    shows(150f, "closing")
+    requireHybridTrue(list.scrollY <= list.maxScrollY) { "closing: no blank below the list" }
+    motion.end(hide)
+    motion.settle()
+    shows(24f, "closed")
+
+    // The rows fit until the keyboard is half open, so nothing scrolls before that.
+    list.contentHeight = 580f
+    field.y = 500f
+    layOut(0f)
+    list.scrollY = 0f
+    motion.begin(show)
+    layOut(300f)
+    motion.move(80f)
+    requireHybridEquals(0f, list.scrollY, "the rows still fit")
+    motion.move(200f)
+    requireHybridEquals(150f, motion.settled { list.scrollY }, "the offset at the end of the animation")
+    list.scrollY += 10f
+    motion.end(show)
+    motion.settle()
+    requireHybridEquals(160f, list.scrollY, "the reveal and the user's scroll both remain")
+
+    motion.begin(hide)
+    layOut(0f)
+    motion.move(150f)
+    layOut(0f, width = 700f)
+    shows(24f, "another window size while closing")
+}
+
 internal fun testPhotoRelease() {
     val scene = SceneState()
     val card = SceneNode(4).apply {

@@ -82,6 +82,13 @@ pub fn uses_single_line_inputs(plan: &exact_plan::Plan) -> bool {
     })
 }
 
+/// Whether the app can raise the software keyboard, from its own field or a native view.
+pub fn uses_keyboard(plan: &exact_plan::Plan) -> bool {
+    use exact_core_plan::vocab::NodeType::{NativeView, TextInput};
+    let kinds = [NativeView as u8, TextInput as u8];
+    plan.nodes.iter().any(|n| kinds.contains(&n.node_type))
+}
+
 pub use build::build;
 pub use game::{
     build_game, build_game_with_key, game_signer, verify_bundles, verify_game_apk, GameSizes,

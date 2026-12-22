@@ -296,6 +296,7 @@ class SceneNode(var id: Int) {
 
 class SceneState : PlacementOwner() {
     internal val layoutMotion = LayoutMotion(this)
+    internal val keyboardMotion = KeyboardMotion(this)
     internal val transforms = ExactTransforms()
     internal val gradients = ExactGradients()
     var revision: Long = 0L

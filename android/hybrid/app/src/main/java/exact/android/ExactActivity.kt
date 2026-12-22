@@ -293,12 +293,7 @@ class ExactActivity : PageActivity() {
             onGestureCommit = { rev, node, gen, wireKind, payload ->
                 dispatchGestureCommitOnOwner(canvasView, rev, node, gen, wireKind, payload)
             },
-            onLocalScroll = {
-                syncNativeFields()
-                syncSceneImages()
-                if (::videoHost.isInitialized) videoHost.sync()
-                if (EXACT_NATIVE_VIEWS_ENABLED) nativeViewHost?.syncNativeViewHost()
-            },
+            onLocalScroll = ::syncOverlays,
         )
         if (LIST_PLACEMENT) scene.placements.attach({ report ->
             owner.post {
@@ -307,10 +302,10 @@ class ExactActivity : PageActivity() {
                 if (report.sequence == null) scrollWakeCount += 1
                 report.send(h, nowMs())
                 if (report.resting) {
-                    drainOwnerAndNotifyUi { scene.placements.delivered(scene, report) }
+                    drainOwnerAndNotifyUi { scene.keyboardMotion.settled { scene.placements.delivered(scene, report) } }
                 } else {
                     drainOwner()
-                    if (report.live) postOwnerResult { scene.placements.delivered(scene, report) }
+                    if (report.live) postOwnerResult { scene.keyboardMotion.settled { scene.placements.delivered(scene, report) } }
                 }
             }
         }) { node ->
@@ -323,6 +318,11 @@ class ExactActivity : PageActivity() {
         scene.layoutMotion.onFrame {
             canvasView.layoutFrame()
             if (::dialogHost.isInitialized) dialogHost.layoutFrame()
+        }
+        scene.keyboardMotion.attach(rootLayout) {
+            if (activityDestroyed) return@attach
+            canvasView.layoutFrame()
+            syncOverlays()
         }
         canvasView.isDarkMode = darkMode
         canvasView.isAnnouncementSurfaceActive = {
@@ -885,6 +885,7 @@ class ExactActivity : PageActivity() {
     // A plan without `viewport-fit="cover"` is laid out inside the system bars, as on iOS:
     // the session sees the safe size and no insets (set on the owner thread, which reads it),
     // and the root's padding places the canvas and native fields in the same rectangle.
+    // The canvas extends behind the keyboard, whose animation uncovers content laid out above it.
     // A revision can change the plan's `viewport-fit`, so it is read again after each delta.
     // Only the owner thread reads the session. Each resize posts its matching padding.
     private var inSafeArea = false
@@ -895,7 +896,7 @@ class ExactActivity : PageActivity() {
         val bottom = Native.resizeWindow(
             h, z.width, z.height, z.font, z.top, z.right, z.bottom, z.left, z.keyboard, nowMs(),
         )
-        if (inSafeArea && bottom.isFinite()) postOwnerResult { padSafeArea(z.copy(bottom = bottom)) }
+        if (inSafeArea && bottom.isFinite()) postOwnerResult { padSafeArea(z) }
     }
 
     // Whether the plan moved between cover and the safe area; if so the session is resized
@@ -1041,8 +1042,10 @@ class ExactActivity : PageActivity() {
             val rev = if (delta.size >= 13) headerBuf.long else 0L
             val gen = if (delta.size >= 13) headerBuf.int else 0
             val whole = if (delta.size >= 13) headerBuf.get().toInt() != 0 else true
+            val layoutWindow = sized
             postOwnerResult {
                 if (activityDestroyed) return@postOwnerResult
+                scene.keyboardMotion.hold(layoutWindow)
                 canvasView.syncAccessibilityTrackingBeforeDelta()
                 if (::dialogHost.isInitialized) dialogHost.syncAccessibilityTrackingBeforeDelta()
                 val nvHost = if (EXACT_NATIVE_VIEWS_ENABLED) nativeViewHost else null
@@ -1162,6 +1165,7 @@ class ExactActivity : PageActivity() {
                         }
                     }
                 }
+                scene.keyboardMotion.release()
             }
             ownerSettleWaiters?.takeReadyOnDelta(settledFlightSeq, flightSeq)?.let(::dispatchSettledWaiters)
             return DrainOutcome.DELTA
@@ -1246,6 +1250,13 @@ class ExactActivity : PageActivity() {
             scheduleOwner = scheduleOnOwner,
             onAfterReply = { drainOwner() },
         )
+    }
+
+    private fun syncOverlays() {
+        syncNativeFields()
+        syncSceneImages()
+        if (::videoHost.isInitialized) videoHost.sync()
+        if (EXACT_NATIVE_VIEWS_ENABLED) nativeViewHost?.syncNativeViewHost()
     }
 
     /**
