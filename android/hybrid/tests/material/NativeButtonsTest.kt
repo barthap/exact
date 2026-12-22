@@ -51,7 +51,8 @@ class NativeButtonsTest {
         dispatch, { _, _ -> }, { _, _, _, _, _ -> }, {},
     )
     private val page = FrameLayout(activity)
-    private val root = mountControls(page, scene, canvas, dispatch)
+    private val press = NativePress(scene, canvas, dispatch)
+    private val root = ExactControls(page, scene, press, canvas)
 
     init {
         scene.nodes[button.id] = button
@@ -199,9 +200,10 @@ class NativeButtonsTest {
         check(sent == listOf(button.id))
     }
 
-    @Test fun compositionInterruptsAPressButRebindingDoesNot() {
+    @Test fun compositionCancelsStaleActionsAndKeepsAnUnchangedNavigationPress() {
         val field = SceneNode(3).apply {
             kind = KIND_FIELD
+            text = "old"
             y = 72f
             width = 160f
             height = 44f
@@ -220,8 +222,26 @@ class NativeButtonsTest {
         val editor = (0 until page.childCount).map(page::getChildAt).filterIsInstance<EditText>().single()
         check(editor.requestFocusFromTouch())
         update()
-        touch(MotionEvent.ACTION_DOWN)
         val input = checkNotNull(editor.onCreateInputConnection(android.view.inputmethod.EditorInfo()))
+        val other = SceneNode(5).apply { flags = FLAG_PRESSABLE }
+        scene.nodes[other.id] = other
+        fun rewrite() {
+            check(input.setComposingRegion(0, 3))
+            check(input.commitText("old", 1))
+        }
+        val held = press.begin(other)
+        rewrite()
+        held()
+        rewrite()
+        update()
+        check(sent == listOf(other.id))
+        sent.clear()
+        touch(MotionEvent.ACTION_DOWN)
+        rewrite()
+        touch(MotionEvent.ACTION_UP)
+        update()
+        check(sent.isEmpty())
+        touch(MotionEvent.ACTION_DOWN, 500)
         check(input.setComposingText("A", 1))
         touch(MotionEvent.ACTION_UP)
         update()

@@ -31,6 +31,6 @@ internal inline fun NativeButtons.detach() {}
 internal inline fun NativeButtons.place() {}
 internal inline fun NativeButtons.down(id: Int, event: MotionEvent) {}
 internal inline fun NativeButtons.release(hit: CanvasHitResult?, event: MotionEvent) {}
-internal inline fun NativeButtons.invalidatePress() {}
+internal inline fun NativeButtons.invalidatePress(canvasOnly: Boolean = false) {}
 internal inline fun NativeButtons.draw(canvas: Canvas, id: Int) = false
 internal inline fun ExactControls.sheet(): FrameLayout? = null

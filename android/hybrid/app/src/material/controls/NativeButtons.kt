@@ -1,7 +1,7 @@
 package exact.android
 
 import android.graphics.Canvas
-import android.graphics.Rect
+import android.graphics.Point
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -40,8 +40,10 @@ internal class NativeButtons(
 ) : NativeControl {
     private val children = mutableMapOf<Int, Mounted>()
     private val density = view.resources.displayMetrics.density
+    private val position = Point()
     private val taps = ButtonTaps()
     private var touch: (() -> Unit)? = null
+    private var edit = 0L
     private var key = KeyEvent.KEYCODE_UNKNOWN
     private var held: Mounted? = null
 
@@ -128,11 +130,12 @@ internal class NativeButtons(
             }
         }
 
-        fun place(bounds: Rect) {
+        fun place() {
             val w = (node.shownWidth * density).roundToInt()
             val h = (node.shownHeight * density).roundToInt()
-            val x = bounds.left - view.ax.screenLoc[0]
-            val y = bounds.top - view.ax.screenLoc[1]
+            view.ax.exposedPosition(node.id, position)
+            val x = position.x
+            val y = position.y
             if (widget.isLayoutRequested || w != widget.width || h != widget.height) {
                 fun exact(size: Int) = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)
                 widget.measure(exact(w), exact(h))
@@ -179,7 +182,7 @@ internal class NativeButtons(
                 scene.markEnclosingRowDirty(id)
                 view.addView(child.widget)
             }
-            child.place(view.ax.absRects.getValue(id).bounds)
+            child.place()
         }
     }
 
@@ -196,8 +199,9 @@ internal class NativeButtons(
     private fun begin(node: SceneNode, down: Long, hit: () -> Boolean = { true }): () -> Unit {
         val target = children[node.id]
         val name = node.label
+        val originalEdit = edit
         return press.begin(node, view.renderRootOverride, down) {
-            children[node.id] === target && node.label == name && hit()
+            edit == originalEdit && children[node.id] === target && node.label == name && hit()
         }
     }
 
@@ -226,9 +230,12 @@ internal class NativeButtons(
         interrupt()
     }
 
-    fun invalidatePress() {
+    // An IME may commit the same word when a toolbar takes focus. Retire
+    // the canvas action without swallowing the click that moved focus.
+    fun invalidatePress(canvasOnly: Boolean = false) {
         interrupt()
-        press.interrupt()
+        edit++
+        if (!canvasOnly) press.interrupt()
     }
 
     override fun interrupt() {
