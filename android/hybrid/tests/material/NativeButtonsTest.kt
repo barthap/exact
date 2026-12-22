@@ -1,6 +1,9 @@
 package exact.android
 
 import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -80,11 +83,12 @@ class NativeButtonsTest {
         repeat(3) { shadowOf(Looper.getMainLooper()).idle() }
     }
 
-    private fun focus() {
+    private fun focus(): Button {
         val target = (0 until canvas.childCount).map(canvas::getChildAt).filterIsInstance<Button>().single()
         check(target.text.toString() == face.text)
         check(target.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO)
-        check(target.requestFocusFromTouch())
+        check(target.requestFocusFromTouch() && canvas.findFocus() === target)
+        return target
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -96,20 +100,45 @@ class NativeButtonsTest {
         face.height = 20f
         face.fontSize = 16f
         update()
-        focus()
-        val caption = canvas.findFocus() as Button
+        val caption = focus()
         check(caption.layout.width == 92 && caption.width == 120)
+        val frame = SceneNode(3).apply {
+            parentId = button.id
+            children = button.children
+            width = button.width
+            height = 34f
+            y = 7f
+            bgColor = Color.WHITE
+        }
+        scene.nodes[frame.id] = frame
+        button.children = intArrayOf(frame.id)
+        face.parentId = frame.id
+        face.y = 7f
+        update()
+        check(focus().height == 48)
+        val image = Bitmap.createBitmap(120, 48, Bitmap.Config.ARGB_8888)
+        canvas.layout(0, 0, 120, 48)
+        canvas.draw(Canvas(image))
+        check(image.getPixel(10, 6) != Color.WHITE && image.getPixel(10, 7) == Color.WHITE)
+        check((15..105).any { x -> (12..36).any { y -> image.getPixel(x, y) != Color.WHITE } })
+        fun checkCanvas() {
+            update()
+            check((0 until canvas.childCount).none { canvas.getChildAt(it) is Button })
+        }
+        frame.y = 0f
+        checkCanvas()
+        button.children = frame.children
+        face.parentId = button.id
+        face.y = 14f
         face.width = 0.49f
         face.x = (button.width - face.width) / 2
         face.maxLines = 1
-        update()
-        check((0 until canvas.childCount).none { canvas.getChildAt(it) is Button })
+        checkCanvas()
         face.width = 92f
         face.x = 14f
         face.maxLines = 0
         face.text = "Allow this caption to occupy multiple lines"
-        update()
-        check((0 until canvas.childCount).none { canvas.getChildAt(it) is Button })
+        checkCanvas()
     }
 
     @Test fun aSheetOwnsItsPressUntilDismissal() {
