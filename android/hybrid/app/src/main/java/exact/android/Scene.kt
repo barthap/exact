@@ -766,7 +766,7 @@ class SceneState : PlacementOwner() {
                 node.imageUrl = readUtf8(buf)
                 node.placeholder = readUtf8(buf)
                 if (DATE_PICKERS) removePicker(id)
-                node.fieldHints = when (val tag = buf.get().toInt() and 0xFF) {
+                node.fieldHints = if (FIELD_LENGTH && buf.hasLimit()) buf.readLimitedField() else when (val tag = buf.get().toInt() and 0xFF) {
                     0 -> null
                     1, 3, 5, 6, 7 -> buf.readFieldHints(tag)
                     2 -> {
@@ -775,7 +775,7 @@ class SceneState : PlacementOwner() {
                         null
                     }
                     4 -> FieldHints(0, 0, buf.float, buf.float, buf.float, buf.float)
-                    else -> if (FIELD_LENGTH) buf.readLimitedField(tag) else error("unexpected field_hints tag $tag")
+                    else -> error("unexpected field_hints tag $tag")
                 }
             }
 

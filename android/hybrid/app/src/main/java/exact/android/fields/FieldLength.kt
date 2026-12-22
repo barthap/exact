@@ -13,8 +13,13 @@ internal open class FieldLengthHints {
     var maxLength = -1
 }
 
-internal fun ByteBuffer.readLimitedField(tag: Int): FieldHints {
-    require(tag == 9 || tag == 11 || tag == 13 || tag == 14)
+internal fun ByteBuffer.hasLimit(): Boolean = when (get(position()).toInt()) {
+    9, 11, 13, 14 -> true
+    else -> false
+}
+
+internal fun ByteBuffer.readLimitedField(): FieldHints {
+    val tag = get().toInt()
     val limit = int
     return readFieldHints(tag - 8).also { it.maxLength = limit }
 }

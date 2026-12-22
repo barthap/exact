@@ -428,24 +428,24 @@ if [ "$has_scene_admission" = "1" ]; then
 fi
 select_cfg() {
     if [ "$1" = 1 ]; then
-        rustflags="--cfg $2 $rustflags"
+        rustflags="$2 $rustflags"
     fi
 }
-select_cfg "$has_clock" exact_clock
-select_cfg "$has_wall_clock" exact_wall_clock
-select_cfg "$has_page" exact_page
-select_cfg "$has_video" exact_video
-select_cfg "$has_field_commands" exact_field_commands
-select_cfg "$has_list_reveals" exact_list_reveals
-select_cfg "$has_invokers" exact_invokers
-select_cfg "$has_dialogs" exact_dialogs
-select_cfg "$has_popovers" exact_popovers
-select_cfg "$has_date_picker" exact_date_input
-select_cfg "$has_inputs" exact_single_line_inputs
+select_cfg "$has_clock" "--cfg exact_clock"
+select_cfg "$has_wall_clock" "--cfg exact_wall_clock"
+select_cfg "$has_page" "--cfg exact_page"
+select_cfg "$has_video" "--cfg exact_video"
+select_cfg "$has_field_commands" "--cfg exact_field_commands"
+select_cfg "$has_list_reveals" "--cfg exact_list_reveals"
+select_cfg "$has_invokers" "--cfg exact_invokers"
+select_cfg "$has_dialogs" "--cfg exact_dialogs"
+select_cfg "$has_popovers" "--cfg exact_popovers"
+select_cfg "$has_date_picker" "--cfg exact_date_input"
+select_cfg "$has_inputs" "--cfg exact_single_line_inputs"
 if [ "$has_field_sizing" = "1" ]; then
     rustflags="--cfg exact_field_sizing $rustflags"
 fi
-select_cfg "$has_routes" exact_back_fence
+select_cfg "$has_routes" "--cfg exact_back_fence"
 if [ "$has_colour_roles" = "1" ]; then
     rustflags="--cfg exact_dynamic_colours $rustflags"
 else

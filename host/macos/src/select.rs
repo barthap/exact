@@ -133,6 +133,7 @@ selection_flags! {
         mac_reader: false,
         mac_table: false,
         selection_events: true,
+        field_length: false,
         mac_replacements: false,
         mac_text_export: false,
         mac_export_check: false,
