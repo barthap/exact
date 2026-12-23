@@ -52,6 +52,7 @@ private class TestBoxSpec(
     val rTR: Float = 0f,
     val rBR: Float = 0f,
     val rBL: Float = 0f,
+    val flags: Int = 0,
 )
 
 private fun writeLeInt(out: ByteArrayOutputStream, v: Int) {
@@ -121,7 +122,7 @@ private fun buildDeltaFrame(
         writeLeInt(out, 1) // gen
         out.write(KIND_BOX)
         out.write(ROLE_NONE)
-        writeLeInt(out, 0) // flags
+        writeLeInt(out, b.flags)
         writeLeInt(out, 0) // parentId
         writeLeFloat(out, 0f)
         writeLeFloat(out, 0f)
@@ -234,8 +235,15 @@ object GradientCanvasTest {
         val panel = TestBoxSpec(1, 36f, 20f, tint, 8f, 8f, 8f, 8f)
         fun frame(revision: Long, tail: ByteArray) =
             buildDeltaFrame(revision, revision == 1L, intArrayOf(1), listOf(panel), tail = tail)
-        val blur = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
-            .putInt(0x52554c42).putInt(1).putInt(1).putFloat(20f).array()
+        fun record(magic: Int, bits: Int) = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(magic).putInt(1).putInt(1).putInt(bits).array()
+        val blur = record(0x52554c42, 20f.toBits())
+        val value = record(AX_VALUE_TAIL_MAGIC, 500_000)
+        val progress = TestBoxSpec(1, 36f, 20f, tint, flags = FLAG_AX_VALUED)
+        scene.applyDelta(buildDeltaFrame(1, true, intArrayOf(1), listOf(progress), tail = value + blur))
+        requireEquals(500_000, scene.nodes.getValue(1).axValue, "accessibility value before glass")
+        requireTrue(scene.nodes.getValue(1).backdrop != null) { "glass after accessibility value" }
+
         scene.applyDelta(frame(1, blur))
         val fallback = renderBox(scene, 1)
         requireEquals(0xffb4c9d3.toInt(), fallback.getPixel(18, 10), "software glass stays solid")
