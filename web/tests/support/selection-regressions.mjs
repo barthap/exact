@@ -152,15 +152,24 @@ ${column}      head title=(shown ? "Edit  draft" : "Saved") description=(shown ?
       await evaluate('entry.scrollTop = 0');
       expect(await resize(32)).toBe(0);
       expect(await resize(16)).toBe(0);
-      await evaluate(`entry.setSelectionRange(${caret}, ${caret+1}, 'backward')`);
+      const anchor = caret + 4 * row.length;
+      await evaluate(`entry.setSelectionRange(${caret}, ${anchor}, 'backward')`);
       await resize(32);
+      await evaluate('entry.scrollTop = 120');
+      await resize(32);
+      const selected = visible(await resize(16), 320);
       expect(await evaluate('[entry.selectionStart,entry.selectionEnd,entry.selectionDirection]'))
-        .toEqual([caret,caret+1,'backward']);
-      return narrow;
+        .toEqual([caret,anchor,'backward']);
+      await resize(32);
+      // Only the first few pixels of the caret line remain in the viewport.
+      await evaluate(`entry.setSelectionRange(${caret}, ${caret}); entry.scrollTop = 68`);
+      await resize(32);
+      expect(await resize(16)).toBe(68);
+      return [narrow, selected];
     };
-    expect(await page(mode, source, run)).toBe(true);
+    expect(await page(mode, source, run)).toEqual([true, true]);
     const seed = patch('watchCaret(n);', '');
-    expect(await page(mode, source, run, {seed})).toBe(false);
+    expect(await page(mode, source, run, {seed})).toEqual([false, false]);
   });
 
   test(`${mode} selection geometry leaves the field alone until its range command commits`, async () => {
