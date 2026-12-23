@@ -1367,6 +1367,20 @@ pub(crate) fn reads_state(plan: &Plan, code: Code) -> bool {
         .any(|id| plan.router != Some(exact_plan::SlotsId(id)))
 }
 
+/// Whether a region can add, remove or reorder siblings after the page is baked. A
+/// region that reads only the route is excluded: a visit places focus itself.
+pub(crate) fn regroups(plan: &Plan) -> bool {
+    (0..plan.regions.len()).any(|id| {
+        let id = exact_plan::RegionsId(id as u32);
+        let slots = access(plan, plan.region(id).subject, Opcode::LoadSlot);
+        let routed = !slots.is_empty()
+            && slots
+                .iter()
+                .all(|&id| plan.router == Some(exact_plan::SlotsId(id)));
+        !routed && crate::focus::arm_value(plan, id).is_none()
+    })
+}
+
 // A static document settles its own route. Live navigation has a separate runtime.
 fn changing_slot(plan: &Plan, id: u32) -> bool {
     plan.router != Some(exact_plan::SlotsId(id)) && !crate::bindings::fixed_slot(plan, id)

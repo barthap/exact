@@ -11,12 +11,12 @@ fn seeded_control_hooks_require_each_anchor_exactly_once() {
     let mut hooks = Hooks::for_plan(&plan, &plan, false, false);
     // A `for` holds the checkbox, so a removal retires it.
     assert!(hooks.removable);
-    let rows = hooks.rows("dropPins(node);", false);
+    let rows = hooks.rows("dropPins(node);");
     assert!(rows
         .remove()
         .contains("controlDrop(node);dropPins(node);node.remove();"));
     hooks.removable = false;
-    let rows = hooks.rows("dropPins(node);", false);
+    let rows = hooks.rows("dropPins(node);");
     assert!(rows.remove().contains("dropPins(node);node.remove();"));
     assert!(!rows.remove().contains("controlDrop("));
     for template in ["before", "/*control.visit*//*control.visit*/"] {
@@ -363,7 +363,7 @@ fn fixture(name: &str) -> (String, exact_plan::Plan) {
 /// What a page outside admission links for its controls under `hooks`: the reference writer,
 /// its history return and its rows.
 fn writer(hooks: &Hooks) -> String {
-    let rows = hooks.rows("", false);
+    let rows = hooks.rows("");
     [
         hooks.activation().unwrap(),
         hooks.bootstrap(true, false).unwrap(),
@@ -405,7 +405,7 @@ fn admitted(plan: &Plan, render: Render) -> Hooks {
 /// What an admitted page of `plan` links for its controls in one rendering: the recorder and
 /// the drain, the writer, its history return and its rows, which all take the same facts.
 fn admitted_writer(plan: &Plan, hooks: &Hooks, render: Render) -> String {
-    let rows = hooks.rows("", false);
+    let rows = hooks.rows("");
     let mut recorder = String::new();
     let mut cold = ColdControls::default();
     (cold.press, cold.reader) = (render.press, true);
@@ -843,7 +843,7 @@ fn seeded_reference_writer_adopts_only_what_its_cold_document_mounts() {
         let mut cold = ColdControls::default();
         (cold.mounted, cold.mounted_reader) = (mounted, mounted_reader);
         hooks.fresh_only(known, cold);
-        let script = writer(&hooks) + &hooks.rows("", false).record;
+        let script = writer(&hooks) + &hooks.rows("").record;
         (hooks.activates_early(), adopts(&script))
     };
     let both = held.replace("input=edit", "input=edit change=edit");

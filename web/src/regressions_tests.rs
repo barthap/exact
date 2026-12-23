@@ -1497,3 +1497,18 @@ fn text_shadow_and_font_settings_print_as_css() {
         assert!(html.contains(css), "{css}");
     }
 }
+
+#[test]
+fn only_a_changing_list_pays_to_keep_focus_in_place() {
+    let publish = |rows: &str| {
+        let (_temp, request) = fixture(&format!(
+            "component App:\n  state n = 0\n  state rows = [\"a\", \"b\"]\n  action press(key: string):\n    n = n + 1\n    rows = rows.concat([key])\n  view:\n    column:\n      input keydown=press aria-label=\"Name\"\n      for row in {rows} key=row:\n        text row\n      text `${{n}}`\n      text `${{rows.length}}`\n"
+        ));
+        let result = build(&request);
+        assert_eq!(result.verdict, Verdict::Pass, "{:?}", result.findings);
+        std::fs::read_to_string(request.out.join("index.html")).unwrap()
+    };
+    let keeps = crate::control_emission::FOCUSED_PLACEMENT;
+    assert!(publish("rows").contains(keeps));
+    assert!(!publish("[\"a\", \"b\"]").contains(keeps));
+}
