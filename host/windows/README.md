@@ -376,8 +376,10 @@ Choose **Repeat off** or press Ctrl+R to cycle through **Repeat all**,
 **Repeat one** and **Repeat off**. Repeat all returns to the first
 track after the last. Repeat one replays the current track until
 you change modes or select a different track. Next and Previous
-still work. A playback error stops even in repeat mode. Choose
-another track or press Play to retry.
+work in all three modes when you have more than one track.
+With one track, both stay disabled. Press Play to replay a finished
+track. A playback error stops even in repeat mode. Choose another
+track or press Play to retry.
 
 To finish the current track and stop, choose **Stop at end** or press
 Ctrl+Shift+R. **Cancel stop** or the same shortcut restores normal
@@ -883,8 +885,8 @@ top. To give each message its own scroll position in Contract, key
 the reading pane by message number and focus its scroll box.
 
 Choose **Read thread** or press Ctrl+R outside the search field
-to read consecutive messages. Clear any search and turn off
-**Replies only** first. In a wide window the conversation uses a
+to read consecutive messages. From a filtered list, choose
+**Show in chat** first. In a wide window the conversation uses a
 centred reading column. The search field stays in place when you
 open **Details**. Page Up and Page Down move through the
 text, even within one long reply. Home and End go to the beginning
@@ -893,9 +895,10 @@ export. Escape returns to the message where you started reading.
 Ctrl+F starts a new search.
 
 Choose **Show in chat** or press Ctrl+Enter outside the search field
-to read the messages around a match. Use Up and Down to browse the
-conversation. **Back to results** or Ctrl+Enter takes you back to the
-same passage. Editing the search starts a new search with the same
+to read the messages around a match. Use Up and Down to browse,
+or press Ctrl+R to read the thread from that message. Press Escape
+to return to its details. From either view, **Back to results** or
+Ctrl+Enter takes you back to the same passage. Editing the search starts a new search with the same
 reply filter.
 
 Ctrl+C copies the full selected message.
@@ -1059,6 +1062,21 @@ SUMIF and AVERAGEIF read amounts only for matching cells. They include
 zero and skip labels and blanks. An average with no numbers gives
 `#DIV/0!`. Use two rectangles of the same shape. Omit the last range
 to sum or average the matching numbers in the first range.
+
+For several conditions, open [Sales.tsv](../../apps/sheet/Sales.tsv).
+The report beside the orders groups payments by shop. In B3, change
+Late to Paid. North's total rises from 60 to 138 and its mean from
+30 to 46. All three North orders are now paid. South stays at 64.
+
+- E2 adds North's payments with
+  `=SUMIFS(C$2:C$7,A$2:A$7,D2,B$2:B$7,"Paid")`.
+- F2 uses AVERAGEIFS with the same arguments.
+- E6 counts orders with `=COUNTIFS($A$2:$A$7,$D6,$B$2:$B$7,E$5)`.
+
+Start SUMIFS and AVERAGEIFS with the amounts. Then give each range
+and its criterion together. COUNTIFS needs just the pairs. Keep all
+ranges the same shape. A cell must pass every test. Sheet checks
+them in order and skips later tests and the amount on a mismatch.
 
 To track bike trips, put the travel mode in B and distance in C,
 starting at row 2. Fill these formulas down for a running count,
@@ -1484,6 +1502,12 @@ view**, then again for **Source**. The [styled build](#format-read-only-markdown
 also shows headings, emphasis and code. Links stay inactive.
 **Copy source** and **Drag source** include the Markdown punctuation.
 Text search keeps the source lines so F3 can find each match.
+
+In an expanded Markdown or text file, press Left or Right to open
+the previous or next .md or .txt file on this page. The reader
+uses the current sort and filter. Each file opens in source view.
+If the file is gone or too large, keep moving with the arrows.
+Escape returns to the list with that file selected.
 
 In a text preview, choose **Copy text** or press Ctrl+Shift+C to
 copy the whole open text. This includes lines outside the window
@@ -2024,11 +2048,17 @@ Inline code or Strikethrough. Ctrl+B and Ctrl+I toggle bold and
 italic directly. Markdown markers stay visible. Ctrl+Z undoes the
 formatting in one step.
 
+To add a link, select the label and press Ctrl+K. Type the destination
+between the parentheses. With no selection, the caret starts inside
+the empty brackets for the label. To remove a link, put the caret
+in its label and press Ctrl+K. The label stays. **Add or remove link**
+is also on the Format and right-click menus. Notes edits the Markdown
+source and leaves the destination unopened.
+
 Select several lines and press Ctrl+Shift+T to turn them into a task
 list. Blank lines between tasks stay blank. Press the shortcut again
 to remove the boxes. Press Ctrl+Shift+Enter on a task to check or
-uncheck it. All six commands appear on both the Format menu and
-the right-click menu.
+uncheck it. Both task commands appear on the Format and right-click menus.
 
 To nest tasks, select the lines and choose **Format → Increase indent**
 or press Alt+O, then C. Each line moves in two spaces. **Decrease indent**

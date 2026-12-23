@@ -364,10 +364,24 @@ pub(super) fn check_regions(s: &Value, name: &str, i: usize, prefix: &str, sourc
 }
 
 pub(super) fn regions_follow_the_controller() -> Result<()> {
-    let steps =
-        [json!({"open":"/safe-areas/segments","check-regions":"yes","wait-for-clock":"settle"})];
+    let steps = [
+        json!({"open":"/safe-areas/segments","check-regions":"yes","check-panes":"yes","check-margins":"yes","wait-for-clock":"settle"}),
+        json!({"open":"/safe-areas/panes","wait-for-clock":"settle"}),
+        json!({"press":"250 pt","wait-for-clock":"settle"}),
+        json!({"press":"200 pt","wait-for-clock":"settle"}),
+        json!({"open":"/safe-areas/margins","wait-for-clock":"settle"}),
+        json!({"press":"Swap margins","wait-for-clock":"settle"}),
+        json!({"press":"Swap margins","wait-for-clock":"settle"}),
+    ];
     let states = duo_presentations("Regions", "/safe-areas/camera", &steps)?;
-    assert_eq!(states.len(), 2);
+    assert_eq!(states.len(), steps.len() + 1);
+    fitted_panes(&states[2..5]);
+    for state in &states[5..] {
+        view_margins(state);
+    }
+    let guide = |i: usize| frame(&states[i]["viewRegions"]["sa-margins-guide"]);
+    assert_ne!(guide(5), guide(6), "directional margins stayed fixed");
+    assert_eq!(guide(5), guide(7), "original guide did not return");
     for (i, name) in ["camera", "segments"].into_iter().enumerate() {
         let state = &states[i];
         check_regions(state, name, i, name, "pageRegions");
@@ -410,4 +424,130 @@ pub(super) fn regions_follow_the_controller() -> Result<()> {
         );
     }
     Ok(())
+}
+
+fn fits_lower_pane(upper: &Value, lower: &Value, content: f64) -> bool {
+    let [_, y, _, h] = frame(&upper["frame"]);
+    let [_, top, _, actual] = frame(&lower["frame"]);
+    close(y + h, top)
+        && upper["bottom"].as_f64() == Some(0.)
+        && lower["bottom"]
+            .as_f64()
+            .is_some_and(|bottom| close(actual, content + bottom))
+}
+
+#[test]
+fn fitted_pane_rejects_equal_split_double_clearance_and_stale_content() {
+    let upper = json!({"frame":[0,0,466,444],"bottom":0});
+    let lower = json!({"frame":[0,444,466,234],"bottom":34});
+    assert!(fits_lower_pane(&upper, &lower, 200.));
+    assert!(!fits_lower_pane(&upper, &lower, 250.));
+    let equal = json!({"frame":[0,339,466,339],"bottom":34});
+    assert!(!fits_lower_pane(
+        &json!({"frame":[0,0,466,339],"bottom":0}),
+        &equal,
+        200.
+    ));
+    assert!(!fits_lower_pane(
+        &upper,
+        &json!({"frame":[0,444,466,268],"bottom":34}),
+        200.
+    ));
+    assert!(!fits_lower_pane(
+        &json!({"frame":[0,0,466,444],"bottom":34}),
+        &lower,
+        200.
+    ));
+}
+
+fn fitted_panes(states: &[Value]) {
+    for (state, height) in states.iter().zip([200., 250., 200.]) {
+        let lower = &state["panes-bottom"];
+        assert_eq!(
+            label(state, "panes-content-root-height-verdict")["text"],
+            "holds"
+        );
+        assert_eq!(
+            label(state, "panes-bottom-height-read")["text"],
+            height.to_string()
+        );
+        assert_eq!(lower["content"].as_f64(), Some(height));
+        if state["nativePanes"] != true {
+            continue;
+        }
+        assert!(
+            fits_lower_pane(&state["panes-top"], lower, height),
+            "{height} pt: {lower}"
+        );
+        for id in ["allocation-height", "top-clear-bottom"] {
+            assert_eq!(
+                label(state, &format!("panes-{id}-verdict"))["text"],
+                "holds"
+            );
+        }
+    }
+}
+
+fn matches_edges(text: &str, edges: Frame) -> bool {
+    let mut words = text.split_whitespace();
+    edges.into_iter().all(|edge| {
+        words
+            .next()
+            .and_then(|n| n.parse::<f64>().ok())
+            .is_some_and(|n| close(n, edge))
+    }) && words.next().is_none()
+}
+
+#[test]
+fn local_margins_reject_controller_defaults_swapped_edges_and_missing_values() {
+    let actual = [82., 84., 0., 20.];
+    assert!(matches_edges("82  84  0  20", actual));
+    assert!(!matches_edges("0 89 0 30", [0., 89., 0., 59.5]));
+    assert!(!matches_edges("82 84 0 0", [82., 84., 0., 2.333]));
+    for wrong in ["82 84 0 0", "82 20 0 84", "82 84 0", "unavailable"] {
+        assert!(!matches_edges(wrong, actual));
+    }
+}
+
+fn view_margins(state: &Value) {
+    let native = &state["viewRegions"];
+    for name in [
+        "route",
+        "plain",
+        "preserving",
+        "readable",
+        "guide",
+        "corners",
+    ] {
+        let id = format!("sa-margins-{name}");
+        let text = label(state, &format!("{id}-value"))["text"]
+            .as_str()
+            .unwrap();
+        let expected = frame(&native[&id]);
+        assert!(matches_edges(text, expected), "{id} {text} != {expected:?}");
+        if name != "guide" {
+            let plain = frame(&native["sa-margins-plain"]);
+            let verdict = if name == "corners"
+                && close(plain[1], expected[1])
+                && close(plain[3], expected[3])
+            {
+                "no extra inset"
+            } else {
+                "as expected"
+            };
+            assert_eq!(
+                label(state, &format!("{id}-verdict"))["text"],
+                verdict,
+                "{id}"
+            );
+        }
+        if matches!(name, "plain" | "preserving" | "readable") {
+            let [x, _, width, _] = frame(&native[format!("{id}-frame")]);
+            let [left, _, w, _] = frame(&label(state, &format!("{id}-text"))["frame"]);
+            assert!(
+                close(left - x, expected[3]) && close(x + width - left - w, expected[1]),
+                "{id} {left} {w} {expected:?}"
+            );
+        }
+    }
 }
