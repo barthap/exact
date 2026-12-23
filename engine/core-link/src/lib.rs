@@ -1169,7 +1169,9 @@ fn style_entries<const EMIT: bool>(
                     || matches!(
                         field,
                         Some(F::Background | F::PressBackgroundColor | F::Border(_))
-                    );
+                    )
+                    || host == AdmissionHost::AndroidCanvas
+                        && matches!(field, Some(F::Fill | F::Stroke));
                 if srgb {
                     open_srgb = true;
                     style::open_roles(p, &b, parse_fn, &mut arm)?;
