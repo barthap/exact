@@ -418,6 +418,45 @@ private fun checkBoxClips(context: Context) {
     expect(128 + 22, 16, Color.BLUE)
     expect(128 + 32, 56, Color.TRANSPARENT)
 
+    val probe = StatusProjection()
+    val paint = CanvasPrimitives(density, TextMeasurer(density), ExactVectorRenderer(context.assets), ExactThemeState())
+    val root = scene.nodes.getValue(1)
+    val badge = scene.nodes.getValue(18)
+    scene.readStatus(root, ByteBuffer.wrap(byteArrayOf(0x41)))
+    scene.readStatus(badge, ByteBuffer.wrap(byteArrayOf(0x40)))
+    fun light() = probe.resolve(scene, view, paint, px(16))
+    check(light() == true) // The rounded corner clips the whole badge.
+    badge.x = 28f
+    check(light() == false)
+    root.flags = FLAG_SCROLLS
+    root.scrollY = 12f
+    check(light() == true)
+    scene.removeStatus(root)
+    check(light() == null)
+
+    scene.roots = intArrayOf(1)
+    root.flags = 0
+    root.children = SceneNode.EMPTY_INTS
+    root.opacity = 0.5f
+    fun drawShadow(blur: Float) {
+        val stamp = ByteBuffer.allocate(21).put(0x80.toByte()).putFloat(16f).putFloat(0f)
+            .putFloat(blur).putFloat(0f).putInt(Color.RED)
+        stamp.flip()
+        with(scene) {
+            readShadow(root, stamp)
+            indexShadows(false)
+        }
+        pixels.eraseColor(Color.TRANSPARENT)
+        view.draw(Canvas(pixels))
+    }
+    drawShadow(0f)
+    expectPixel(32, 32, Color.TRANSPARENT)
+    expectPixel(72, 2, Color.TRANSPARENT)
+    fun shadowAlpha() = Color.alpha(pixels.getPixel(px(72), px(32)))
+    check(shadowAlpha() in 127..128) { "Shadow alpha was ${shadowAlpha()}" }
+    drawShadow(4f)
+    check(shadowAlpha() in 124..128) { "Blurred shadow alpha was ${shadowAlpha()}" }
+
     val changing = SceneState().apply {
         roots = intArrayOf(1)
         nodes[1] = SceneNode(1).apply {

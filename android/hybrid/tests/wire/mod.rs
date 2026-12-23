@@ -52,6 +52,8 @@ pub struct Node {
     pub content_width: f32,
     pub content_height: f32,
     pub background: u32,
+    pub light_icons: Option<bool>,
+    pub shadow: Option<([f32; 4], u32)>,
     pub border_widths: [f32; 4],
     pub border_colors: [u32; 4],
     pub text_color: u32,
@@ -314,7 +316,20 @@ impl Mirror {
                 node.test_id = r.string();
                 node.image_url = r.string();
                 node.placeholder = r.string();
-                let has_hints = r.u8();
+                let mut has_hints = r.u8();
+                node.light_icons = match has_hints {
+                    0x40 | 0x41 => {
+                        let light = has_hints == 0x41;
+                        has_hints = r.u8();
+                        Some(light)
+                    }
+                    _ => None,
+                };
+                node.shadow = (has_hints == 0x80).then(|| {
+                    let shadow = (std::array::from_fn(|_| r.f32()), r.u32());
+                    has_hints = r.u8();
+                    shadow
+                });
                 node.picker = None;
                 node.field_hints = match has_hints {
                     0 | 4 => None,

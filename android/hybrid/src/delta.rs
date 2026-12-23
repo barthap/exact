@@ -395,6 +395,14 @@ impl Session {
                     add_mask(row.node, MASK_PAINT);
                 }
             }
+            #[cfg(all(exact_native, any(feature = "status-bar", not(target_os = "android"))))]
+            for row in &rev.system_bars {
+                add_mask(row.node, MASK_META_STR);
+            }
+            #[cfg(all(exact_native, any(feature = "box-shadows", not(target_os = "android"))))]
+            for row in &rev.shadows {
+                add_mask(row.node, MASK_META_STR);
+            }
             for row in &rev.paints {
                 add_mask(row.node, MASK_PAINT);
             }
@@ -561,6 +569,16 @@ impl Session {
                     Some(Table::SnapPort | Table::SnapArea) if crate::core_engine::SNAP => {
                         MASK_GEOM
                     }
+                    #[cfg(all(
+                        exact_native,
+                        any(feature = "status-bar", not(target_os = "android"))
+                    ))]
+                    Some(Table::SystemBars) => MASK_META_STR,
+                    #[cfg(all(
+                        exact_native,
+                        any(feature = "box-shadows", not(target_os = "android"))
+                    ))]
+                    Some(Table::BoxShadow) => MASK_META_STR,
                     Some(Table::Paint) => MASK_PAINT,
                     Some(Table::TextColour | Table::Font | Table::Heading | Table::TextStyle) => {
                         MASK_TEXT_STYLE
@@ -1086,6 +1104,37 @@ impl Session {
                 push_row_str(&mut buf, self.snapshot.row::<FieldHints>(id));
                 #[cfg(not(exact_native))]
                 push_str(&mut buf, "");
+                // Optional paint records precede the field tag (0..=7). Missing records
+                // clear earlier values, including when only the effective scheme changed.
+                #[cfg(all(exact_native, any(feature = "status-bar", not(target_os = "android"))))]
+                if let Some((bars, _)) = self.snapshot.row::<exact_scene::SystemBars>(id) {
+                    match bars.style {
+                        1 => buf.push(0x40 | u8::from(dark)),
+                        2 => buf.push(0x41),
+                        3 => buf.push(0x40),
+                        _ => {}
+                    }
+                }
+                #[cfg(all(exact_native, any(feature = "box-shadows", not(target_os = "android"))))]
+                if let Some((_, wire)) = self.snapshot.row::<exact_scene::BoxShadow>(id) {
+                    let layers =
+                        exact_scene::shadow::decode_base64_wire(wire).expect("scene shadow");
+                    if let [layer] = layers.as_slice() {
+                        if !layer.inset {
+                            let rgba = if dark {
+                                layer.dark_rgba
+                            } else {
+                                layer.light_rgba
+                            };
+                            buf.push(0x80);
+                            push_floats(
+                                &mut buf,
+                                [layer.offset_x, layer.offset_y, layer.blur, layer.spread],
+                            );
+                            push_u32(&mut buf, rgba_to_argb(rgba));
+                        }
+                    }
+                }
                 crate::fields::encode_field_hints(
                     &mut buf,
                     &self.snapshot,

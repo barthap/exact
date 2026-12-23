@@ -76,6 +76,7 @@ internal class CanvasPrimitives(
         node.kind == KIND_BOX &&
             node.children.isEmpty() &&
             node.bgColor == 0 &&
+            (!BOX_SHADOWS || !scene.castsShadow(node)) &&
             (!EXACT_GRADIENTS_ENABLED || !scene.gradients.hasGradient(node.id)) &&
             !hasBorder(node)
 
@@ -245,7 +246,7 @@ internal class CanvasPrimitives(
         hPx: Float,
     ): Boolean {
         if (node.kind != KIND_BOX || node.children.isNotEmpty() || node.opacity < 0.999f ||
-            hasBorder(node) || (EXACT_GRADIENTS_ENABLED && scene.gradients.hasGradient(node.id))
+            hasBorder(node) || (BOX_SHADOWS && scene.castsShadow(node)) || (EXACT_GRADIENTS_ENABLED && scene.gradients.hasGradient(node.id))
         ) {
             return false
         }
@@ -543,7 +544,7 @@ internal class CanvasPrimitives(
     private fun uniformRadius(n: SceneNode): Boolean =
         n.radiusTL == n.radiusTR && n.radiusTR == n.radiusBR && n.radiusBR == n.radiusBL
 
-    private fun outerRadii(n: SceneNode): FloatArray {
+    fun outerRadii(n: SceneNode): FloatArray {
         // Android squares every corner when one radius is infinite.
         fun corner(index: Int, radius: Float) =
             tmpRadii.fill(minOf(radius * density, Float.MAX_VALUE), index, index + 2)
@@ -554,7 +555,7 @@ internal class CanvasPrimitives(
         return tmpRadii
     }
 
-    private fun roundPath(n: SceneNode, wPx: Float, hPx: Float): Path {
+    fun roundPath(n: SceneNode, wPx: Float, hPx: Float): Path {
         tmpPath.rewind()
         tmpPath.addRoundRect(0f, 0f, wPx, hPx, outerRadii(n), Path.Direction.CW)
         return tmpPath

@@ -1439,3 +1439,58 @@ echo "$stub_gestures $rustflags"
         assert!(String::from_utf8_lossy(&out.stderr).contains(key));
     }
 }
+
+#[cfg(exact_native)]
+fn toggle_frames(style: &str) -> Vec<wire::Node> {
+    let plan = compile_plan(&format!(
+        r#"component App:
+  state on = true
+  action toggle:
+    on = !on
+  view:
+    main width="100%" height="100%" viewport-fit="cover" testId="box" {style}:
+      button "Toggle" press=toggle testId="toggle"
+"#
+    ));
+    let mut session = Session::boot(
+        &plan,
+        1,
+        exact_engine_api::DEFAULT_VIEWPORT,
+        SafeAreaInsets::default(),
+        FixedMeasure,
+    )
+    .unwrap();
+    let mut scene = wire::Mirror::default();
+    (0..3)
+        .map(|step| {
+            if step != 0 {
+                let id = scene.by_test_id("toggle").unwrap();
+                assert!(session.press(scene.revision, id, scene.nodes[&id].generation, step));
+            }
+            let delta = scene.apply(&session.take_and_acknowledge_delta().unwrap());
+            assert_eq!(delta.whole, step == 0);
+            scene.nodes[&scene.by_test_id("box").unwrap()].clone()
+        })
+        .collect()
+}
+
+#[test]
+#[cfg(exact_native)]
+fn status_style_reaches_the_window_without_a_fill_change() {
+    let frames = toggle_frames(r#"status-bar-style=(on ? "light-content" : "dark-content")"#);
+    assert_eq!(
+        frames.iter().map(|n| n.light_icons).collect::<Vec<_>>(),
+        [Some(true), Some(false), Some(true)]
+    );
+}
+
+#[test]
+#[cfg(exact_native)]
+fn outer_shadow_changes_without_a_fill_change() {
+    let frames = toggle_frames(r##"box-shadow=(on ? "0 12px 22px #06445AC0" : "none")"##);
+    let expected = Some(([0., 12., 22., 0.], 0xc006445a));
+    assert_eq!(
+        frames.iter().map(|n| n.shadow).collect::<Vec<_>>(),
+        [expected, None, expected]
+    );
+}
