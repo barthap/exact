@@ -116,7 +116,12 @@ class ProbeActivity : Activity() {
 }
 
 class CanvasProbe : Instrumentation() {
-    override fun onCreate(arguments: Bundle?) = start()
+    private var toggleGlass = false
+
+    override fun onCreate(arguments: Bundle?) {
+        toggleGlass = arguments?.getString("toggleGlass") == "true"
+        start()
+    }
 
     override fun onStart() {
         val run = runCatching {
@@ -261,9 +266,17 @@ class CanvasProbe : Instrumentation() {
         fun px(dp: Int) = (dp * density).roundToInt()
         val image = Bitmap.createBitmap(px(100), px(100), Bitmap.Config.ARGB_8888)
         var blur = false
+        val scene = SceneState()
+        lateinit var view: ExactCanvasView
         onMain {
-            val scene = SceneState()
-            scene.roots = intArrayOf(1, 2)
+            scene.roots = intArrayOf(1, 4, 2)
+            scene.nodes[4] = SceneNode(4).apply {
+                flags = FLAG_PRESSABLE
+                x = 40f
+                y = 80f
+                width = 32f
+                height = 20f
+            }
             scene.nodes[1] = SceneNode(1).apply {
                 width = 80f
                 height = 160f
@@ -275,8 +288,8 @@ class CanvasProbe : Instrumentation() {
                 width = 120f
                 height = 100f
                 radiusTL = 24f
-                bgColor = 0x80ff0000.toInt()
-                backdrop = MaterialBackdrop(20f)
+                bgColor = Color.RED
+                backdrop = MaterialBackdrop(20f, 0x80ff0000.toInt(), bgColor)
                 children = intArrayOf(3)
             }
             scene.nodes[3] = SceneNode(3).apply {
@@ -287,7 +300,7 @@ class CanvasProbe : Instrumentation() {
                 height = 8f
                 bgColor = Color.GREEN
             }
-            val view = ExactCanvasView(
+            view = ExactCanvasView(
                 activity, scene, TextMeasurer(density),
                 ImageStore(activity, activity.assets, HttpTransport({ error("no requests") }, false), { it }, {}),
                 ExactVectorRenderer(activity.assets), ExactThemeState(),
@@ -320,6 +333,49 @@ class CanvasProbe : Instrumentation() {
         val right = Color.green(at(84, 96))
         check(if (blur) left in 10..110 && right in 10..110 else left == 0 && right == 0) {
             "Glass over a black and white edge with blur=$blur gave green channels $left and $right"
+        }
+        fun checkExposure(visible: Boolean) = onMain {
+            check((4 in view.exposedAccessibilityIds()) == visible) {
+                "Expected the button under the glass to be exposed=$visible"
+            }
+        }
+        checkExposure(blur)
+        if (!toggleGlass) return
+        check(blur) { "Start the settings probe with blur enabled and default contrast" }
+        val panel = scene.nodes.getValue(2)
+        onMain {
+            panel.renderDirty = false
+            activity.setContentView(View(activity))
+            check(panel.renderDirty) { "Detaching the canvas must retire its blur" }
+            activity.setContentView(view)
+        }
+        fun shell(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+            uiAutomation.executeShellCommand(command),
+        ).bufferedReader().use { it.readText().trim() }
+        fun awaitPaint(key: String, enabled: Boolean) {
+            val limit = SystemClock.uptimeMillis() + 5000
+            while (true) {
+                var painted = false
+                onMain { painted = (panel.bgColor ushr 24 < 255) == enabled }
+                if (painted) break
+                check(SystemClock.uptimeMillis() < limit) { "No repaint for $key with blur enabled=$enabled" }
+                SystemClock.sleep(50)
+            }
+            checkExposure(enabled)
+        }
+        val settings = listOf(
+            "global disable_window_blurs" to "1",
+            "secure high_text_contrast_enabled" to "1",
+        )
+        for ((key, value) in settings) {
+            check(shell("settings get $key") == "null") { "Use a fresh emulator with $key unset" }
+            try {
+                shell("settings put $key $value")
+                awaitPaint(key, false)
+            } finally {
+                shell("settings delete $key")
+            }
+            awaitPaint(key, true)
         }
     }
 

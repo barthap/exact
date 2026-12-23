@@ -33,13 +33,18 @@ internal fun SceneState.readBackdrops(buf: ByteBuffer) {
     buf.int
     check(buf.remaining() >= 4)
     val count = buf.int
-    check(count in 1..buf.remaining() / 8)
+    check(count in 1..buf.remaining() / 12)
     repeat(count) {
         val node = checkNotNull(nodes[buf.int])
         val radius = buf.float
         check(node.paintStamp == applyStamp && node.backdrop == null)
         check((node.bgColor ushr 24) in 1..254 && radius.isFinite() && radius > 0f)
-        node.backdrop = MaterialBackdrop(radius)
+        val solid = buf.int
+        check(solid ushr 24 == 255)
+        node.backdrop = MaterialBackdrop(radius, node.bgColor, solid)
+        node.bgColor = solid
+        axTopologyChanged = true
+        if (EXACT_NATIVE_VIEWS_ENABLED && trackNativeViews) nativeViewLayoutSeq++
         markEnclosingRowDirty(node.id)
     }
 }
@@ -47,7 +52,9 @@ internal fun SceneState.readBackdrops(buf: ByteBuffer) {
 internal open class BackdropCanvas {
     private var effect: Method? = null
 
-    fun observeMaterialBackdrop(view: View, scene: SceneState) {
+    private var onSurfaceChanged: (() -> Unit)? = null
+
+    fun observeMaterialBackdrop(view: View, scene: SceneState, changed: () -> Unit) {
         if (Build.VERSION.SDK_INT < 37 || Build.VERSION.SDK_INT_FULL < 3_700_002) return
         // The host also compiles against API 36. Resolve the public 37.2 API only on a capable device.
         val setter = try {
@@ -61,6 +68,7 @@ internal open class BackdropCanvas {
         val wm = context.getSystemService(WindowManager::class.java) ?: return
         val ui = context.getSystemService(UiModeManager::class.java) ?: return
         val ax = context.getSystemService(AccessibilityManager::class.java) ?: return
+        onSurfaceChanged = changed
         var attached = false
         fun update() {
             val enabled = attached && view.isHardwareAccelerated && wm.isCrossWindowBlurEnabled &&
@@ -95,16 +103,24 @@ internal open class BackdropCanvas {
     }
 
     fun drawBackdrop(canvas: Canvas, node: SceneNode, density: Float, width: Float, height: Float, path: Path?): Boolean {
-        val setter = effect ?: return false
-        return canvas.isHardwareAccelerated &&
-            checkNotNull(node.backdrop).draw(canvas, setter, density, width, height, path, node.bgColor)
+        val glass = checkNotNull(node.backdrop)
+        val setter = effect
+        val blurred = setter != null && canvas.isHardwareAccelerated &&
+            glass.draw(canvas, setter, density, width, height, path)
+        // Sheets share a scene. Only the canvas presenting this node knows which fill succeeded.
+        val color = if (blurred) glass.tint else glass.solid
+        if (node.bgColor != color) {
+            node.bgColor = color
+            onSurfaceChanged?.invoke()
+        }
+        return blurred
     }
 }
 
-internal class MaterialBackdrop(private val radius: Float) {
+internal class MaterialBackdrop(private val radius: Float, val tint: Int, val solid: Int) {
     private var layer: RenderNode? = null
 
-    fun draw(canvas: Canvas, effect: Method, density: Float, width: Float, height: Float, path: Path?, tint: Int): Boolean {
+    fun draw(canvas: Canvas, effect: Method, density: Float, width: Float, height: Float, path: Path?): Boolean {
         val node = layer ?: RenderNode("glass").also {
             val px = density * radius
             val blur = RenderEffect.createBlurEffect(px, px, Shader.TileMode.CLAMP)

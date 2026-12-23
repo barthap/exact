@@ -13,6 +13,15 @@ tinted glass, its rounded clip and the foreground colour. Run with blur enabled
 and disabled on API 37.2 or later to check both paints. Older systems check
 the opaque fallback. The probe needs no native library or network.
 
+On a fresh API 37.2 emulator with blur enabled, add `-e toggleGlass true`
+after `am instrument -w` to detach and reattach the canvas, then toggle
+window blur and high-contrast text on the same view. Android can recreate
+the activity when display contrast changes. Run the probe separately with
+raised display contrast to check that fallback.
+The probe requires each setting to be unset and restores it after the check.
+A button under the panel must leave the accessibility tree when the panel
+becomes solid and return when blur resumes.
+
 ```sh
 set -eu
 out=$(mktemp -d)

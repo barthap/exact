@@ -53,6 +53,7 @@ pub struct Node {
     pub content_height: f32,
     pub background: u32,
     pub backdrop: f32,
+    pub solid: u32,
     pub radii: [f32; 4],
     pub border_widths: [f32; 4],
     pub border_colors: [u32; 4],
@@ -271,6 +272,7 @@ impl Mirror {
                 node.border_colors = [r.u32(), r.u32(), r.u32(), r.u32()];
                 node.radii = std::array::from_fn(|_| r.f32());
                 node.backdrop = 0.0;
+                node.solid = 0;
             }
             if mask & MASK_TEXT_STYLE != 0 {
                 // Colour, size, weight, line height, alignment, text flags, opacity, fit, font_family.
@@ -430,7 +432,10 @@ impl Mirror {
             for _ in 0..r.u32() {
                 let id = r.u32();
                 assert_ne!(masks[&id] & MASK_PAINT, 0);
-                self.nodes.get_mut(&id).unwrap().backdrop = r.f32();
+                let node = self.nodes.get_mut(&id).unwrap();
+                node.backdrop = r.f32();
+                node.solid = r.u32();
+                assert_eq!(node.solid >> 24, 255);
             }
         }
         if r.at + 4 <= bytes.len()

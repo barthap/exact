@@ -12,7 +12,7 @@ internal typealias BackdropCanvas = Any
 internal val SceneNode.backdrop: Any? get() = null
 internal fun SceneNode.resetBackdrop(stamp: Long) {}
 internal fun SceneState.readBackdrops(buf: ByteBuffer) {}
-internal fun BackdropCanvas.observeMaterialBackdrop(view: View, scene: SceneState) {}
+internal fun BackdropCanvas.observeMaterialBackdrop(view: View, scene: SceneState, changed: () -> Unit) {}
 internal fun BackdropCanvas.drawBackdrop(
     canvas: Canvas, node: SceneNode, density: Float, width: Float, height: Float, path: Path?,
 ) = false

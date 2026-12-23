@@ -157,7 +157,10 @@ class ExactCanvasView(
     private var rippleNodeGen = 0
 
     init {
-        if (MATERIAL_BACKDROPS) primitives.observeMaterialBackdrop(this, scene)
+        if (MATERIAL_BACKDROPS) primitives.observeMaterialBackdrop(this, scene) {
+            if (nativeViewsEnabled) scene.nativeViewLayoutSeq++
+            ax.onBackdropChanged()
+        }
         setWillNotDraw(false)
         rippleLayer.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         addView(rippleLayer)

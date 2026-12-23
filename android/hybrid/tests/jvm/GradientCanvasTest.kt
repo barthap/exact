@@ -242,7 +242,7 @@ object GradientCanvasTest {
             buildDeltaFrame(revision, revision == 1L, intArrayOf(1), listOf(panel), tail = tail)
         fun record(magic: Int, bits: Int) = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
             .putInt(magic).putInt(1).putInt(1).putInt(bits).array()
-        val blur = record(0x52554c42, 20f.toBits())
+        val blur = record(0x52554c42, 20f.toBits()) + byteArrayOf(0x33, 0x44, 0x55, -1)
         val value = record(AX_VALUE_TAIL_MAGIC, 500_000)
         val progress = TestBoxSpec(1, 36f, 20f, tint, flags = FLAG_AX_VALUED)
         scene.applyDelta(buildDeltaFrame(1, true, intArrayOf(1), listOf(progress), tail = value + blur))
@@ -251,17 +251,32 @@ object GradientCanvasTest {
 
         scene.applyDelta(frame(1, blur))
         val fallback = renderBox(scene, 1)
-        requireEquals(0xffb4c9d3.toInt(), fallback.getPixel(18, 10), "software glass stays solid")
+        requireEquals(0xff554433.toInt(), fallback.getPixel(18, 10), "software glass stays solid")
         requireEquals(0, fallback.getPixel(0, 0), "software glass keeps rounded corners")
         val node = scene.nodes.getValue(1)
+        fun checkCover(opaque: Boolean) {
+            scene.nodes[2] = SceneNode(2).apply {
+                flags = FLAG_PRESSABLE
+                width = 36f
+                height = 20f
+            }
+            scene.roots = intArrayOf(2, 1)
+            val covered = scene.coveredByLaterSibling(2, 10f, 8f, 24f, 12f)
+            val hit = CanvasAccessibility.hitVirtualAt(scene, 18f, 10f, 36f, 20f)
+            requireTrue(covered == opaque && hit == (if (opaque) -1 else 2)) {
+                "glass opaque=$opaque, covered=$covered, accessibility hit=$hit"
+            }
+        }
+        checkCover(true)
         node.renderDirty = false
         scene.applyDelta(frame(2, byteArrayOf()))
+        checkCover(false)
         requireTrue(node.renderDirty) { "clearing blur must invalidate the display list" }
         requireEquals(tint, renderBox(scene, 1).getPixel(18, 10), "ordinary alpha fill with same tint")
-        val duplicate = ByteBuffer.wrap(blur + blur.copyOfRange(8, 16)).order(ByteOrder.LITTLE_ENDIAN)
+        val duplicate = ByteBuffer.wrap(blur + blur.copyOfRange(8, blur.size)).order(ByteOrder.LITTLE_ENDIAN)
         duplicate.putInt(4, 2)
         val invalid = ByteBuffer.wrap(blur.copyOf()).order(ByteOrder.LITTLE_ENDIAN).putFloat(12, Float.NaN)
-        for (tail in listOf(blur.copyOf(12), duplicate.array(), invalid.array())) {
+        for (tail in listOf(blur.copyOf(16), blur.copyOf().apply { this[19] = 0 }, duplicate.array(), invalid.array())) {
             requireThrows("invalid blur") { SceneState().applyDelta(frame(1, tail)) }
         }
         requireThrows("stale blur") {

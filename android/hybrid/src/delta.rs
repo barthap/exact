@@ -135,7 +135,7 @@ impl Session {
             #[cfg(all(exact_native, exact_scene_admission))]
             material::record_whole_scope(snapshot, id, &mut self.sent_scopes);
             #[cfg(exact_dynamic_colours)]
-            dynamic_colours::record_whole_accent_text(snapshot, id, &mut self.dynamic_colours);
+            dynamic_colours::update_surface_chain(snapshot, id, &mut self.dynamic_colours);
         }
         node_ids
     }
@@ -740,7 +740,7 @@ impl Session {
         push_u32(&mut buf, node_entries.len() as u32);
         #[cfg(exact_native)]
         let mut backdrops = Vec::new();
-        let mut valued_entries: Vec<(u32, u32)> = Vec::new();
+        let mut valued_entries = Vec::new();
         for &(id, mask) in node_entries {
             let Some(item) = self.snapshot.item(id) else {
                 continue;
@@ -824,7 +824,7 @@ impl Session {
                     }
                 }
                 if valued {
-                    valued_entries.push((id, ax_value.min(AX_VALUE_MAX)));
+                    valued_entries.push([id, ax_value.min(AX_VALUE_MAX)]);
                 }
             }
 
@@ -900,7 +900,11 @@ impl Session {
                 }
                 #[cfg(exact_native)]
                 if material::BACKDROPS && blur > 0.0 && (1..255).contains(&(bg & 0xff)) {
-                    backdrops.push((id, blur.to_bits()));
+                    #[cfg(exact_dynamic_colours)]
+                    let solid = self.glass_surface(id, dark, host_dark);
+                    #[cfg(not(exact_dynamic_colours))]
+                    let solid = rgba_to_argb(bg) | 0xff00_0000;
+                    backdrops.push([id, blur.to_bits(), solid]);
                 }
                 push_u32(&mut buf, rgba_to_argb(bg));
                 push_floats(&mut buf, widths);
@@ -1164,10 +1168,10 @@ impl Session {
             }
             crate::entries_delta::encode_entries_tail(&mut buf, &entry_rows);
         }
-        push_pairs(&mut buf, AX_VALUE_TAIL_MAGIC, &valued_entries);
+        push_records(&mut buf, AX_VALUE_TAIL_MAGIC, &valued_entries);
         #[cfg(exact_native)]
         if material::BACKDROPS {
-            push_pairs(&mut buf, u32::from_le_bytes(*b"BLUR"), &backdrops);
+            push_records(&mut buf, u32::from_le_bytes(*b"BLUR"), &backdrops);
         }
         #[cfg(all(feature = "tier2-text", exact_tier2_text))]
         crate::tier2_text::encode_glyph_lines_tail(
@@ -1313,12 +1317,11 @@ fn push_u32(buf: &mut Vec<u8>, v: u32) {
     buf.extend_from_slice(&v.to_le_bytes());
 }
 
-fn push_pairs(buf: &mut Vec<u8>, magic: u32, entries: &[(u32, u32)]) {
+fn push_records<const N: usize>(buf: &mut Vec<u8>, magic: u32, entries: &[[u32; N]]) {
     if !entries.is_empty() {
         push_u32(buf, magic);
         push_u32(buf, entries.len() as u32);
-        for &(id, value) in entries {
-            push_u32(buf, id);
+        for &value in entries.iter().flatten() {
             push_u32(buf, value);
         }
     }
