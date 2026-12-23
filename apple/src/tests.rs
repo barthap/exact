@@ -1413,7 +1413,7 @@ fn translations_use_the_device_place_without_exact_time() {
 fn staged_workspace_table_uses_the_installed_declaration() {
     let words = include_str!("../../host/macos/tests/words/app.contract");
     let schema = "vocabulary\0café\0cafe\u{301}\0reads\0last";
-    let accepts = |source: &str| {
+    let installed = |source: &str, activation| {
         let bytes = contract::compile(source).unwrap().encode();
         unsafe {
             core_product::exact_mac_table_matches(
@@ -1421,9 +1421,16 @@ fn staged_workspace_table_uses_the_installed_declaration() {
                 bytes.len(),
                 schema.as_ptr(),
                 schema.len(),
+                activation,
             )
         }
     };
+    assert!(!installed(words, false));
+    let accepts = |source: &str| installed(source, true);
+    assert!(!accepts(&words.replace(
+        "button press=sort",
+        "button dblclick=lock press=sort"
+    )));
     assert!(accepts(&words.replace("Last Read", "Most Recent")));
     assert!(!accepts(&words.replace("id=\"last\"", "id=\"reads\"")));
     assert!(!accepts(

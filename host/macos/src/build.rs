@@ -290,6 +290,8 @@ fn write_host_headers(
         let mut workspace = include_str!("../swift/Workspace.swift").to_owned();
         exact_apple_tool::swift_sources!(workspace; plan.mac_table => [include_str!("../swift/WorkspaceColumns.swift")]
             else include_str!("../swift/WorkspaceList.swift"));
+        exact_apple_tool::swift_sources!(workspace; selected.workspace_activation => [include_str!("../swift/WorkspaceActivation.swift")]
+            else "extension MacDataTable { func installActivation() {} }\n");
         write("Workspace.swift", &workspace)?;
     }
     if selected.tier2 {

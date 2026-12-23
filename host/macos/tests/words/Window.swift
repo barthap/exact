@@ -1,3 +1,8 @@
+// NSTableView ignores row clicks while the offscreen window is inactive.
+class WordsWindow: NSWindow {
+  override var isKeyWindow: Bool { true }
+}
+
 private struct Page: Equatable {
   var headings: [String]
   var ids: [Data]
@@ -33,18 +38,20 @@ extension ExactMacAppDelegate {
     let rook = ["rook", "a bird", "2", "Today"]
     let fern = ["fern", "a plant", "10", "Yesterday"]
     var report: [String] = []
-    func click(_ index: Int) {
-      let rect = header.headerRect(ofColumn: index)
-      let point = header.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+    func click(_ view: NSView, _ rect: NSRect, count: Int = 1) {
+      let point = view.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
       func mouse(_ type: NSEvent.EventType) -> NSEvent {
         NSEvent.mouseEvent(
           with: type, location: point, modifierFlags: [],
           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-          context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+          context: nil, eventNumber: 0, clickCount: count, pressure: 1)!
       }
       NSApp.postEvent(mouse(.leftMouseUp), atStart: true)
-      header.mouseDown(with: mouse(.leftMouseDown))
+      view.mouseDown(with: mouse(.leftMouseDown))
       settle()
+    }
+    func click(_ index: Int) {
+      click(header, header.headerRect(ofColumn: index))
     }
     // Compare the rendered header with AppKit drawing the requested arrow independently.
     func draw(_ cell: NSTableHeaderCell, adding direction: NSAccessibilitySortDirection = .unknown)
@@ -58,7 +65,8 @@ extension ExactMacAppDelegate {
       NSGraphicsContext.saveGraphicsState()
       defer { NSGraphicsContext.restoreGraphicsState() }
       NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
-      NSColor.white.setFill()
+      // Keep the sort indicator visible in both window appearances.
+      NSColor.gray.setFill()
       frame.fill()
       cell.draw(withFrame: frame, in: header)
       if direction != .unknown {
@@ -136,5 +144,52 @@ extension ExactMacAppDelegate {
     check(1, 3, 3)
     click(3)
     check(0, 4, 3, false)
+
+    func id(_ name: String) -> UInt32 { host.testIds.first { $0.value == name }!.key }
+    func edits(_ expected: String) {
+      let value = host.snapshot!.text(id("edits"))
+      report.append(
+        "Edits \(value), expected \(expected), clicked \(table.clickedRow), selected \(table.selectedRow)"
+      )
+      try! JSONEncoder().encode(report).write(to: URL(fileURLWithPath: "report.json"))
+      precondition(value == expected)
+    }
+    func doubleClick(_ row: Int) {
+      let rect = table.rect(ofRow: row)
+      click(table, rect)
+      click(table, rect, count: 2)
+    }
+    edits("0/")
+    doubleClick(0)
+    edits("1/rook")
+    // A double action without a clicked row must ignore the current selection.
+    precondition(table.clickedRow == -1 && table.selectedRow == 0)
+    precondition(table.sendAction(table.doubleAction, to: table.target))
+    let rookID = id("word-rook")
+    host.activateWorkspaceRow(rookID, generation: host.snapshot!.node(rookID)!.generation &+ 1)
+    settle()
+    edits("1/rook")
+    func key(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
+      window.sendEvent(
+        NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: flags,
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+          context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false,
+          keyCode: code)!)
+      settle()
+    }
+    key("\u{f701}", 125, [.function, .numericPad])
+    precondition(workspace.text("word") == "fern")
+    edits("1/rook")
+    doubleClick(0)
+    edits("2/rook")
+    let empty = NSRect(
+      x: 10, y: table.rect(ofRow: table.numberOfRows - 1).maxY + 5, width: 1, height: 1)
+    click(table, empty, count: 2)
+    edits("2/rook")
+    precondition(host.performAccessiblePress(id("lock")))
+    settle()
+    doubleClick(0)
+    edits("2/rook")
   }
 }

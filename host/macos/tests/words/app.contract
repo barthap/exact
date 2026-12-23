@@ -13,6 +13,9 @@ component App:
   state descending = false
   state sorts = 0
   state selections = 0
+  state edits = 0
+  state edited = ""
+  state locked = false
   derive counts = descending ? sortBy(WORDS, w => w.reads, "desc") : sortBy(WORDS, w => w.reads)
   derive dates = descending ? sortBy(WORDS, w => w.stamp, "desc") : sortBy(WORDS, w => w.stamp)
   derive shown = sortKey == "reads" ? counts : sortKey == "last" ? dates : WORDS
@@ -20,6 +23,11 @@ component App:
     selections = selections + 1
     current = key
     detail = meaning
+  action lock:
+    locked = true
+  action edit(key: string):
+    edits = edits + 1
+    edited = key
   action sort(key: string):
     descending = sortKey == key ? !descending : false
     sortKey = key
@@ -46,7 +54,7 @@ component App:
               for w in shown key=w.id:
                 tr:
                   td:
-                    button press=select(w.id, w.meaning) aria-label=w.id aria-pressed=(w.id == current ? "true" : "false") testId=`word-${w.id}`:
+                    button press=select(w.id, w.meaning) dblclick=edit(w.id) disabled=(locked && w.id == "rook") aria-label=w.id aria-pressed=(w.id == current ? "true" : "false") testId=`word-${w.id}`:
                       text w.id
                   td:
                     text w.meaning
@@ -58,3 +66,5 @@ component App:
         input(testId="word", bind=current, aria-label="Word")
         textarea(testId="meaning", bind=detail, aria-label="Meaning", height=90)
         text `${sorts}/${selections}` testId="counts"
+        text `${edits}/${edited}` testId="edits"
+        button "Lock" press=lock testId="lock"

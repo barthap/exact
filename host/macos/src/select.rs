@@ -347,6 +347,7 @@ selection_flags! {
         worlds: false,
         origin: false => "macosUsesOrigin",
         workspace: true from config.workspace.is_some(),
+        workspace_activation: false [shown] from handles(plan, &[Dblclick]),
         styled_measure: true,
         tier2: false from selection::needs_tier2_text(plan),
     }

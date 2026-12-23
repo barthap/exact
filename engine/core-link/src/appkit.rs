@@ -3,6 +3,20 @@ use exact_core_plan::{vocab::NodeType, AdmissionSite};
 use exact_plan::{BindingsRow, EventKind, Plan};
 use std::collections::BTreeSet;
 
+pub fn appkit_workspace_refusal(
+    plan: &Plan,
+    table: &exact_core_plan::native_tables::WorkspaceTable,
+) -> Option<PresenterRefusal> {
+    let id = table.unsupported_double_click(plan, true)?;
+    Some(PresenterRefusal {
+        sites: [AdmissionSite::Node(id)].into(),
+        key: "handlers.event.dblclick".into(),
+        message: "On macOS, `dblclick` needs the selection button in the workspace table.".into(),
+        repair: "Move `dblclick` to that button or use an explicit Open button with `press`."
+            .into(),
+    })
+}
+
 fn admitted_keyframes(plan: &Plan, binding: &BindingsRow) -> bool {
     use exact_core_plan::Declaration;
     let supported = |d: &Declaration| match d {
