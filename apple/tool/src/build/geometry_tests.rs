@@ -908,7 +908,7 @@ component App:
     let links = dynamic(StyleColumn::Ios);
     assert!(load(&plain, links));
     assert!(!load(&plan, links));
-    let selected = exact_core_link::split_readers(links, &plan, false);
+    let selected = exact_core_link::split_readers(links, false);
     assert!(load(&plan, selected));
     let mut invalid = plan;
     invalid.route_splits.clear();

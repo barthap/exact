@@ -498,7 +498,7 @@ fn link_product<const EMIT: bool>(
     let mut base_links = style_links.in_column(column);
     let public_account = host == AdmissionHost::AndroidCanvas && p.account_call().is_some();
     if matches!(host, AdmissionHost::UIKit | AdmissionHost::AppKit) {
-        base_links = split_readers(base_links, p, false);
+        base_links = split_readers(base_links, false);
     } else if p.reads_split() {
         return Err(Plan::SPLIT_REMEDY.into());
     } else if public_account {

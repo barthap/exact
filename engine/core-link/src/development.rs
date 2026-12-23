@@ -36,30 +36,28 @@ pub(super) const fn dynamic_theme(
 
 /// Dynamic windows on Apple, Linux and Windows present split routes.
 pub const fn dynamic_window(column: StyleColumn, images: bool) -> Links {
-    Links {
-        data: Some(&const { DATA.with_split_reads() }),
-        ..if images {
-            crate::dynamic_images(column)
-        } else {
-            dynamic(column)
-        }
-    }
+    let links = if images {
+        crate::dynamic_images(column)
+    } else {
+        dynamic(column)
+    };
+    split_readers(links, false)
 }
 
-/// Select the synchronous readers for a dynamic host that presents split routes.
-pub fn split_readers(mut links: Links, plan: &Plan, accounts: bool) -> Links {
-    links.data = Some(match (plan.reads_split(), accounts) {
-        (true, true) => &const { DATA.with_accounts().with_split_reads() },
-        (true, false) => &const { DATA.with_split_reads() },
-        (false, true) => &const { DATA.with_accounts() },
-        (false, false) => &DATA,
+/// A window can load a different plan on the next launch. Only per-app
+/// products select the reader from the current plan.
+pub const fn split_readers(mut links: Links, accounts: bool) -> Links {
+    links.data = Some(if accounts {
+        &const { DATA.with_accounts().with_split_reads() }
+    } else {
+        &const { DATA.with_split_reads() }
     });
     links
 }
 
 /// Use the same links for preview admission and session startup (LLP 1258.003).
 pub fn development(plan: &Plan, column: StyleColumn, accounts: bool) -> Links {
-    let base = split_readers(dynamic(column), plan, accounts);
+    let base = split_readers(dynamic(column), accounts);
     Links {
         theme: Some(dynamic_theme(FULL_THEME)),
         property_mask: (base.property_mask & !TABS) | tabs(plan) | IMAGES | IMAGE_ERRORS,

@@ -17,11 +17,11 @@ pub fn target_links(host: &str, plan: &Plan) -> (Links, AdmissionHost) {
         .with_clipboard_writer(exact_core_plan::clipboard_writer_required(plan));
     match host {
         "macos" => (
-            exact_core_link::split_readers(links, plan, false),
+            exact_core_link::split_readers(links, false),
             AdmissionHost::AppKit,
         ),
         "ios" => (
-            exact_core_link::split_readers(links, plan, false),
+            exact_core_link::split_readers(links, false),
             AdmissionHost::UIKit,
         ),
         "android" => (

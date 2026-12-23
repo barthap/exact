@@ -318,7 +318,7 @@ pub fn admit_ios_with_sites(
     sites: &mut Vec<AdmissionSite>,
 ) -> Result<Admission, String> {
     let links = DYNAMIC_LITERAL_COLOURS.in_column(StyleColumn::Ios);
-    let links = super::split_readers(links, plan, account);
+    let links = super::split_readers(links, account);
     admit_product(plan, AdmissionHost::UIKit, links, with_images, sites)
         .map(|(admission, _)| admission)
 }

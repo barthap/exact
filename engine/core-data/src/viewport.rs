@@ -59,51 +59,51 @@ impl Sample {
 
 pub type Project = fn(&Plan, TypesId, &Sample) -> Option<Value>;
 
-// Readers without scratch space can move up to four fields directly into shared storage.
-fn shared_record(
+// One field loop serves every record reader. The caller owns the stack budget.
+#[inline(never)]
+fn build_record<const N: usize>(
     fields: exact_plan::FieldsRange,
     build: &mut dyn FnMut(exact_plan::FieldsId) -> Option<Value>,
 ) -> Option<Value> {
     let count = fields.len as usize;
-    if count > 4 {
-        let mut out = Vec::with_capacity(count);
-        for index in fields.iter() {
-            out.push(build(index)?);
-        }
-        return Some(Value::record(out));
+    if count == 0 {
+        return Some(Value::Record(Items::default()));
     }
-    let mut indices = fields.iter();
-    let mut next = || build(indices.next()?);
-    Some(Value::Record(match fields.len {
-        0 => Items::default(),
-        1 => [next()?].into(),
-        2 => [next()?, next()?].into(),
-        3 => [next()?, next()?, next()?].into(),
-        _ => [next()?, next()?, next()?, next()?].into(),
-    }))
+    let mut scratch = [const { Value::Unit }; N];
+    if let Some(slots) = scratch.get_mut(..count) {
+        for (slot, index) in slots.iter_mut().zip(fields.iter()) {
+            *slot = build(index)?;
+        }
+        return Some(Value::Record(Items::from(&*slots)));
+    }
+    let mut out = Vec::with_capacity(count);
+    for index in fields.iter() {
+        out.push(build(index)?);
+    }
+    Some(Value::record(out))
 }
 
 pub(crate) fn collect_record<const N: usize>(
     fields: exact_plan::FieldsRange,
     mut build: impl FnMut(exact_plan::FieldsId) -> Option<Value>,
 ) -> Option<Value> {
-    let count = fields.len as usize;
-    if N == 0 || count > N {
-        return shared_record(fields, &mut build);
-    }
-    let mut stack = [const { Value::Unit }; N];
-    for (slot, index) in stack.iter_mut().zip(fields.iter()) {
-        *slot = build(index)?;
-    }
-    Some(Value::Record(Items::from(&stack[..count])))
+    build_record::<N>(fields, &mut build)
 }
 
 /// Read and validate a record in declaration order. `N` bounds stack scratch.
-/// With zero scratch, up to four fields move directly into shared storage.
 pub fn project_record<const N: usize>(
     plan: &Plan,
     ty: TypesId,
     mut read: impl FnMut(&str, TypesId) -> Option<Value>,
+) -> Option<Value> {
+    checked_record::<N>(plan, ty, &mut read)
+}
+
+#[inline(never)]
+fn checked_record<const N: usize>(
+    plan: &Plan,
+    ty: TypesId,
+    read: &mut dyn FnMut(&str, TypesId) -> Option<Value>,
 ) -> Option<Value> {
     let record = plan.type_(ty);
     let members = (record.kind == TypeKind::Record).then_some(record.fields)?;
@@ -218,7 +218,7 @@ pub fn project_splits(plan: &Plan, ty: TypesId, sample: &Sample) -> Option<Value
     if record.kind != TypeKind::Record || record.fields.len != 1 || plan.router.is_none() {
         return None;
     }
-    shared_record(record.fields, &mut |id| {
+    collect_record::<1>(record.fields, |id| {
         let field = plan.field(id);
         let index = plan.str(field.name).parse::<usize>().ok()?;
         let row = plan.route_splits.get(index)?;
