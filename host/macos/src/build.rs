@@ -165,6 +165,29 @@ fn swift_driver(triple: &str, sdk: &str) -> Vec<String> {
     strings(&["--sdk", "macosx", "swiftc", "-target", triple, "-sdk", sdk])
 }
 
+fn stage_mcp_relay(
+    config: &MacosAppConfig,
+    driver: &[String],
+    contents: &Path,
+    work: &Path,
+) -> Result<Option<PathBuf>, String> {
+    if !config.mcp_relay {
+        return Ok(None);
+    }
+    let dir = contents.join("Helpers");
+    fs::create_dir(&dir).map_err(|e| e.to_string())?;
+    let helper = dir.join("exact-mcp");
+    let mut args = driver.to_vec();
+    args.extend(strings(&[
+        "-Osize",
+        "host/macos/swift/McpRelay.swift",
+        "-o",
+    ]));
+    args.push(helper.display().to_string());
+    apple_tool!("compile macOS MCP relay" => run_swift(&args, work));
+    Ok(Some(helper))
+}
+
 fn swift_imports(work: &Path) -> Vec<String> {
     strings(&[
         "-parse-as-library",
@@ -499,12 +522,7 @@ impl PresentedApp {
     }
 
     // Both builders write into a private bundle before signing and publication.
-    fn stage(
-        &self,
-        app: &Path,
-        contents: &Path,
-        config: &MacosAppConfig,
-    ) -> Result<(), String> {
+    fn stage(&self, app: &Path, contents: &Path, config: &MacosAppConfig) -> Result<(), String> {
         let dir = contents.join("Resources");
         let write = |name: &str, bytes: &[u8]| {
             fs::write(dir.join(name), bytes).map_err(|e| format!("write {name}: {e}"))
@@ -829,6 +847,7 @@ fn build_compiled(
     swift_sources.extend(launch_sources);
     swift_sources.extend(delivery_sources);
     let driver = swift_driver(&swift_triple, &sdk);
+    let helper = stage_mcp_relay(&config, &driver, &contents_dir, work_dir)?;
     let help = apple_tool!("query macOS Swift compiler" =>
         sdk_tool("xcrun", &strings(&["--sdk", "macosx", "swiftc", "-help-hidden"])));
     let mut clipboard_args = Vec::new();
@@ -952,13 +971,20 @@ fn build_compiled(
     if signed {
         let identity = identity.unwrap_or("-");
         sign_frameworks(&contents_dir, identity, hardened_runtime)?;
-        let mut sign_cmd = Command::new("/usr/bin/codesign");
-        sign_cmd.args(["--force", "--sign", identity]);
-        if hardened_runtime {
-            sign_cmd.args(["--options", "runtime", "--timestamp"]);
-            if capture {
-                sign_cmd.arg("--entitlements").arg(&entitlements);
+        let signer = || {
+            let mut cmd = Command::new("/usr/bin/codesign");
+            cmd.args(["--force", "--sign", identity]);
+            if hardened_runtime {
+                cmd.args(["--options", "runtime", "--timestamp"]);
             }
+            cmd
+        };
+        if let Some(helper) = helper {
+            package::checked(signer().arg(helper), "sign macOS MCP relay")?;
+        }
+        let mut sign_cmd = signer();
+        if capture {
+            sign_cmd.arg("--entitlements").arg(&entitlements);
         }
         package::checked(sign_cmd.arg(&stage_bundle), "codesign failed")?;
         package::verify(&stage_bundle)?;

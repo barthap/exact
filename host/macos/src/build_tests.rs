@@ -1084,3 +1084,96 @@ component Panel(shown: bool)
         .expect("the sheet property needs a dialog");
     assert!(error.to_string().contains("navigationDetent"), "{error}");
 }
+
+#[test]
+fn seeded_mac_mcp_relay_requires_a_store_and_an_explicit_boolean() {
+    use serde_json::json;
+    for macos in [
+        json!({"mcpRelay":true}),
+        json!({"store":true,"mcpRelay":"yes"}),
+    ] {
+        let manifest = json!({"host":{"macos":macos}});
+        let error = super::MacosAppConfig::parse_json(&manifest.to_string(), "Notes").unwrap_err();
+        assert!(error.contains("host.macos.mcpRelay"), "{error}");
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn seeded_mcp_relay_waits_for_access_and_drains_the_last_reply() {
+    use std::io::{Read, Write};
+    use std::os::unix::{fs::DirBuilderExt, net::UnixListener};
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    // Leave room for Application Support in sockaddr_un.
+    let root = tempfile::tempdir_in("/tmp").unwrap();
+    let home = root.path();
+    let contents = home.join("Notes.app/Contents");
+    fs::create_dir_all(&contents).unwrap();
+    let stage = |config: &super::MacosAppConfig| {
+        super::stage_mcp_relay(config, &["swiftc".into()], &contents, home).unwrap()
+    };
+    assert!(stage(&super::MacosAppConfig::defaults_for("Notes")).is_none());
+    assert!(!contents.join("Helpers").exists());
+    let config = super::MacosAppConfig::parse_json(
+        r#"{"app":{"id":"test.mcp"},"host":{"macos":{"store":true,"mcpRelay":true}}}"#,
+        "Notes",
+    )
+    .unwrap();
+    fs::write(
+        contents.join("Info.plist"),
+        crate::plist::render_info_plist(&config).unwrap(),
+    )
+    .unwrap();
+    let mut command = Command::new(stage(&config).unwrap());
+    command.env("CFFIXED_USER_HOME", home).env("PATH", "");
+    let missing = command.output().unwrap();
+    assert!(!missing.status.success() && missing.stdout.is_empty());
+    let dir = home.join("Library/Application Support/test.mcp/mcp");
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)
+        .unwrap();
+    let listener = UnixListener::bind(dir.join("stdio")).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    for grant in [false, true] {
+        let mut relay = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut peer = loop {
+            match listener.accept() {
+                Ok((peer, _)) => break peer,
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline =>
+                {
+                    assert!(relay.try_wait().unwrap().is_none());
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                Err(e) => panic!("accept relay: {e}"),
+            }
+        };
+        peer.set_nonblocking(false).unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let request = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n";
+        relay.stdin.take().unwrap().write_all(request).unwrap();
+        let reply = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n";
+        if grant {
+            peer.write_all(b"\n").unwrap();
+            let mut received = Vec::new();
+            peer.read_to_end(&mut received).unwrap();
+            assert_eq!(received, request);
+            peer.write_all(reply).unwrap();
+        }
+        drop(peer);
+        let output = relay.wait_with_output().unwrap();
+        assert_eq!(output.status.success(), grant, "{output:?}");
+        assert_eq!(output.stdout, if grant { reply.as_slice() } else { &[] });
+    }
+}
