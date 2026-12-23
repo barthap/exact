@@ -260,7 +260,7 @@ component App:
 
 This app passes `exact check` on the web, iOS, Android, macOS and Linux. iOS 26 and later report each region (earlier iOS versions fall back to the safe area). Android reports the window's insets as the safe area. On a host that reports no regions, every region is the safe area.
 
-On the web, the page takes the color of the root when that color is opaque and the root fills the page. It shows behind an iPhone's status bar, past the end of a short page and where a scroll goes beyond it.
+On the web, give the full-width root an opaque `background-color` to extend it behind an iPhone’s status bar, below a short page and into the overscroll area. A route’s own color stays inside its pane. The browser keeps its canvas color for inset, translucent or hidden roots, server-driven pages and changing backgrounds that Exact may move into a shared CSS class.
 
 ## Foldables
 

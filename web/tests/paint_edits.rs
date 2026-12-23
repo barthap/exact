@@ -168,15 +168,15 @@ fn an_edit_that_clears_the_page_of_the_roots_background_uses_full_preparation() 
     let actual = design.prepare_source(&paint).unwrap();
     compare_delta(&full(&app, before), &full(&app, &paint), &actual);
 
-    let translucent = before.replace("#225588", "#22558880");
-    let expected = Design::read(app.path())
-        .unwrap()
-        .prepare_source(&translucent);
-    assert!(expected
-        .as_ref()
-        .unwrap_err()
-        .contains("differs beyond its styles"));
-    assert_eq!(design.prepare_source(&translucent), expected);
+    for color in ["#22558880", "#22558800"] {
+        let edit = before.replace("#225588", color);
+        let expected = Design::read(app.path()).unwrap().prepare_source(&edit);
+        assert!(expected
+            .as_ref()
+            .unwrap_err()
+            .contains("differs beyond its styles"));
+        assert_eq!(design.prepare_source(&edit), expected);
+    }
 }
 
 #[test]

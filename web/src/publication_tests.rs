@@ -275,52 +275,7 @@ fn the_body_takes_the_opaque_background_of_the_root() {
         ))
         .unwrap()
     };
-    let choice = |other: &str| format!("background-color=(on ? \"{other}\" : \"#f0b429\")");
-    for (root, body, follows) in [
-        (
-            "background-color=\"#102a43\"".into(),
-            "background-color:#102a43ff",
-            false,
-        ),
-        (
-            "color-scheme=\"dark\" background-color=\"light-dark(#fff, #000)\"".into(),
-            "color-scheme:dark;background-color:light-dark(#ffffffff, #000000ff)",
-            false,
-        ),
-        (
-            "width=\"100%\" margin=0 position=\"relative\" top=0 background-color=\"#102a43\""
-                .into(),
-            "background-color:#102a43ff",
-            false,
-        ),
-        (choice("#102a43"), "background-color:#f0b429ff", true),
-        (choice("#00000000"), "background-color:#f0b429ff", true),
-        // The body would show through these, or show where they end.
-        (choice("#102a4380"), "", false),
-        (
-            format!("transition=\"background-color 1s\" {}", choice("#00000000")),
-            "",
-            false,
-        ),
-        ("background-color=\"#102a4380\"".into(), "", false),
-        ("padding=8".into(), "", false),
-    ]
-    .into_iter()
-    .chain(
-        [
-            "width=\"50%\"",
-            "margin=8",
-            "position=\"relative\" left=8",
-            "position=\"absolute\"",
-            "border-radius=8",
-            "opacity=0.5",
-            "filter=\"opacity(0.5)\"",
-            "animation=\"appear 1s\"",
-            "class=Faint",
-            "class=Pressed",
-        ]
-        .map(|style| (format!("{style} background-color=\"#102a43\""), "", false)),
-    ) {
+    let check = |root: &str, body: &str, follows: bool| {
         let page = publish(&format!(
             "column {root}:\n      button \"Flip\" press=flip\n      text (on ? \"On\" : \"Off\")\n"
         ));
@@ -332,10 +287,148 @@ fn the_body_takes_the_opaque_background_of_the_root() {
         );
         assert!(sheet.contains(&format!("body{{{body}")), "{root}: {sheet}");
         assert_eq!(page.contains("new MutationObserver(f)"), follows, "{root}");
+    };
+    let fixed = r##"background-color="#102a43""##;
+    for layout in ["", r#"width="100%" margin=0 position="relative" top=0"#] {
+        check(
+            &format!("{layout} {fixed}"),
+            "background-color:#102a43ff",
+            false,
+        );
+    }
+    check(
+        r#"color-scheme="dark" background-color="light-dark(#fff, #000)""#,
+        "color-scheme:dark;background-color:light-dark(#ffffffff, #000000ff)",
+        false,
+    );
+    let choice = |other: &str| format!(r##"background-color=(on ? {other} : "#f0b429")"##);
+    for other in [r##""#102a43""##, r##""#00000000""##, "none"] {
+        check(
+            &choice(other),
+            "background-color:var(--exact-ground,#f0b429ff)",
+            true,
+        );
+    }
+    for other in [r##""#00000000""##, "none"] {
+        check(
+            &format!(r#"transition="background-color 1s" {}"#, choice(other)),
+            "",
+            false,
+        );
+    }
+    check(&choice(r##""#102a4380""##), "", false);
+    for style in [
+        r##"background-color="#102a4380""##,
+        r#"background-color="transparent""#,
+        r#"background-color="light-dark(#fff, #0008)""#,
+        "padding=8",
+    ] {
+        check(style, "", false);
+    }
+    for panel in [
+        r#"popover="manual""#,
+        r#"width=(on ? "50%" : "100%")"#,
+        r#"aspect-ratio="2 / 1""#,
+        r#"position="relative" inset-inline-start=8"#,
+        r#"background-clip="content-box" padding=8"#,
+        r#"display="none""#,
+        "width=\"50%\"",
+        "margin=8",
+        "position=\"relative\" left=8",
+        "position=\"absolute\"",
+        "border-radius=8",
+        "opacity=0.5",
+        "filter=\"opacity(0.5)\"",
+        "animation=\"appear 1s\"",
+        "class=Faint",
+        "class=Pressed",
+    ] {
+        check(&format!("{panel} {fixed}"), "", false);
     }
     // The browser gives a picture a size of its own.
     let picture = publish(
         "svg viewBox=\"0 0 4 4\" background-color=\"#102a43\":\n      path d=\"M0 0h4v4z\"\n",
     );
     assert_eq!(picture.matches("body{").count(), 1);
+}
+
+#[test]
+fn a_media_query_can_change_the_root_background_or_coverage() {
+    for props in [
+        r##"background-color=(device.pointer == "coarse" ? "#102a43" : "#f0b429")"##,
+        r##"width=(device.pointer == "coarse" ? "50%" : "100%") background-color="#f0b429""##,
+    ] {
+        let page = crate::expr_tests::build(&format!(
+            r#"type Device = {{ pointer: string }}
+component App:
+  resource device = exactViewport() as shape Device
+  view:
+    column {props}:
+      text "Page"
+"#
+        ))
+        .unwrap();
+        assert!(page.contains("@media (pointer: coarse)"));
+        assert!(!page.contains("body{background-color:"), "{props}");
+    }
+}
+
+#[test]
+fn server_driven_documents_do_not_copy_the_hoisted_background() {
+    let html = crate::expr_tests::build(
+        r##"component App:
+  state on = false
+  action flip:
+    on = !on
+  view:
+    column background-color=(on ? "#102a43" : "#f0b429"):
+      button "Flip" press=flip
+      remote-surface:
+        text "Waiting"
+"##,
+    )
+    .unwrap();
+    assert!(html.contains("x3s-0"));
+    assert!(!html.contains("body{background-color:"));
+    assert!(!html.contains("new MutationObserver(f)"));
+}
+
+#[test]
+fn only_the_first_stable_element_can_paint_the_canvas() {
+    // Contract requires one root. Lift the children into the document to exercise
+    // the publisher with metadata, siblings and conditional roots.
+    let project = |children: &str| {
+        let source = format!(
+            "type Device = {{ pointer: string }}\ncomponent App:\n  resource device = exactViewport() as shape Device\n  state on = false\n  view:\n    column:\n      {children}\n"
+        );
+        let (_dir, request) = crate::regressions_tests::fixture(&source);
+        let (mut raw, map) =
+            contract::compile_path_mapped(&request.app.join("app.contract")).unwrap();
+        raw.nodes.to_mut()[0].node_type = exact_kernel_style::NodeType::Head as u8;
+        for node in raw.nodes.to_mut() {
+            if node.parent == Some(exact_plan::NodesId(0)) {
+                node.parent = None;
+            }
+        }
+        for region in &mut raw.regions {
+            region.parent = None;
+        }
+        let mut census = crate::census::Census::default();
+        census.pointer = crate::viewport_pointer::lower(&mut raw);
+        let runner = crate::projection::boot(raw, "/").unwrap();
+        let page =
+            crate::projection::project(&runner, &map, &request.app, &[], &mut census, true, false)
+                .unwrap();
+        assert!(page.html.contains("#102a43ff"), "{}", page.html);
+        page.ground
+    };
+    let siblings =
+        project("column background-color=\"#102a43\"\n      column background-color=\"#f0b429\"");
+    let [state, pointer] = ["on", r#"device.pointer == "fine""#].map(|condition| {
+        project(&format!("if {condition}:\n        main background-color=\"#f0b429\"\n      else:\n        column background-color=\"#102a43\""))
+    });
+    assert_eq!(
+        [siblings, state, pointer].map(|ground| ground.css + &ground.script),
+        ["body{background-color:#102a43ff}", "", ""]
+    );
 }

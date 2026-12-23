@@ -264,32 +264,182 @@ ${lines.join('\n')}
     expect(await colors()).toEqual([day, day]);
     expect(errors).toEqual([]);
   });
-  // A root that selects a mode has the mode's color on itself alone.
+}, 30000);
+
+const groundTheme = `forma ground
+
+axes
+  tone = day | night
+
+theme
+  paper = #f0b429 scheme=fixed
+    when tone=night: #102a43
+`;
+
+const backgrounds = page => page.evaluate(() => [document.body, document.querySelector('[data-testid=root]')]
+  .map(node => getComputedStyle(node).backgroundColor));
+
+test('the page resolves the background in the root’s own mode', async () => {
   await publications(`component App:
   state night = false
   action flip:
     night = !night
   view:
-    column testId="root" -exact-mode=(night ? "mood=night" : "mood=day") background-color="surface.page":
-      text (night ? "Night" : "Day")
+    column testId="root" -exact-mode=(night ? "tone=night" : "tone=day") background-color="paper":
       button "Change" press=flip
+      text (night ? "Night" : "Day")
+      column background-color="#999999":
+        text "Card"
 `, {}, async (page, url) => {
-    page.setDefaultTimeout(10000);
-    const colors = () => page.evaluate(() => [document.body, document.querySelector('[data-testid=root]')].map(n =>
-      getComputedStyle(n).backgroundColor));
     await page.goto(url);
-    for (const [name, color] of [['Day', 'rgb(240, 180, 41)'], ['Night', 'rgb(16, 42, 67)'], ['Day', 'rgb(240, 180, 41)']]) {
-      await page.getByText(name, {exact:true}).waitFor();
-      expect(await colors()).toEqual([color, color]);
-      await page.getByRole('button', {name:'Change'}).click();
+    expect(await backgrounds(page)).toEqual(['rgb(240, 180, 41)', 'rgb(240, 180, 41)']);
+    for (const [label, color] of [['Night', 'rgb(16, 42, 67)'], ['Day', 'rgb(240, 180, 41)']]) {
+      await page.getByRole('button').click();
+      await page.getByText(label).waitFor();
+      expect(await backgrounds(page)).toEqual([color, color]);
     }
-  }, {'app.forma': `forma moods
-
-axes
-  mood = day | night
-
-theme
-  surface.page = #f0b429  scheme=fixed
-    when mood=night: #102a43
-`});
+    await page.addStyleTag({content:'body{background-color:#123456}'});
+    await page.getByRole('button').click();
+    await page.getByText('Night').waitFor();
+    expect(await backgrounds(page)).toEqual(['rgb(18, 52, 86)', 'rgb(16, 42, 67)']);
+  }, {'app.forma':groundTheme});
 }, 30000);
+
+test('a window mode changes the page background with a full-width root', async () => {
+  await publications(`component App:
+  action flip:
+    setMode("tone", "night")
+  view:
+    column width="100%" testId="root" background-color="paper":
+      button "Change" press=flip
+`, {}, async (page, url, site, development) => {
+    if (!development) expect(readFileSync(resolve(site, 'index.html'), 'utf8')).not.toContain('MutationObserver');
+    await page.goto(url);
+    await page.getByRole('button').click();
+    await page.waitForFunction(() => document.body.dataset.exactMode === 'tone=night');
+    expect(await backgrounds(page)).toEqual(['rgb(16, 42, 67)', 'rgb(16, 42, 67)']);
+  }, {'app.forma':groundTheme});
+}, 30000);
+
+const clear = 'rgba(0, 0, 0, 0)';
+
+test('a pinned root can clear and restore a system background', async () => {
+  await publications(`component App:
+  state on = false
+  action flip:
+    on = !on
+  view:
+    column testId="root" -exact-mode=(on ? "tone=night" : "tone=day") background-color=(on ? "transparent" : "-exact-grouped-background"):
+      button (on ? "Restore" : "Clear") press=flip color="light-dark(#000, #fff)"
+`, {}, async (page, url) => {
+    await page.emulateMedia({colorScheme:'light'});
+    await page.goto(url);
+    const light = 'rgb(242, 242, 247)';
+    expect(await backgrounds(page)).toEqual([light, light]);
+    await page.getByRole('button', {name:'Clear'}).click();
+    const restore = page.getByRole('button', {name:'Restore'});
+    await restore.waitFor();
+    expect(await backgrounds(page)).toEqual([clear, clear]);
+    await restore.click();
+    await page.getByRole('button', {name:'Clear'}).waitFor();
+    expect(await backgrounds(page)).toEqual([light, light]);
+    await page.emulateMedia({colorScheme:'dark'});
+    expect(await backgrounds(page)).toEqual(['rgb(0, 0, 0)', 'rgb(0, 0, 0)']);
+  }, {'app.forma':groundTheme});
+}, 30000);
+
+test('a route background stays inside its pane after navigation', async () => {
+  await publications(`routes nav:
+  home "/"
+  about "/about"
+
+component App:
+  action follow(url: string):
+    nav = go(nav, url)
+  view:
+    column navigationKey=\`\${top(nav).id}\` navigate=follow:
+      if top(nav).name == "home":
+        column testId="root" background-color="#102a43":
+          link "Next" href="/about"
+      else:
+        column testId="root" background-color="#f0b429":
+          text "About"
+`, {}, async (page, url) => {
+    await page.goto(url);
+    expect(await backgrounds(page)).toEqual([clear, 'rgb(16, 42, 67)']);
+    await page.getByRole('link').click();
+    await page.getByText('About').waitFor();
+    expect(await backgrounds(page)).toEqual([clear, 'rgb(240, 180, 41)']);
+  });
+}, 30000);
+
+test('the page follows a development paint edit without adding an adoption row', async () => {
+  await publications(`component App:
+  state value = ""
+  action change(s: string):
+    value = s
+  view:
+    column testId="root" background-color="#102a43":
+      input value=value input=change aria-label="Name"
+`, {}, async (page, url, site, development) => {
+    if (development) await page.addInitScript(() => { globalThis.exactSessionCold = true; });
+    await page.goto(url);
+    expect(await backgrounds(page)).toEqual(['rgb(16, 42, 67)', 'rgb(16, 42, 67)']);
+    if (development) {
+      expect(await page.locator('body > *').count()).toBe(1);
+      await page.evaluate(() => {
+        const host = document.body.sessionHost;
+        const root = host.inspect('root');
+        host.setTokens({0:'display:flex;flex-direction:column;background-color:#f0b429ff;'}, [root]);
+        host.inspect('root');
+      });
+      expect(await backgrounds(page)).toEqual(['rgb(240, 180, 41)', 'rgb(240, 180, 41)']);
+    }
+  });
+}, 30000);
+
+for (const [kind, style, background] of [
+  ['mode', '-exact-mode=(night ? "tone=night" : "tone=day")', 'paper'],
+  ['scheme', 'color-scheme=(night ? "dark" : "light")', 'light-dark(#f0b429, #102a43)'],
+]) {
+  test(`a route template with shared root paint and a changing ${kind} leaves the canvas clear`, async () => {
+    const rows = Array.from({length:60}, (_, i) => `        text \`Line ${i}: \${night ? "dark" : "light"}\``).join('\n');
+    await publications(`routes nav:
+  home "/" render=build
+  about "/about" render=build
+
+component App:
+  state night = false
+  action flip:
+    night = !night
+  action follow(url: string):
+    nav = go(nav, url)
+  view:
+    column testId="root" navigationKey=\`\${top(nav).id}\` navigate=follow ${style} background-color="${background}":
+      column position="relative" background-color="${background}":
+        text "Sibling"
+      button "Change" press=flip
+      if top(nav).name == "home":
+        link "Next" href="/about"
+${rows}
+      if top(nav).name == "about":
+        text "About"
+${rows}
+`, {}, async (page, url, site, development) => {
+      if (!development) {
+        const html = readFileSync(resolve(site, 'index.html'), 'utf8');
+        expect(html).toContain('regions/');
+        expect(html.includes('new MutationObserver(f)')).toBe(false);
+      }
+      const colors = color => [development ? color : clear, color];
+      await page.goto(url);
+      if (!development) expect(await page.getByTestId('root').evaluate(n => n.style.backgroundColor)).toBe('');
+      expect(await backgrounds(page)).toEqual(colors('rgb(240, 180, 41)'));
+      await page.getByRole('button').click();
+      await page.getByText('Line 0: dark').waitFor();
+      await page.getByRole('link').click();
+      await page.getByText('About', {exact:true}).waitFor();
+      expect(await backgrounds(page)).toEqual(colors('rgb(16, 42, 67)'));
+    }, kind === 'mode' ? {'app.forma':groundTheme} : {});
+  }, 30000);
+}

@@ -470,7 +470,6 @@ pub(crate) fn project_plan<'p>(
     // The cold doors write only scripts.
     page.has_inline_script |= page.html.len() > before;
     let tail = page.html.len();
-    page.html.push_str(&page.shape_data);
     if plan
         .facts
         .part_rules
@@ -481,10 +480,6 @@ pub(crate) fn project_plan<'p>(
         page.html.push_str("<script>");
         page.html.push_str(include_str!("slider.js"));
         page.html.push_str("</script>");
-        page.has_inline_script = true;
-    }
-    if !page.ground.script.is_empty() {
-        page.html.push_str(&page.ground.script);
         page.has_inline_script = true;
     }
     if plan.view_nodes().any(|(site, _)| {
@@ -500,6 +495,10 @@ pub(crate) fn project_plan<'p>(
     if let Some(policy) = &plan.facts.shortcuts {
         crate::shortcuts::publish(policy, &mut page, crate::events::modal_keys(plan));
     }
+    page.html.push_str(&page.ground.script);
+    page.has_inline_script |= !page.ground.script.is_empty();
+    // Activation reads the shared rows from its preceding sibling.
+    page.html.push_str(&page.shape_data);
     crate::routes::requests::join_constant_launch(&mut page, context.census);
     page.tail = page.html.len() - tail;
     if !context.census.defer_activation() {
@@ -710,9 +709,6 @@ fn open(
     })?;
     if node.is_root {
         page.root_height |= styles::root_value(node.style);
-        if census.embed.is_none() && census.fragment.is_none() {
-            page.ground = crate::ground::of(plan, site, node.style, *live).map_err(unsupported)?;
-        }
     }
     if !*live
         && !*split
@@ -883,6 +879,11 @@ fn open(
     let share = (census.native && census.css_sheet.enabled)
         || crate::css_sheet::can_share_class(plan, site, census);
     let split_prefix = share && hoist == Hoist::Prefix;
+    if node.is_root && page.html.is_empty() {
+        let shared = share && hoist != Hoist::None;
+        page.ground = crate::ground::of(plan, site, node.style, *live, census, tag, shared)
+            .map_err(unsupported)?;
+    }
     let label = live
         .then(|| crate::resource::range_rows::plain_label(plan, site, tag))
         .flatten();
