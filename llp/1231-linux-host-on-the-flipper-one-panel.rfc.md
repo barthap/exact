@@ -115,12 +115,16 @@ These are the system interface's own rules, from its guide to writing an app (`d
     The ordinary display stays opaque. Compare a single walk against black
     and white grounds to within one level per channel, for both schemes
     (`seeded_backdrop_matches_two_opaque_mattes_for_text_and_translucent_layers`).
-  - With the `glass` feature, `paint_native` filters the pixels behind a
-    fully visible `glass` box before drawing its tint, border and children.
-    Average cells of at most 24 layout pixels per side, then use the still
-    filter inside the clipped corners. If any sampled pixel needs an
-    external backdrop, use the local canvas colour. Keep no previous frame.
-    [Check the edge, child and transparent fallback](../host/linux/tests/native.rs).
+  - With the `glass` feature and `Surface::glass` enabled, `paint_native`
+    softens the current frame under a `backgroundMaterial="glass"` box
+    at full opacity. Sample only pixels inside the box and its clip,
+    including earlier labels. Divide the visible area into cells targeting
+    24 layout pixels per side, with the target clamped to 2–256 device
+    pixels. Scale the cell averages back with the still picture filter.
+    If effects are disabled or a covered pixel needs an external
+    backdrop, use the local canvas colour. Apply the authored
+    glass tint, fill, border and children in that order. Keep no previous
+    frame. [Check clipped corners, ink at 150%, tint and both fallbacks](../host/linux/tests/native.rs).
   - A window can pair its own measurer with a [native label painter](../host/linux/src/paint.rs).
     Hand it the inherited clip and ink at the label's place in paint order.
     A button title follows the border and precedes focus inversion. The

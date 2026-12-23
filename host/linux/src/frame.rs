@@ -254,15 +254,11 @@ pub(crate) fn fitted(rect: Rect, radii: Radii) -> Radii {
 
 /// The columns of `rect` inside its rounded shape on row `y`.
 fn span(rect: Rect, radii: Radii, y: i32) -> (i32, i32) {
-    let (above, below) = (y - rect.y, rect.y + rect.h - 1 - y);
-    // Most fills and their glass masks have equal corners that already fit.
-    // One cut yields both edges, including for a square.
-    let (rx, ry) = radii[0];
-    if radii == [(rx, ry); 4] && rx <= rect.w / 2 && ry <= rect.h / 2 {
-        let inset = cut((rx.max(0), ry), above.min(below));
-        return (rect.x + inset, rect.x + rect.w - inset);
+    if radii == SQUARE {
+        return (rect.x, rect.x + rect.w);
     }
     let [tl, tr, br, bl] = fitted(rect, radii);
+    let (above, below) = (y - rect.y, rect.y + rect.h - 1 - y);
     let left = cut(tl, above).max(cut(bl, below));
     let right = cut(tr, above).max(cut(br, below));
     (rect.x + left, rect.x + rect.w - right)
@@ -398,7 +394,7 @@ pub(crate) fn image_box(fit: u32, w: i32, h: i32, iw: f64, ih: f64) -> [f64; 4] 
 }
 
 /// The pixels of one presented frame, row by row from the top left.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Frame {
     pub width: u32,
     pub height: u32,
@@ -445,17 +441,31 @@ impl Frame {
     /// Fill `rect`'s rounded shape with `rgba`.
     pub fn fill(&mut self, rect: Rect, radii: Radii, clip: Clip, rgba: u32) {
         let seen = rect.intersect(clip.rect).intersect(self.bounds());
-        if self.pixels.len() == 1
-            && rgba & 255 == 255
-            && clip.round.is_none()
-            && radii == SQUARE
-            && seen == self.bounds()
-        {
-            self.pixels[0] = opaque(rgba);
-        } else if rgba & 255 != 0 {
-            let shape = (rect, fitted(rect, radii));
-            self.rows(&[shape], clip, |_, _, row| blend_row(row, rgba));
+        if seen.is_empty() || rgba & 0xff == 0 {
+            return;
         }
+        if rgba & 0xff == 255 && clip.round.is_none() && radii == [radii[0]; 4] {
+            // Equal corners cut the same columns on both sides. Fit once.
+            let corner = fitted(rect, radii)[0];
+            let ink = opaque(rgba);
+            if self.pixels.len() == 1 && seen == self.bounds() && corner == (0, 0) {
+                self.pixels[0] = ink;
+                return;
+            }
+            self.materialize();
+            for y in seen.y..seen.y + seen.h {
+                let edge = (y - rect.y).min(rect.y + rect.h - 1 - y);
+                let inset = cut(corner, edge);
+                let left = seen.x.max(rect.x + inset);
+                let right = (seen.x + seen.w).min(rect.x + rect.w - inset);
+                if left < right {
+                    let row = y as usize * self.width as usize;
+                    self.pixels[row + left as usize..row + right as usize].fill(ink);
+                }
+            }
+            return;
+        }
+        self.rows(&[(rect, radii)], clip, |_, _, row| blend_row(row, rgba));
     }
 
     /// Paint `rect`'s border: what its rounded shape holds outside the shape `widths`
@@ -582,14 +592,23 @@ impl Frame {
         let height = tiles(area.h, sy);
         let mut pixels = Vec::with_capacity((width * height) as usize);
         let cells = Grid::new((width, height), (area.w as u32, area.h as u32));
+        // Keep sums for one strip. Each row needs just one corner calculation.
+        let mut columns: Vec<_> = (1..=width as i32)
+            .map(|x| (area.x + cells.x(x), [0u32; 4]))
+            .collect();
         for y in 0..height as i32 {
-            for x in 0..width as i32 {
-                let tile = cells.rect(Rect::new(x, y, 1, 1));
-                let mut sums = [0u32; 3];
-                let left = (area.x + tile.x) as usize;
-                for row in (tile.y + area.y)..(tile.y + area.y + tile.h) {
-                    let start = row as usize * self.width as usize + left;
-                    for &p in &self.pixels[start..start + tile.w as usize] {
+            for row in area.y + cells.y(y)..area.y + cells.y(y + 1) {
+                let (mut left, right) = clip.masked(row, area.x, area.x + area.w, &[shape]);
+                let line = &self.pixels[row as usize * self.width as usize..];
+                for (edge, sums) in &mut columns {
+                    if left >= right {
+                        break;
+                    }
+                    let end = (*edge).min(right);
+                    if left >= end {
+                        continue;
+                    }
+                    for &p in &line[left as usize..end as usize] {
                         if p >> 24 != 255 {
                             return false;
                         }
@@ -597,18 +616,28 @@ impl Frame {
                         sums[1] += p >> 8 & 255;
                         sums[2] += p & 255;
                     }
+                    sums[3] += (end - left) as u32;
+                    left = end;
                 }
-                let count = (tile.w * tile.h) as u32;
-                let [r, g, b] = sums.map(|s| (s + count / 2) / count);
-                pixels.push(r << 24 | g << 16 | b << 8 | 255);
             }
+            // A cell outside the curve contributes no colour to its neighbours.
+            pixels.extend(columns.iter_mut().map(|(_, sums)| {
+                let [r, g, b, n] = std::mem::take(sums);
+                if n == 0 {
+                    return 0;
+                }
+                let average = |v| (v + n / 2) / n;
+                average(r) << 24 | average(g) << 16 | average(b) << 8 | 255
+            }));
         }
         let source = Picture {
             width,
             height,
             pixels,
         };
-        self.blit(&source, area, &[shape], clip, 255, Sampling::Linear);
+        self.linear(&source, area, &[shape], clip, |pixel, rgba| {
+            *pixel = opaque(rgba)
+        });
         true
     }
 
@@ -625,28 +654,24 @@ impl Frame {
         mask: &Mask,
         clip: Clip,
         alpha: u32,
-        _sampling: Sampling,
+        sampling: Sampling,
     ) {
         let (w, h) = (src.width as usize, src.height as usize);
-        if dest.is_empty() || w == 0 || h == 0 || w.checked_mul(h) != Some(src.pixels.len()) {
+        if w == 0 || h == 0 || w.checked_mul(h) != Some(src.pixels.len()) {
             return;
         }
         let width = dest.w as usize;
-        #[cfg(feature = "smooth-pictures")]
-        if matches!(_sampling, Sampling::Linear) && (w != width || h != dest.h as usize) {
-            let column = axis(w, dest.w);
-            let line = axis(h, dest.h);
-            self.rows(mask, clip.within(dest), |x, y, row| {
-                let (top, bottom, fy) = line((y - dest.y) as usize);
-                let upper = &src.pixels[top * w..][..w];
-                let lower = &src.pixels[bottom * w..][..w];
-                for (dx, pixel) in ((x - dest.x) as usize..).zip(row) {
-                    let (l, r, fx) = column(dx);
-                    let rgba = filtered([upper[l], upper[r], lower[l], lower[r]], fx, fy);
-                    blend(pixel, faded(rgba, alpha));
+        match sampling {
+            #[cfg(feature = "smooth-pictures")]
+            Sampling::Linear if w != width || h != dest.h as usize => {
+                if dest.is_empty() {
+                    return;
                 }
-            });
-            return;
+                return self.linear(src, dest, mask, clip, |pixel, rgba| {
+                    blend(pixel, faded(rgba, alpha))
+                });
+            }
+            _ => {}
         }
         self.rows(mask, clip.within(dest), |x, y, row| {
             let src_y = (y - dest.y) as usize * h / dest.h as usize;
@@ -654,6 +679,30 @@ impl Frame {
             for (dx, pixel) in ((x - dest.x) as usize..).zip(row) {
                 let src_x = if w == width { dx } else { dx * w / width };
                 blend(pixel, faded(samples[src_x], alpha));
+            }
+        });
+    }
+
+    #[cfg(feature = "smooth-pictures")]
+    fn linear(
+        &mut self,
+        src: &Picture,
+        dest: Rect,
+        mask: &Mask,
+        clip: Clip,
+        paint: impl Fn(&mut u32, u32),
+    ) {
+        let (w, h) = (src.width as usize, src.height as usize);
+        let column = axis(w, dest.w);
+        let line = axis(h, dest.h);
+        self.rows(mask, clip.within(dest), |x, y, row| {
+            let (top, bottom, fy) = line((y - dest.y) as usize);
+            let upper = &src.pixels[top * w..][..w];
+            let lower = &src.pixels[bottom * w..][..w];
+            for (dx, pixel) in ((x - dest.x) as usize..).zip(row) {
+                let (l, r, fx) = column(dx);
+                let rgba = filtered([upper[l], upper[r], lower[l], lower[r]], fx, fy);
+                paint(pixel, rgba);
             }
         });
     }
