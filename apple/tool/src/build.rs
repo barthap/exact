@@ -677,11 +677,8 @@ fn build_at(
         hooks.growing_textarea = textarea && enabled(selection::growing_textarea);
         hooks.field_selection = hooks.field && enabled(selection::field_selection);
         own.config.selection_events = hooks.field_selection;
-        let marked_input = hooks.field && enabled(selection::marked_input);
-        sources.swift(marked_input, "swift/MarkedInput");
-        let composition_end = hooks.field && enabled(selection::composition_end);
-        sources.swift(composition_end, "swift/CompositionEnd");
-        own.config.composition = marked_input || composition_end;
+        own.config.composition = hooks.field
+            && captured_inputs::add_composition_sources(&mut sources, &plan, reloadable);
         flags.field_policy = enabled(selection::field_policy);
         let resident_submit = is_resident && !canvas;
         let field_submit;
@@ -705,7 +702,8 @@ fn build_at(
             hooks.hover = is_resident || selection::listens(&plan, EventKind::Hover);
         }
         let field_input = selection::field_handles(&plan, EventKind::Input);
-        flags.field_input = reloadable || flags.field_change || field_input || composition_end;
+        flags.field_input =
+            reloadable || flags.field_change || field_input || own.config.composition;
         hooks.gestures = swift_hooks::needs_gesture_bridge(&plan);
         own.config.gestures = hooks.gestures;
         hooks.layout_pan = swift_hooks::layout_pan(&plan, reloadable);

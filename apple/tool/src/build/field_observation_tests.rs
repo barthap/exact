@@ -53,8 +53,10 @@ fn uikit_field_listeners_use_the_shared_native_input_entry() {
 "#;
     let marked =
         contract::compile(include_str!("../../tests/fields/composition.contract")).unwrap();
-    assert!(crate::selection::marked_input(&marked));
-    assert!(crate::selection::composition_end(&marked));
+    let mut sources = Vec::new();
+    assert!(add_composition_sources(&mut sources, &marked, false));
+    assert!(sources.iter().any(|p| p.ends_with("MarkedInput.swift")));
+    assert!(sources.iter().any(|p| p.ends_with("CompositionEnd.swift")));
     let mut count = 0;
     for (handlers, focus) in [
         ("input=edit", false),
@@ -202,6 +204,12 @@ fn composition_links_only_for_an_input_record_on_the_editor() {
 "#
         ))
         .unwrap();
-        assert_eq!(crate::selection::marked_input(&plan), expected);
+        let mut sources = Vec::new();
+        assert_eq!(
+            add_composition_sources(&mut sources, &plan, false),
+            expected
+        );
+        assert_eq!(sources.len(), usize::from(expected));
+        assert!(sources.iter().all(|p| p.ends_with("MarkedInput.swift")));
     }
 }
