@@ -823,7 +823,6 @@ fn open(
     } else {
         None
     };
-    let markup = row.or(constant.as_ref());
     let heading = heading_tag(node.props).map_err(|e| unsupported(e).range(range.clone()))?;
     let tag = heading.as_deref().unwrap_or(tag);
     if tag == "button" && node.props.bool(PropId::Destructive) == Some(true) {
@@ -1344,11 +1343,13 @@ fn open(
     if !cold_mount {
         if tag == "textarea" {
             crate::control::textarea_markup(&mut page.html, node.props.str(PropId::Value));
-        } else if let Some(markup) = markup {
-            census.layout_defaults.markdown.include(&markup);
+        } else if let Some(markup) = row.or(constant.as_ref()) {
+            census.layout_defaults.markdown.include(markup);
             let links = collect_links.then_some((*plan, &mut page.region_links));
+            // Content::data gives baked children keys local to their row.
+            let suffix = if row.is_some() { "" } else { &suffix };
             page.html
-                .push_str(&markup.html(live.then_some((site.0 as usize, &suffix)), links));
+                .push_str(&markup.html(live.then_some((site.0 as usize, suffix)), links));
         } else if matches!(
             node.node_type,
             NodeType::Text | NodeType::SvgText | NodeType::SvgTSpan
