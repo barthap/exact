@@ -20,7 +20,7 @@ private func exercise(_ host: ExactSDKHost, _ presenter: ExactPresenter?) async 
     let call = CallContext(
       sessionId: 1, generation: 1, owner: 1, requestId: id,
       origin: .userGesture, userActivation: true, foreground: true)
-    host.begin(call, resolve: { _ in presenter }) { true }
+    host.begin(call, resolve: { _ in presenter }, live: { true })
     host.bind(context, call, grants: [])
     defer { host.retire(id) }
     let task = Task {
