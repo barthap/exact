@@ -48,6 +48,9 @@ impl Features {
         let material = link::material_sp(plan);
         let decoration = link::plan_uses_text_decoration(plan);
         let mut flags = vec!["--cfg=exact_android_canvas", "--cfg=exact_native"];
+        if plan.takes_mouse_record() {
+            flags.push("--cfg=exact_press_detail");
+        }
         if !colours {
             flags.push("--cfg=exact_no_scene_colours");
         }
@@ -100,6 +103,10 @@ impl Features {
 
     pub(crate) fn kotlin_sources(&self, src: &Path, dir: &Path) -> Result<Vec<PathBuf>> {
         let mut sources = kotlin_files(src)?;
+        if self.link_flags.contains(&"--cfg=exact_press_detail") {
+            sources.retain(|p| !p.ends_with("PressDetailStub.kt"));
+            sources.push(src.join("press/PressDetail.kt"));
+        }
         if self.stub_inputs {
             sources.retain(|p| !p.ends_with("InputEditText.kt"));
             sources.push(src.join("fields/InputEditTextStub.kt"));

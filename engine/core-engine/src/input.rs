@@ -912,10 +912,16 @@ where
         let session = self.session.as_mut().expect("displayed document");
         let has = session.handler(id, event).is_some();
         let (payload, prior_commands, dialog_cmds_before) = match event {
-            EventKind::Press if cfg!(exact_host_appkit) && !value.is_empty() => {
+            EventKind::Press
+                if cfg!(any(exact_host_appkit, exact_press_detail)) && !value.is_empty() =>
+            {
                 let Some(record) = gesture_commit::mouse(value) else {
                     return Verdict::AppRefused;
                 };
+                // A mixed plan also sends counted releases for links and default controls.
+                if cfg!(exact_press_detail) && !has {
+                    return self.dispatch(&mut Event::Press { node: target.node }, writes);
+                }
                 (Some(record), None, 0)
             }
             EventKind::Press | EventKind::Close => (None, None, 0),

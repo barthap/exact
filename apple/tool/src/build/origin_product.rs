@@ -64,6 +64,7 @@ pub fn build_target_origin_archive_with_options(
         (markdown, "exact_apple_markdown"),
         (plan.geometry_observers, "exact_geometry_observers"),
         (plan.button_hints, "exact_advisory"),
+        (plan.press_detail, "exact_press_detail"),
     ]));
     let private = std::env::var_os("EXACT_HOURLY_PRIVATE_TARGET").map(PathBuf::from);
     let mut directory =
@@ -75,6 +76,7 @@ pub fn build_target_origin_archive_with_options(
             (plan.appkit_host, "-mac"),
             (plan.geometry_observers, "-geometry"),
             (plan.button_hints, "-advisory"),
+            (plan.press_detail, "-press-detail"),
             (plan.debug_info, "-dbg"),
         ])
         .collect();

@@ -189,7 +189,7 @@ class CanvasProbe : Instrumentation() {
         // Without animations a quick tap paints its layer once and clears it.
         val frames = CountDownLatch(if (ValueAnimator.areAnimatorsEnabled()) 4 else 2)
         var recordings = 0
-        var presses = 0
+        val counts = mutableListOf<Int>()
         lateinit var view: ExactCanvasView
         try {
             onMain {
@@ -213,8 +213,12 @@ class CanvasProbe : Instrumentation() {
                     activity, scene, TextMeasurer(activity.resources.displayMetrics.density),
                     ImageStore(activity, activity.assets, HttpTransport({ error("no requests") }, false), { it }, {}),
                     ExactVectorRenderer(activity.assets), ExactThemeState(),
-                    onPress = { _, _, _ -> presses++ }, onScrollReport = { _, _ -> },
-                    onGestureCommit = { _, _, _, _, _ -> }, onLocalScroll = {},
+                    onPress = { _, _, _ -> counts.add(0) }, onScrollReport = { _, _ -> },
+                    onGestureCommit = { _, id, _, kind, payload ->
+                        check(id == 2 && kind == ACTIVATE)
+                        counts.add(payload.removePrefix("0,0,0,").toInt())
+                    },
+                    onLocalScroll = {},
                 )
                 view.background = object : ColorDrawable(Color.WHITE) {
                     override fun draw(canvas: Canvas) {
@@ -226,13 +230,11 @@ class CanvasProbe : Instrumentation() {
                 view.viewTreeObserver.registerFrameCommitCallback { ready.countDown() }
             }
             check(ready.await(5, TimeUnit.SECONDS)) { "Missing initial hardware frame" }
-            onMain {
-                check(recordings > 0)
-                recordings = 0
-                view.viewTreeObserver.addOnDrawListener { frames.countDown() }
-                val now = SystemClock.uptimeMillis()
+            val now = SystemClock.uptimeMillis()
+            fun tap(at: Long) {
                 for (action in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-                    val event = MotionEvent.obtain(now, now, action, 12f, 12f, 0)
+                    val event = MotionEvent.obtain(at, at, action, 12f, 12f, 0)
+                    event.source = InputDevice.SOURCE_TOUCHSCREEN
                     try {
                         check(view.dispatchTouchEvent(event))
                     } finally {
@@ -240,11 +242,21 @@ class CanvasProbe : Instrumentation() {
                     }
                 }
             }
+            onMain {
+                check(recordings > 0)
+                recordings = 0
+                view.viewTreeObserver.addOnDrawListener { frames.countDown() }
+                tap(now)
+            }
             check(frames.await(5, TimeUnit.SECONDS)) { "Missing ripple frames" }
             onMain {
-                check(presses == 1 && recordings <= 1) {
-                    "Press count $presses, scene recordings during the ripple $recordings"
+                check(counts == listOf(1) && recordings <= 1) {
+                    "Click counts $counts, scene recordings during the ripple $recordings"
                 }
+                tap(now + 100)
+                check(view.accessibilityNodeProvider.performAction(2, AccessibilityNodeInfo.ACTION_CLICK, null))
+                tap(now + 100 + ViewConfiguration.getDoubleTapTimeout() + 1)
+                check(counts == listOf(1, 2, 0, 1)) { "Click counts $counts" }
             }
         } finally {
             onMain { activity.finish() }
@@ -749,9 +761,15 @@ internal fun checkFieldScrolling(context: Context, sheet: Boolean = false) {
         ExactVectorRenderer(context.assets), ExactThemeState(),
         onPress = { _, id, _ -> presses.add(id) },
         onScrollReport = { _, _ -> },
-        onGestureCommit = { _, id, _, kind, _ ->
-            check(kind == 15)
-            holds.add(id)
+        onGestureCommit = { _, id, _, kind, payload ->
+            when (kind) {
+                ACTIVATE -> {
+                    check(payload == "0,0,0,1")
+                    presses.add(id)
+                }
+                15 -> holds.add(id)
+                else -> error("Unexpected gesture $kind")
+            }
         },
         onLocalScroll = { fields.sync(false) },
     )

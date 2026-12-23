@@ -1,11 +1,9 @@
 #!/bin/sh
 set -eu
 
-# Build a release ARM64 Android APK for any Exact Contract app using the hybrid HWUI host.
-# Usage: ./android/hybrid/build.sh <app-dir> [--out <apk>] [--pkg <package>] [--name <label>] [--profile <web|release|host-dev>] [--core] [--tier2] [--back-to-first-tab] [--allow-cleartext] [--origin <from>=<to>]
-# `--origin` sends requests whose URL starts with <from> to <to> instead (a local replay server
-# reached through `adb reverse`). It is local-dev only: it needs `--allow-cleartext`, and the
-# verifier refuses the rewrite in a release APK. Without it the APK carries no rewrite.
+# Build a release ARM64 APK for a Contract app using the hybrid HWUI host.
+# `--origin` redirects a URL prefix to a local replay server reached through adb reverse.
+# It needs `--allow-cleartext`. The verifier refuses a rewrite in a release APK.
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 if [ $# -lt 1 ]; then
@@ -357,25 +355,19 @@ if [ -f "$nv_stage/src/ExactResources.json" ]; then
     cp "$nv_stage/src/ExactResources.json" "$stage/assets/"
 fi
 has_open_url=0
-if [ -f "$nv_stage/src/url/OpenUrlGrants.kt" ]; then
-    has_open_url=1
-fi
+[ ! -f "$nv_stage/src/url/OpenUrlGrants.kt" ] || has_open_url=1
 has_local_calls=0
-if [ -f "$nv_stage/src/calls.kt" ]; then
-    has_local_calls=1
-fi
+[ ! -f "$nv_stage/src/calls.kt" ] || has_local_calls=1
 has_native_views=0
-if [ -f "$nv_stage/src/nv_entry.kt" ]; then
-    has_native_views=1
-fi
+[ ! -f "$nv_stage/src/nv_entry.kt" ] || has_native_views=1
 
 echo "[2/6] Building libexact_android.so (aarch64-linux-android, profile=$profile)..."
 # Decode the plan once. The answers follow the query order.
 host_tool exact-core-link \
-    --has-images --has-clock --has-wall-clock --has-app-sources --has-video --has-video-controls --has-transforms --has-gradients --has-scene-overflow --has-rounded-clips --has-scroll-snap --has-layout-motion --has-list-reveals --has-field-commands --has-list-placement "--has-clipboard-writer=$app_dir/app.json" --has-hrefs --has-vectors --has-fonts \
+    --has-images --has-clock --has-wall-clock --has-app-sources --has-video --has-video-controls --has-transforms --has-gradients --has-scene-overflow --has-rounded-clips --has-scroll-snap --has-layout-motion --has-list-reveals --has-field-commands --has-list-placement --has-press-detail "--has-clipboard-writer=$app_dir/app.json" --has-hrefs --has-vectors --has-fonts \
     --has-font-typography --has-text-decoration --has-text-box --material-sp --has-color-scheme --has-accent-color --has-colour-roles --has-dialogs --has-popovers --has-invokers --has-date-picker --has-routes --tier2-text --has-markdown --has-paragraphs --has-inline-controls --has-wakelock --has-root-settings --has-field-sizing --has-image-events --has-image-sizes --has-page --has-bundle-version \
     "$stage/assets/app.plan" > "$stage/plan-flags"
-read -r has_images has_clock has_wall_clock has_ibc has_video has_video_controls has_transforms has_gradients has_scene_overflow has_rounded_clips has_scroll_snap has_layout_motion has_list_reveals has_field_commands has_placement has_clipboard has_hrefs has_vectors has_fonts \
+read -r has_images has_clock has_wall_clock has_ibc has_video has_video_controls has_transforms has_gradients has_scene_overflow has_rounded_clips has_scroll_snap has_layout_motion has_list_reveals has_field_commands has_placement has_press_detail has_clipboard has_hrefs has_vectors has_fonts \
     has_font_typography has_text_decoration has_text_box material_sp has_color_scheme has_accent_color has_colour_roles has_dialogs has_popovers has_invokers has_date_picker has_routes has_tier2 has_markdown has_paragraphs has_inline_controls has_wakelock has_root_settings has_field_sizing has_image_events has_image_sizes has_page has_bundle_version < "$stage/plan-flags"
 # The installed version travels with the launch sample before the first frame.
 version_source=clock/InstalledVersionStub.kt
@@ -486,6 +478,9 @@ if [ "$child_order" = 1 ]; then
 fi
 if [ "$has_placement" = "1" ]; then
     rustflags="--cfg exact_android_placement $rustflags"
+fi
+if [ "$has_press_detail" = 1 ]; then
+    rustflags="--cfg exact_press_detail $rustflags"
 fi
 if [ "$has_layout_motion" = "1" ]; then
     rustflags="--cfg exact_layout_motion $rustflags"
@@ -829,6 +824,9 @@ for f in "$host_dir"/*.kt; do
     fi
     if [ "$base" = ListRevealsStub.kt ] && [ "$has_list_reveals" = 1 ]; then
         f="$root/android/hybrid/app/src/main/java/exact/android/lists/ListReveals.kt"
+    fi
+    if [ "$base" = PressDetailStub.kt ] && [ "$has_press_detail" = 1 ]; then
+        f="$host_dir/press/PressDetail.kt"
     fi
     if [ "$base" = PlacementStub.kt ] && [ "$has_placement" = 1 ]; then
         f="$root/android/hybrid/app/src/main/java/exact/android/placement/ListPlacement.kt"
@@ -1203,6 +1201,7 @@ compile_host() {
     rm -f "$stage/classes/exact/android/SettingsStubKt.class" "$stage/classes/exact/android/ScrollSnapStubKt.class"
     rm -f "$stage/classes/exact/android/orientation/ScreenActivityStubKt.class" \
         "$stage/classes/exact/android/power/WakeActivityStubKt.class"
+    rm -f "$stage/classes/exact/android/PressDetailStubKt.class"
     rm -f "$stage/classes/exact/android/PopoverStubKt.class"
     rm -f "$stage/classes/exact/android/RoundedClipsStubKt.class" "$stage/classes/exact/android/VirtualHitTestStubKt.class" \
         "$stage/classes/exact/android/InlineControlsStubKt.class"

@@ -128,20 +128,13 @@ fn press_detail_requires_a_host_that_counts_clicks() {
         ),
         ("app.contract", app),
     ];
-    for cmd in ["exact check web", "exact check macos"] {
+    for cmd in [
+        "exact check web",
+        "exact check macos",
+        "exact check ios",
+        "exact check android",
+    ] {
         let (out, _) = run(cmd, files);
-        assert_eq!(out.verdict, Verdict::Pass, "{cmd} {:?}", out.findings);
-    }
-    for cmd in ["exact check ios", "exact check android"] {
-        let (out, _) = run(cmd, files);
-        assert_eq!(
-            finding_sites(&out, "[mouse-detail-target]"),
-            [("app.contract", 4)]
-        );
-        let point = std::str::from_utf8(app)
-            .unwrap()
-            .replace("e.detail", "e.clientX");
-        let (out, _) = run(cmd, &[("app.contract", point.as_bytes())]);
         assert_eq!(out.verdict, Verdict::Pass, "{cmd} {:?}", out.findings);
     }
 }

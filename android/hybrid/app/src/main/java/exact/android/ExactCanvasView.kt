@@ -19,6 +19,8 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
+internal const val ACTIVATE = 0
+
 /**
  * HWUI RenderNode-backed scene canvas with native OverScroller physics, API 35+ adaptive
  * refresh rate velocity hints, quiet-interval scroll filtering, hardware BitmapShader
@@ -130,6 +132,7 @@ class ExactCanvasView(
     private var downTargetId: Int = 0
     private var downTargetGen: Int = 0
     private var downTargetRev: Long = 0L
+    private val taps = if (PRESS_DETAIL) PressDetail(context) else null
     private var downX: Float = 0f
     private var downY: Float = 0f
     private var lastX: Float = 0f
@@ -1163,6 +1166,7 @@ class ExactCanvasView(
                 }
             }
         }
+        if (PRESS_DETAIL) taps?.observe(event)
         (velocityTracker ?: VelocityTracker.obtain().also { velocityTracker = it }).addMovement(event)
 
         when (event.actionMasked) {
@@ -1316,7 +1320,12 @@ class ExactCanvasView(
                         video.tap()
                     } else {
                         ripple.release()
-                        onPress(downTargetRev, downTargetId, downTargetGen)
+                        val detail = if (PRESS_DETAIL) taps!!.release(event, downTargetId, downTargetGen) else 0
+                        if (PRESS_DETAIL && detail > 0) {
+                            onGestureCommit(downTargetRev, downTargetId, downTargetGen, ACTIVATE, "0,0,0,$detail")
+                        } else {
+                            onPress(downTargetRev, downTargetId, downTargetGen)
+                        }
                     }
                 } else if (downTargetId != 0 && rippleNodeId == downTargetId) {
                     clearPressRipple()

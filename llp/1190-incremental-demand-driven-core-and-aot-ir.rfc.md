@@ -1835,12 +1835,21 @@ action and its bound arguments before checking whether the action needs
 this record. Two uses of one row can have different signatures. Fill an
 unsupplied record with false modifiers, zero client coordinates and a
 zero click count for keyboard or assistive activation without a pointer.
-On web and AppKit, `detail` is the platform click count. Refuse reads at
-check time on hosts that cannot distinguish these activations. An AppKit
-mouse activation carries finite client x and y, the four integral
-modifier bits and a positive integer click count, in that order. Check
-the payload before action delivery. Bind the fields in declaration order
-and retain the original input for replay.
+On web and AppKit, `detail` is the platform click count. UIKit reads
+`tapCount` from the control’s ending touch before queuing the press.
+Android counts accepted releases on the same mounted target from the
+same pointer source within the platform double-tap time and distance.
+A cancelled sequence breaks the count. A release after a hold can still
+be a click. Shortcuts and accessibility actions without a pointer supply
+zero, even after a click. Refuse reads on hosts that cannot distinguish
+these activations.
+
+A native pointer activation carries finite client x and y, the four
+integral modifier bits and a positive integer click count, in that order.
+UIKit and Android leave the coordinates and modifiers at their defaults.
+Check the payload before action delivery. Bind the fields in declaration
+order and retain the original input for replay. Only link the mobile
+count reader when a press can take the record.
 
 On a desktop display, queue a completed primary click as `MousePress`
 (LLP 1231 D11). Require finite layout coordinates and a mask in

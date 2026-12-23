@@ -17,6 +17,7 @@ pub(super) struct Configuration {
     pub(super) markdown: bool,
     pub(super) app_http: bool,
     pub(super) button_hints: bool,
+    pub(super) press_detail: bool,
     pub(super) field_events: bool,
     pub(super) secure_field: bool,
     pub(super) field_change: bool,
@@ -71,7 +72,9 @@ impl Configuration {
         let field_keys = crate::selection::window_keys(plan);
         let hover = crate::selection::listens(plan, Hover);
         let image_load = super::images::plan_uses_image_load(plan);
-        let field_events = field_change
+        let press_detail = plan.takes_mouse_record();
+        let field_events = press_detail
+            || field_change
             || field_submit
             || field_keys
             || crate::selection::separator_keys(plan)
@@ -82,6 +85,7 @@ impl Configuration {
             || field_handles(Focus);
         Self {
             images: crate::selection::native(plan, "Image"),
+            press_detail,
             field_events,
             secure_field: crate::selection::secure_field_text(plan),
             field_change,
@@ -104,6 +108,7 @@ impl Configuration {
         if matches!(host, Host::Resident(_)) {
             self.markdown = true;
             self.button_hints = true;
+            self.press_detail = true;
         }
         prebuilt::Recipe::new(host.kind()).rust_flags(development, Some(self))
     }

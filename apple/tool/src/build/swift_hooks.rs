@@ -344,6 +344,7 @@ pub(super) struct SwiftHooks {
     pub field_input: bool,
     pub field_keys: bool,
     pub shortcuts: bool,
+    pub press_detail: bool,
     pub button_hints: bool,
     pub textarea: bool,
     pub field_selection: bool,
@@ -862,6 +863,8 @@ impl SwiftHooks {
             self.moving_mounts => [include_str!("../../../swift/MovingMounts.swift")];
             self.ordered_materials => [include_str!("../../../glass/MaterialMounts.swift")];
             self.recycled_glass_groups => [include_str!("../../../glass/GroupMounts.swift")];
+            self.press_detail => [include_str!("../../../swift/PressDetail.swift")]
+                else "extension SessionView { @objc func press(_ control: UIControl) { controlPress(control, detail: 0) } }\n";
             self.shortcuts => [
                 include_str!("../../../swift/Shortcuts.swift"),
                 "private func shortcutBarItem(_ scene: Snapshot, _ id: UInt32) -> Bool { ",

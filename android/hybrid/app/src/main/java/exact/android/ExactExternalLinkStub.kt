@@ -13,7 +13,12 @@ internal class ExactExternalLink {
         nodeId: Int,
         gen: Int,
         nowMs: Long,
+        mouse: String,
     ) {
-        Native.press(handle, rev, nodeId, gen, nowMs)
+        if (PRESS_DETAIL && mouse.isNotEmpty()) {
+            Native.nativeEvent(handle, rev, nodeId, gen, ACTIVATE, mouse, nowMs)
+        } else {
+            Native.press(handle, rev, nodeId, gen, nowMs)
+        }
     }
 }

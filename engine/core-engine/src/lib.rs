@@ -1066,7 +1066,12 @@ where
             && match input {
                 Event::Press { .. } => true,
                 #[cfg(exact_native)]
-                Event::Native { kind, .. } => *kind == exact_scene::NativeEvent::Submit,
+                Event::Native { kind, value, .. } => {
+                    *kind == exact_scene::NativeEvent::Submit
+                        || cfg!(exact_press_detail)
+                            && *kind == exact_scene::NativeEvent::Activate
+                            && !value.is_empty()
+                }
                 _ => false,
             };
         let mut writes = Vec::new();

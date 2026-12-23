@@ -206,9 +206,9 @@ impl SourceMap {
                 "lower-attr-tag", span,
                 format!("`{target}` cannot paint a dialog's `::backdrop`. Omit the part or target web."),
             ),
-            (_, Some(span)) if !matches!(target, "web" | "macos") => (
+            (_, Some(span)) if !matches!(target, "web" | "macos" | "ios" | "android") => (
                 "mouse-detail-target", span,
-                format!("`{target}` cannot distinguish clicks from keyboard or assistive presses. Omit `MouseEvent.detail` or target web or macOS."),
+                format!("`{target}` cannot distinguish clicks from keyboard or assistive presses. Omit `MouseEvent.detail` or target web, macOS, iOS or Android."),
             ),
             _ => return Ok(()),
         };

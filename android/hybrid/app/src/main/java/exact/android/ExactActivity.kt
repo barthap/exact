@@ -557,7 +557,10 @@ class ExactActivity : PageActivity() {
             },
         )
 
-    private fun dispatchPressOnOwner(rev: Long, node: Int, gen: Int) {
+    private fun dispatchPressOnOwner(rev: Long, node: Int, gen: Int) =
+        dispatchPressOnOwner(rev, node, gen, "")
+
+    private fun dispatchPressOnOwner(rev: Long, node: Int, gen: Int, mouse: String) {
         checkInputFrame()
         if (DATE_PICKERS) {
             val handled = scene.showPicker(this, node, gen, darkMode) { value ->
@@ -573,7 +576,7 @@ class ExactActivity : PageActivity() {
         }
         owner.execute {
             val h = sessionHandle; if (h == 0L) return@execute
-            externalLink.dispatchPress(this, appHandle, h, rev, node, gen, nowMs())
+            externalLink.dispatchPress(this, appHandle, h, rev, node, gen, nowMs(), mouse)
             drainOwner()
         }
     }
@@ -609,6 +612,7 @@ class ExactActivity : PageActivity() {
         wireKind: Int,
         payload: String,
     ) {
+        if (PRESS_DETAIL && wireKind == ACTIVATE) return dispatchPressOnOwner(rev, node, gen, payload)
         val settled = targetCanvas.releaseSettlement(node, wireKind)
         checkInputFrame()
         owner.execute {
