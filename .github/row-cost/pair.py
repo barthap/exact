@@ -1,4 +1,4 @@
-"""Build the two PressCost apps with and without times for each stage of the open."""
+"""Build the two PressCost apps with and without the list fit patch."""
 import json, os, sys
 from pathlib import Path
 
@@ -8,25 +8,8 @@ import build
 from build import SDK, TEMP, run
 
 results = TEMP / "results"
-PLAIN, MARKED = (os.environ[n] for n in ("BASE", "PRODUCT"))
-PLAIN_TREE, MARKED_TREE = (os.environ[n] for n in ("BASE_TREE", "TREE"))
-
-
-def create_marked_source():
-    # Keep this short-lived commit in this clone. Its tree must contain just
-    # the release and the two Swift files named in the patch.
-    assert Path.cwd() == SDK and os.environ["RUNNER_ENVIRONMENT"] == "github-hosted"
-    assert not run("clean", "git", "status", "--porcelain", "-uall")
-    assert run("initial", "git", "show", "-s", "--format=%H %T").decode().split() == [PLAIN, PLAIN_TREE]
-    run("mark", "git", "apply", "--index", RECIPE / "rows.patch")
-    paths = ["apple/swift/ApplierApply.swift", "apple/swift/ApplierTake.swift"]
-    assert run("marked-paths", "git", "diff", "--cached", "--name-only").decode().splitlines() == paths
-    assert run("marked-tree", "git", "write-tree").decode().strip() == MARKED_TREE
-    commit = run("commit", "git", "hash-object", "-t", "commit", "-w", RECIPE / "rows.commit")
-    assert commit.decode().strip() == MARKED
-    assert run("marked", "git", "show", "-s", "--format=%P %T", MARKED).decode().split() == [PLAIN, MARKED_TREE]
-    run("syntax", "xcrun", "swiftc", "-frontend", "-parse", *paths)
-    run("profilee", "git", "checkout", "--quiet", "--detach", MARKED)
+PLAIN, FIT = (os.environ[n] for n in ("BASE", "PRODUCT"))
+PLAIN_TREE, FIT_TREE = (os.environ[n] for n in ("BASE_TREE", "TREE"))
 
 
 def same_app(name):
@@ -34,7 +17,7 @@ def same_app(name):
         return json.loads((results / side / name / (kind+".json")).read_bytes())
 
     def both(kind):
-        return (receipt(side, kind) for side in ("clean", "marked"))
+        return (receipt(side, kind) for side in ("clean", "fit"))
 
     a, b = both("link")
     assert a["argv"] == b["argv"] and a["cwd"] == b["cwd"]
@@ -43,14 +26,18 @@ def same_app(name):
         assert a[field] == b[field], field
     exe = a["executable"]
     assert a["contents"][exe]["sha256"] != b["contents"][exe]["sha256"], "same executable"
+    left, right = a["contents"], b["contents"]
+    assert left.keys() == right.keys() and "hello.plan" in left
+    for path in left.keys() - {exe, "_CodeSignature/CodeResources"}:
+        assert left[path] == right[path], path
 
 
 def main(side):
-    pin, tree = {"clean": (PLAIN, PLAIN_TREE), "marked": (MARKED, MARKED_TREE)}[side]
+    pin, tree = {"clean": (PLAIN, PLAIN_TREE), "fit": (FIT, FIT_TREE)}[side]
     build.OUT = results / side / "tools"
     build.OUT.mkdir(parents=True)
-    if side == "clean":
-        create_marked_source()
+    assert Path.cwd() == SDK and os.environ["RUNNER_ENVIRONMENT"] == "github-hosted"
+    assert not run("clean", "git", "status", "--porcelain", "-uall")
     run("select", "git", "checkout", "--quiet", "--detach", pin)
     os.environ.update(PRODUCT=pin, TREE=tree)
     source, cli, apple = build.prepare()
@@ -60,7 +47,7 @@ def main(side):
         build.OUT.mkdir()
         app = build.sample(name) if side == "clean" else TEMP / name
         build.build("simulator", app, cli, apple, source)
-        if side == "marked":
+        if side == "fit":
             same_app(name)
 
 

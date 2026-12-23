@@ -1,8 +1,8 @@
-name: Time each stage of opening a page
+name: Build both lists under the current bars
 'on':
   push:
     branches:
-    - checks/time-the-rows-as-they-mount-056e3a
+    - checks/fit-both-lists-with-these-bars-056e3a
     paths:
     - .github/workflows/row-cost.yml
     - .github/row-cost/**
@@ -10,7 +10,7 @@ permissions: {}
 jobs:
   build:
     if: github.repository == 'expo/exact'
-    name: Build the same release with and without timers
+    name: Compare the shipping apps on both SDKs
     runs-on: xcode-27
     timeout-minutes: 300
     env:
@@ -19,23 +19,24 @@ jobs:
       EXACT_FEEDBACK: '0'
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
-      BASE_TREE: b3552e4332bf74944a1221d1a71adbb94e7af4da
-      BASE: ffc44440c89ebacf74e3819dd66293ab37df2bf6
-      PRODUCT: 867fa6014858adc1594d482d02a158a0dc9aa179
-      TREE: bd431a4ac81a4459ccc2543b83857d6de3d186db
+      BASE_TREE: af0d0fb068cb40918fccd0b26a9a7b23e81dcf59
+      BASE: bf1a71194e9bfdcd069b4e03ec7ff7bd74f2bd5e
+      PRODUCT: 638edf22034e66955acdf79f33f1e522d8da8f85
+      TREE: 6f50480c825abe7ffcb341e124c5aada52338411
       PRESS: 7e41198cb5a0a7ff767f35d86c891cd1a6cc9abc
       WINDOW: c63b4c2ca155008c7b2faaa135e3b2456dd04a2e
-      RECIPE_BASE: 130020ca2720c9a889428cb2d9f33213fbfb0df5
+      RECIPE_BASE: cc1b15b0a1d8116df1d3d6ca431205e9ebae3d7c
     steps:
-    - name: Read the SDK, the test apps and the timing patch
+    - name: Read both SDKs and the test apps
       id: source
       run: |
         set -euo pipefail
         test "$RUNNER_ENVIRONMENT" = github-hosted
         git clone --quiet --single-branch --no-tags --no-checkout --filter=blob:none https://github.com/expo/exact.git .
-        git fetch --quiet origin "$BASE" "$PRESS" "$WINDOW" "$GITHUB_SHA"
+        git fetch --quiet origin "$BASE" "$PRODUCT" "$PRESS" "$WINDOW" "$GITHUB_SHA"
         test "$(git show -s --format=%P "$GITHUB_SHA")" = "$RECIPE_BASE"
         git diff --quiet "$RECIPE_BASE" "$GITHUB_SHA" -- . ':(exclude).github/row-cost/' ':(exclude).github/workflows/row-cost.yml'
+        test "$(git show -s --format='%P %T' "$PRODUCT")" = "$BASE $TREE"
         git checkout --quiet --detach "$BASE"
         test "$(git show -s --format='%H %T')" = "$BASE $BASE_TREE"
 
@@ -45,8 +46,8 @@ jobs:
           git -C "$GITHUB_WORKSPACE" cat-file blob "$1" >"$2"
           test "$(git -C "$GITHUB_WORKSPACE" hash-object --stdin <"$2")" = "$(git -C "$GITHUB_WORKSPACE" rev-parse "$1")"
         }
-        git -C "$GITHUB_WORKSPACE" show -s --format='%H %T' "$GITHUB_SHA" "$BASE" "$PRESS" "$WINDOW" >results/sources
-        for file in pair.py build.py rows.patch rows.commit; do
+        git -C "$GITHUB_WORKSPACE" show -s --format='%H %T' "$GITHUB_SHA" "$BASE" "$PRODUCT" "$PRESS" "$WINDOW" >results/sources
+        for file in pair.py build.py; do
           read_test_blob "$GITHUB_SHA:.github/row-cost/$file" "recipe/$file"
         done
         for file in app.contract app.test.contract app.json; do
@@ -64,14 +65,14 @@ jobs:
         path: ${{ runner.temp }}/results/clean
         if-no-files-found: error
         retention-days: 5
-    - name: Build both timed apps
-      id: marked
-      run: python3 -I -B "$RUNNER_TEMP/recipe/pair.py" marked
-    - name: Save the marked apps and build receipts
-      if: ${{ !cancelled() && steps.marked.outcome != 'skipped' }}
+    - name: Build both apps with the fit patch
+      id: fit
+      run: python3 -I -B "$RUNNER_TEMP/recipe/pair.py" fit
+    - name: Save the fitted apps and build receipts
+      if: ${{ !cancelled() && steps.fit.outcome != 'skipped' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
-        name: marked-pages
-        path: ${{ runner.temp }}/results/marked
+        name: fit-pages
+        path: ${{ runner.temp }}/results/fit
         if-no-files-found: error
         retention-days: 5
