@@ -94,28 +94,29 @@ def main(out):
     used = {uuid.UUID(d["udid"]) for group in duo.devices().values() for d in group}
     failures = {}
     only = "-only-testing:Observe/Observe/test"
-    for mode in ("List", "Content", "Inset", "Open"):
-        print("Reading", mode)
-        folder = RESULTS / mode
-        try:
-            with duo.fresh_phone(folder, runtime, used) as phone:
-                read(*SIM, "install", phone, app)
-                path = Path(read(*SIM, "get_app_container", phone, ID, "app"))
-                actual = tree(path.resolve(strict=True))
-                write(folder / "installed-app.json", dict(contents=actual))
-                assert actual == tree(app)
-                warm = folder / "cover"
-                warm.mkdir()
-                duo.test(phone, [*args, only + "Runner"], warm)
-                with turns(phone, helper, folder), duo.opened(phone, helper, folder) as flags:
-                    hits = folder / "hits.log"
-                    logged(hits, *SIM, "spawn", phone, check, timeout=180)
-                    assert "STYLE_ZPOSITION_HITTEST_PASSED" in hits.read_text()
-                    with duo.record(phone, flags, folder):
-                        duo.test(phone, [*args, only + mode], folder)
-        except Exception as error:
-            failures[mode] = traceback.format_exc()
-            check_process(error, folder)
+    with duo.fresh_phone(out / "template", runtime, used) as template:
+        logged(out / "shutdown.log", *SIM, "shutdown", template, timeout=300)
+        for mode in ("List", "Content", "Inset", "Open"):
+            print("Reading", mode)
+            folder = RESULTS / mode
+            try:
+                with duo.fresh_phone(folder, runtime, used, template) as phone:
+                    logged(folder / "install.log", *SIM, "install", phone, app, timeout=180)
+                    actual = tree(Path(read(*SIM, "get_app_container", phone, ID, "app")).resolve(strict=True))
+                    write(folder / "installed-app.json", dict(contents=actual))
+                    assert actual == tree(app)
+                    warm = folder / "cover"
+                    warm.mkdir()
+                    duo.test(phone, [*args, only + "Runner"], warm)
+                    with turns(phone, helper, folder), duo.opened(phone, helper, folder) as flags:
+                        hits = folder / "hits.log"
+                        logged(hits, *SIM, "spawn", phone, check, timeout=180)
+                        assert "STYLE_ZPOSITION_HITTEST_PASSED" in hits.read_text()
+                        with duo.record(phone, flags, folder):
+                            duo.test(phone, [*args, only + mode], folder)
+            except Exception as error:
+                failures[mode] = traceback.format_exc()
+                check_process(error, folder)
     write(RESULTS / "failures.json", failures)
     assert not failures, list(failures)
 
