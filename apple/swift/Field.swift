@@ -117,6 +117,9 @@ extension SessionView {
   ) {}
   @inline(__always) func clearTextInputChange<T>(_ id: T) {}
   @inline(__always) func textInputChangeDraftPending<T>(_ id: T) -> Bool { false }
+  @inline(__always) func sendMarkedInput<T>(_ id: T, _ text: String, _ capture: FieldCapture)
+    -> Bool
+  { false }
   @inline(__always) func textInputFocus<T>(_ input: T, focused: Bool) {}
   @inline(__always) func clearTextInputHeldKeys<T>(_ id: T) {}
   @inline(__always) func clearTextInputPrivateCapture<T>(_ id: T) {}
@@ -509,6 +512,7 @@ extension SessionView: UITextFieldDelegate {
     if !marked || fieldValues[id] != nil { dirtyFields[id] = (delivered, .input) }
     guard allowed else { return settleFields() }
     recordTextInputSink(target)
+    if marked && sendMarkedInput(id, delivered, capture) { return }
     deliverFieldInput(session, target, delivered, capture)
   }
   #if CAPTURED_SHOWN || CANVAS_FIELD_EVENTS

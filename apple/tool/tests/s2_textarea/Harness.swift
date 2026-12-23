@@ -278,9 +278,12 @@ final class SessionView: UIView {
     }
     _ = deliverText(shown, delivered, capture: capture)
   }
-  func nativeInput(_ target: NativeTarget, _ kind: SceneNativeEvent, request: UInt64, value: String)
-  {
+  @discardableResult func nativeInput(
+    _ target: NativeTarget, _ kind: SceneNativeEvent, request: UInt64, value: String
+  ) -> Bool {
     if kind == .selectionchange { selections.append((target.target.node, request, value)) }
+    if kind == .markedinput { posts.append((target.target, value, .marked)) }
+    return true
   }
   func nativeInput(_ target: NativeTarget, _ kind: SceneNativeEvent) {
     focus.append((target.target.node, kind))
@@ -1314,7 +1317,8 @@ struct TextAreaProbeMain {
       checkAppearance(" \(step)")
       check(
         host.posts.count == beforeBidi + 1 && host.posts.last?.0.node == 2
-          && host.posts.last?.1 == mixed, "expected one mixed textarea edit \(step)")
+          && host.posts.last?.1 == mixed && host.posts.last?.2 == .marked,
+        "expected one mixed textarea edit \(step)")
       check(
         area.text == mixed && area.markedTextRange.flatMap { area.text(in: $0) } == "אבג",
         "mixed text or marked range changed \(step)")
@@ -1401,7 +1405,8 @@ struct TextAreaProbeMain {
       checkAppearance(" \(step)")
       check(
         host.posts.count == beforeSingle + 1 && host.posts.last?.0.node == 1
-          && host.posts.last?.1 == "א😀a中cז", "expected one mixed single-line edit \(step)")
+          && host.posts.last?.1 == "א😀a中cז" && host.posts.last?.2 == .marked,
+        "expected one mixed single-line edit \(step)")
       check(
         single.text == "א😀a中cז" && single.markedTextRange.flatMap { single.text(in: $0) } == "a中c",
         "single-line text or mark changed \(step)")

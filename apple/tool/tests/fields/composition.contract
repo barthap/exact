@@ -1,0 +1,10 @@
+component App:
+  state draft = ""
+  state edits = ""
+  action edit(value: string, e: InputEvent):
+    draft = value
+    edits = edits + (e.isComposing ? "M" : "I") + value
+  view:
+    column:
+      input value=draft input=edit aria-label="Word" padding=6
+      text edits

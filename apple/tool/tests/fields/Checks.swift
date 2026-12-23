@@ -8,6 +8,9 @@ final class FieldChecks {
     DispatchQueue.main.async { self.next() }
   }
   @MainActor func next() {
+    if let host, CommandLine.arguments.contains("--composition") {
+      return checkWord(host, step: 0)
+    }
     guard let host = host, host.acknowledgement == nil, let snapshot = host.snapshot,
       let field = host.views.values.compactMap({ $0 as? UITextField }).first(where: {
         $0.accessibilityLabel == "Name"
@@ -145,10 +148,51 @@ final class FieldChecks {
       host.press(host.views[id] as! UIControl)
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.next() }
     } else {
-      let row: [String: Any] = ["failures": failures, "comparisons": comparisons]
-      let path = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("fields.json")
-      try! JSONSerialization.data(withJSONObject: row).write(to: path, options: .atomic)
+      finish()
     }
+  }
+
+  @MainActor private func checkWord(_ host: SessionView, step: Int) {
+    guard
+      let field = host.views.values.compactMap({ $0 as? UITextField }).first(where: {
+        $0.accessibilityLabel == "Word"
+      })
+    else {
+      failures.append("missing word field")
+      return finish()
+    }
+    if host.acknowledgement != nil || host.postedRuns > 0 {
+      DispatchQueue.main.async { self.checkWord(host, step: step) }
+      return
+    }
+    if step > 0 {
+      let expected = ["Mか", "MかMかな", "MかMかな", "MかMかなIかな!"][step - 1]
+      let labels = host.views.values.compactMap { ($0 as? UILabel)?.text }
+      comparisons += 1
+      if !labels.contains(expected) || (field.markedTextRange != nil) != (step < 3) {
+        failures.append("word edit \(step) expected \(expected), got \(labels)")
+      }
+    }
+    switch step {
+    case 0, 1:
+      field.becomeFirstResponder()
+      field.setMarkedText(
+        step == 0 ? "か" : "かな", selectedRange: NSRange(location: step + 1, length: 0))
+    case 2:
+      field.unmarkText()
+      field.sendActions(for: .editingChanged)
+    case 3:
+      field.insertText("!")
+    default:
+      return finish()
+    }
+    DispatchQueue.main.async { self.checkWord(host, step: step + 1) }
+  }
+
+  private func finish() {
+    let row: [String: Any] = ["failures": failures, "comparisons": comparisons]
+    let path = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent("fields.json")
+    try! JSONSerialization.data(withJSONObject: row).write(to: path, options: .atomic)
   }
 }

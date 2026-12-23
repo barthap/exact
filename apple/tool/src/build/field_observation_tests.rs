@@ -51,6 +51,9 @@ fn uikit_field_listeners_use_the_shared_native_input_entry() {
   view
     column
 "#;
+    let marked =
+        contract::compile(include_str!("../../tests/fields/composition.contract")).unwrap();
+    assert!(crate::selection::marked_input(&marked));
     let mut count = 0;
     for (handlers, focus) in [
         ("input=edit", false),
@@ -73,6 +76,7 @@ fn uikit_field_listeners_use_the_shared_native_input_entry() {
             let field = crate::selection::native(&plan, "Field");
             let companion = crate::selection::native(&plan, "Image");
             assert!(field);
+            assert!(!crate::selection::marked_input(&plan));
             assert_eq!(companion, image);
             assert_eq!(crate::selection::field_handles(&plan, Focus), focus);
             assert_eq!(crate::selection::field_handles(&plan, Blur), focus);

@@ -63,6 +63,13 @@ fn seeded_sources(
             change(file, anchor, replacement, condition(name, expected));
         };
     seed(
+        "missing-mark",
+        "Field.swift",
+        "if marked && sendMarkedInput",
+        "if !$active && marked && sendMarkedInput",
+        "expected one mixed textarea edit before echo",
+    );
+    seed(
         "missing-range",
         "FieldCommands.swift",
         "case 73: selectRange",
@@ -577,6 +584,7 @@ fn textarea_shared_protocol_ime_readonly_and_w1_seeds_on_simulator_1245_s2() {
     };
     let mut sources = [
         "Field.swift",
+        "MarkedInput.swift",
         "FieldCommands.swift",
         "FieldCompletion.swift",
         "FieldSubmit.swift",

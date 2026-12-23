@@ -677,7 +677,10 @@ fn build_at(
         hooks.growing_textarea = textarea && enabled(selection::growing_textarea);
         hooks.field_selection = hooks.field && enabled(selection::field_selection);
         own.config.selection_events = hooks.field_selection;
-        flags.field_policy = enabled(selection::field_policy);
+        let marked_input = hooks.field && enabled(selection::marked_input);
+        sources.swift(marked_input, "swift/MarkedInput");
+        own.config.composition = marked_input;
+        flags.field_policy = enabled(selection::field_policy) || marked_input;
         let resident_submit = is_resident && !canvas;
         let field_submit;
         if let Some(canvas) = canvas_config {
@@ -712,7 +715,8 @@ fn build_at(
         let input_controls =
             hooks.slider || hooks.switch_control || hooks.file_picker || hooks.date_picker.any();
         let direct_input = hooks.alerts || hooks.hrefs || hooks.hover || hooks.refresh;
-        let native_interactions = direct_input || keys || hooks.gesture_commits || search;
+        let native_interactions =
+            direct_input || keys || hooks.gesture_commits || search || marked_input;
         captured_inputs::add_event_sources(
             &mut sources,
             &plan,
@@ -1164,7 +1168,8 @@ fn build_at(
                 hooks.gesture_commits && !account,
             ],
         );
-        hooks.fields_acceptance = development && app == "apple-fields";
+        hooks.fields_acceptance =
+            development && matches!(app, "apple-fields" | "phase-field-composition");
         sources.swift(hooks.field_keys, "swift/FieldKeys");
         sources.swift(hooks.hover, "swift/Hover");
         sources.swift(hooks.fields_acceptance, "tool/tests/fields/Checks");

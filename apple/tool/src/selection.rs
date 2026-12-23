@@ -554,6 +554,14 @@ pub(crate) use fields::{
     DatePickers,
 };
 
+pub(crate) fn marked_input(plan: &Plan) -> bool {
+    field_handles(plan, EventKind::Input)
+        && plan
+            .params
+            .iter()
+            .any(|param| plan.field_index(param.ty, "inputType").is_some())
+}
+
 pub(crate) fn field_selection(plan: &Plan) -> bool {
     field_handles(plan, EventKind::Selectionchange)
 }

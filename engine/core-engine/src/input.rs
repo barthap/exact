@@ -76,7 +76,9 @@ pub(super) fn native_kind(kind: exact_scene::NativeEvent) -> Option<EventKind> {
         NativeEvent::LocalOver => EventKind::Dragover,
         NativeEvent::LocalLeave => EventKind::Dragleave,
         NativeEvent::SelectionChange => EventKind::Selectionchange,
-        NativeEvent::ControlInput | NativeEvent::RangeReplacement => EventKind::Input,
+        NativeEvent::ControlInput | NativeEvent::RangeReplacement | NativeEvent::MarkedInput => {
+            EventKind::Input
+        }
         NativeEvent::ControlChange => EventKind::Change,
         NativeEvent::Load => EventKind::Load,
         NativeEvent::ImageError => EventKind::Error,
@@ -217,6 +219,17 @@ where
             Event::Shown { input, .. } => return self.secure(input),
             Event::Native {
                 target,
+                kind: E::MarkedInput,
+                request,
+                ..
+            } => {
+                if *request != 0 {
+                    return true;
+                }
+                target.node
+            }
+            Event::Native {
+                target,
                 kind: E::Key | E::SelectionChange | E::RangeReplacement,
                 ..
             } => target.node,
@@ -318,9 +331,11 @@ where
             if finish.is_some() {
                 return true;
             }
-            let field_event = matches!(kind, E::Focus | E::Blur | E::Key | E::RequestClose)
-                || cfg!(exact_selection_events)
-                    && matches!(kind, E::SelectionChange | E::RangeReplacement);
+            let field_event = matches!(
+                kind,
+                E::Focus | E::Blur | E::Key | E::RequestClose | E::MarkedInput
+            ) || cfg!(exact_selection_events)
+                && matches!(kind, E::SelectionChange | E::RangeReplacement);
             let chrome = kind == E::Activate
                 || kind == E::Navigate && scene.row::<exact_scene::Href>(t.node).is_some()
                 || field_event && node.kind == Kind::Field as u32;
@@ -771,6 +786,27 @@ where
             }
             NativeEvent::Refresh | NativeEvent::ScrollDragStart => {
                 self.dispatch_scroll_action(target, event_kind, request, value, writes)
+            }
+            #[cfg(any(not(exact_core_product), exact_composition))]
+            NativeEvent::MarkedInput => {
+                let Some(id) = listener() else {
+                    return Verdict::Dropped;
+                };
+                if !matches!(
+                    self.view.sites.site(session.core(), id),
+                    Some((Kind::Field, _))
+                ) {
+                    return Verdict::Dropped;
+                }
+                #[cfg(exact_selection_events)]
+                self.session.as_mut().unwrap().forget_selection_frame();
+                let sample = self.prepare_input();
+                let result =
+                    self.session
+                        .as_mut()
+                        .unwrap()
+                        .dispatch_marked(id, Value::str(value), sample);
+                self.finish_input(id, event_kind, result, writes)
             }
             #[cfg(any(not(exact_core_product), exact_file_cancel))]
             NativeEvent::FileCancel => {
