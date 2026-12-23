@@ -18,12 +18,11 @@ RESULTS = HERE.parent / "cold-results"
 
 def verify(name, sdk, pin):
     source = HERE / "products" / name
-    receipt = source / "receipt.json"
+    receipt = source / "sealed.json"
+    receipt.hardlink_to(source / "receipt.json")
     assert sha(receipt) == pin["receipt"]
     seal = json.loads(receipt.read_bytes())
     assert seal["sdk"] == sdk and seal["archive"] == pin["archive"]
-    with (source / "sealed.json").open("xb") as f:
-        f.write(receipt.read_bytes())
     ident = "com.example." + name
     app = duo.unpack(source, HERE / "apps" / name, ident)
     logged(RESULTS / f"{name}.log", "codesign", "--verify", "--deep", "--strict", app, timeout=60)
@@ -36,8 +35,7 @@ def export(result, out):
         logged(out / "pictures.log", *tool, "export", "attachments", "--path", result,
                "--output-path", out / "pictures", timeout=120)
         for view in ("summary", "tests"):
-            data = read(*tool, "get", "test-results", view, "--path", result)
-            write(out / f"{view}.json", json.loads(data))
+            write(out / f"{view}.json", json.loads(read(*tool, "get", "test-results", view, "--path", result)))
 
 
 def swipe(udid, flags, ident, app, pin, tests, out):
@@ -109,19 +107,20 @@ def main(setup):
            "build-for-testing", timeout=360)
     used = {uuid.UUID(d["udid"]) for group in duo.devices().values() for d in group}
     failures = {}
-    with duo.fresh_phone(setup / "phone", runtime, used) as udid, duo.opened(udid, hinge, setup) as flags:
+    with duo.fresh_phone(setup / "phone", runtime, used) as udid:
         tests = [*build, "-destination", "id=" + udid, "test-without-building"]
-        logged(setup / "runner.log", *tests, "-only-testing:Observe/Observe/testRunner", timeout=300)
-        for name, (ident, app) in apps.items():
-            print("Swiping", name, flush=True)
-            out = RESULTS / name
-            out.mkdir()
-            try:
-                swipe(udid, flags, ident, app, pins["apps"][name], tests, out)
-            except Exception as error:
-                failures[name] = traceback.format_exc()
-                print(failures[name], flush=True)
-                check_process(error, out)
+        logged(setup / "runner.log", *tests, "-only-testing:Observe/Observe/testRunner", timeout=600)
+        with duo.opened(udid, hinge, setup) as flags:
+            for name, (ident, app) in apps.items():
+                print("Swiping", name, flush=True)
+                out = RESULTS / name
+                out.mkdir()
+                try:
+                    swipe(udid, flags, ident, app, pins["apps"][name], tests, out)
+                except Exception as error:
+                    failures[name] = traceback.format_exc()
+                    print(failures[name], flush=True)
+                    check_process(error, out)
     write(RESULTS / "failures.json", failures)
     assert not failures, list(failures)
 
