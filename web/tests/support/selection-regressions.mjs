@@ -309,4 +309,57 @@ ${resource && '      text `${viewport.width}`\n'}`;
       });
     }
   }, 60000);
+
+  test(`${mode} a focused field keeps focus and its caret when a reply changes the rows around it`, async () => {
+    const field = id => `input keydown=pressed aria-label=${id} testId=${id}`;
+    const loading = 'if pending(reply):\n        text "Loading"';
+    const cases = {
+      'loading line': {above: loading, order: 'b,n'},
+      'loading line above a button': {above: loading, row: 'button "Go" keydown=pressed testId="b"', order: 'b,n'},
+      'no state': {above: loading, state: false, order: 'b,n'},
+      'failure line': {above: `${loading}\n      if failed(reply):\n        text "Failed" testId="failed"`, status: 500, order: 'failed,b,n'},
+      'rows of the reply': {above: `${loading}\n      for name in reply key=name:\n        text name testId=name`, order: 'x,b,n'},
+      'nested field': {above: loading, row: `row:\n        ${field('"b"')}`, order: 'b,n'},
+      'gated source': {above: loading, gate: ' when n < 9', order: 'b,n'},
+      reorder: {
+        above: 'text "Names"', reply: ['b', 'a'], order: 'b,a,n',
+        row: `for name in (reply.length == 0 ? ["a", "b"] : reply) key=name:\n        ${field('name')}`,
+      },
+    };
+    const holdReply = html => html.replace(/<script/, `<script>globalThis.fetch=()=>new Promise(resolve=>{
+      globalThis.answer=(status,body)=>resolve(new Response(JSON.stringify(body),{status}));});</script><script`);
+    for (const [name, {above, row = field('"b"'), gate = '', state = true, status = 200, reply = ['x'], order}] of Object.entries(cases)) {
+      const source = `source names() -> string[]:
+  url "https://feed.example/names"
+
+component App:
+${state ? '  state n = 0\n' : ''}  resource reply = names()${gate} as shape string[] else empty()
+${state ? '  action pressed(key: string):\n    n = n + 1\n' : ''}  view:
+    column:
+      ${above}
+      ${state ? row : row.replace(' keydown=pressed', '')}
+      text ${state ? '`${n}`' : '"4"'} testId="n"
+`;
+      await page(mode, source, async p => {
+        await p.evaluate(`{
+          const field = document.querySelector('[data-testid=b]');
+          globalThis.blurs = 0;
+          field.addEventListener('blur', () => blurs++);
+          field.focus();
+        }`);
+        await key(p, 'x', 'KeyX', 88);
+        await key(p, 'w', 'KeyW', 87);
+        await key(p, 'ArrowLeft', 'ArrowLeft', 37);
+        await p.evaluate(`answer(${status}, ${JSON.stringify(reply)})`);
+        await fixtureReady(p, name, `[...document.querySelectorAll('[data-testid]')].map(node => node.dataset.testid).join() === '${order}'
+          && !document.body.textContent.includes('Loading')`);
+        await key(p, 'y', 'KeyY', 89);
+        const button = row.startsWith('button');
+        expect(await p.evaluate(`(() => {
+          const field = document.activeElement;
+          return [field.dataset.testid, field.value, field.selectionStart, blurs, document.querySelector('[data-testid=n]').textContent];
+        })()`), name).toEqual(['b', button ? '' : 'xyw', button ? null : 2, 0, '4']);
+      }, {seed: holdReply});
+    }
+  }, 60000);
 }

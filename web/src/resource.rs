@@ -1252,6 +1252,10 @@ pub(crate) fn runtime(simple_get: bool, dependent: bool, reask: bool) -> String 
     select_template(&source, "reask", reask)
 }
 
+/// Leaves the row that holds focus in place, as `FOCUSED_PLACEMENT` does, in fewer bytes. A row
+/// that is not connected is new or off the page, so it cannot hold focus.
+pub(crate) const REPLY_PLACEMENT: &str = "if(node===cursor||node.isConnected&&node.contains(document.activeElement))cursor=node.nextElementSibling;else parent.insertBefore(node,cursor);";
+
 pub(crate) fn script(plan: &Plan, page: &mut Page, census: &mut Census) -> Checked<()> {
     if crate::routes::enabled(plan) || census.development && plan.router.is_some() {
         return crate::routes::script(plan, page, census);
@@ -1353,6 +1357,12 @@ pub(crate) fn script(plan: &Plan, page: &mut Page, census: &mut Census) -> Check
     let template = request_mount(&template, plan)?;
     let runtime = crate::bindings::data_resource_patch(plan, &template)?;
     let template = crate::head::simple_patch(plan, &runtime, census)?;
+    let template = if active::regroups(plan) {
+        let moved = crate::control_emission::ROW_PLACEMENT;
+        active::events::replace_once(&template, moved, REPLY_PLACEMENT)?
+    } else {
+        template
+    };
     let mut runtime =
         crate::mutation::guard_gates(plan, each_runtime(plan, &template, false)?, false)?;
     if extended {

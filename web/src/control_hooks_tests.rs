@@ -1081,3 +1081,19 @@ fn only_a_changing_list_pays_to_keep_focus_in_place() {
     assert!(publish("rows").contains(keeps));
     assert!(!publish("[\"a\", \"b\"]").contains(keeps));
 }
+
+#[test]
+fn only_changing_rows_beside_a_reply_pay_to_keep_focus_in_place() {
+    let publish = |row: &str| {
+        crate::expr_tests::build(&format!(
+            "source names() -> string[]:\n  url \"https://feed.example/names\"\n\ncomponent App:\n  resource reply = names() as shape string[] else empty()\n  view:\n    column:\n{row}      input aria-label=\"Name\"\n      text `${{reply.length}}`\n"
+        ))
+        .unwrap()
+    };
+    let keeps = crate::resource::REPLY_PLACEMENT;
+    assert!(publish("      if pending(reply):\n        text \"Loading\"\n").contains(keeps));
+    for constant in ["", "      if true:\n        text \"Names\"\n"] {
+        let html = publish(constant);
+        assert!(html.contains("function patch(") && !html.contains(keeps));
+    }
+}
