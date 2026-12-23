@@ -1088,8 +1088,6 @@ return MacButtonFaceSpec(style: row.style, controlSize: row.control_size, imageP
     } else {
         swift.push_str(
             "@inline(__always) func isAppBackdropSubview(_ view: NSView) -> Bool { false }\n\
-             @inline(__always) func macGlassContent(_ view: NSView) -> NSView? { nil }\n\
-             @inline(__always) func macGlassOwner(_ view: NSView) -> UInt32? { nil }\n\
              struct MacMaterialCapture { mutating func prepare(_ view: NSView) {}\n func restore() {} }\n\
              @inline(__always) func trimMacMaterialCaches(_ host: SessionView) {}\n\
              struct MacGlassBackdrops {}\n\

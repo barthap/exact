@@ -445,7 +445,8 @@ extension SessionView {
       if fieldFocus?.node == id { fieldFocus = nil }
       retireAppBoxShadow(self, id)
       guard let view = retireView(id, detach: !batchRetire, recycle: recycle) else { continue }
-      if canPool && !lockedViews.contains(ObjectIdentifier(view)) && macGlassContent(view) == nil
+      if canPool && !lockedViews.contains(ObjectIdentifier(view))
+        && (view as? SceneBoxView)?.childContainer == nil
         && view.gestureRecognizers.isEmpty && view.menu == nil
         && !(macosHasDialogs && isExternallyHostedAppDialog(self, id))
         && !(type(of: view) == SceneBoxView.self && view.translatesAutoresizingMaskIntoConstraints)
@@ -589,9 +590,7 @@ extension SessionView {
         continue
       }
       let previous = views[id]
-      let checkGlass =
-        !whole && macosHasMaterial && previous is SceneBoxView && !movedParents.contains(id)
-      let glass = checkGlass ? previous.flatMap(macGlassContent) : nil
+      let container = whole ? nil : (previous as? SceneBoxView)?.childContainer
       let prevZ = previous?.layer?.zPosition ?? 0
       let (view, fresh) = ensureView(
         for: id, node: node, snapshot: snapshot, pool: &pool,
@@ -608,7 +607,7 @@ extension SessionView {
       let nextZ = try configureView(
         view, id: id, node: node, snapshot: snapshot, fonts: &fonts, fresh: fresh)
       if nextZ != 0 { inOrder = false }
-      if !whole && (previous !== view || (checkGlass && glass !== macGlassContent(view))) {
+      if !whole && (previous !== view || container !== (view as? SceneBoxView)?.childContainer) {
         movedParents.insert(id)
       }
       if !fresh || (node.flags & SceneFlag.suppressFocusRing) != 0 {
@@ -1129,6 +1128,7 @@ extension SessionView {
       }
     }
 
+    let linkText = view as? SceneLinkTextView
     func configureBoxCommon(_ box: SceneBoxView, paint: ExactScenePaint?) {
       box.paint = paint
       box.pointerEventsNone = pointerNone
@@ -1144,10 +1144,12 @@ extension SessionView {
             top: CGFloat($0.top), left: CGFloat($0.left),
             bottom: CGFloat($0.bottom), right: CGFloat($0.right))
         } ?? NSEdgeInsets()
+      if macosHasMaterial && linkText == nil {
+        applyAppMaterialOnBox(box, id, snapshot, self, closed: closedDialog)
+      }
       box.applyClip(snapshot.row(id, .cliprect))
     }
 
-    let linkText = view as? SceneLinkTextView
     if let textView = linkText?.textView ?? (view as? SceneTextView) {
       if linkText == nil { textView.backgroundTransition.configure(snapshot, node) }
       let ts: ExactSceneTextStyle? = snapshot.row(id, .textstyle)
@@ -1202,8 +1204,6 @@ extension SessionView {
         box.needsDisplay = true
       }
 
-      if macosHasMaterial { applyAppMaterialOnBox(box, id, snapshot, self, closed: closedDialog) }
-
       var (role, subrole) = mapAppKitRole(
         node.kind == SceneKind.box.rawValue && !snapshot.hasTable(.authored)
           ? .none : snapshot.role(id),
@@ -1257,7 +1257,7 @@ extension SessionView {
   }
 
   private func containerView(_ v: NSView) -> NSView {
-    macScrollDocumentContainer(v) ?? macGlassContent(v) ?? v
+    macScrollDocumentContainer(v) ?? (v as? SceneBoxView)?.childContainer ?? v
   }
 
   func placement(_ id: UInt32, in snapshot: Snapshot) -> MacPlacement {
@@ -1386,7 +1386,7 @@ extension SessionView {
     if parent === self {
       for id in revision.children.prefix(Int(revision.header.roots)) { collect(id) }
     } else if let owner = (parent as? SceneBoxView)?.nodeId ?? macScrollDocumentNode(parent)
-      ?? macGlassOwner(parent)
+      ?? (parent as? MacBoxContent)?.owner?.nodeId
     {
       snapshot.withChildren(owner) { $0.forEach(collect) }
     } else {

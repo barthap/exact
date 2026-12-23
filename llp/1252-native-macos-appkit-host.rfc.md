@@ -3162,7 +3162,9 @@ change can still request a draw at the same size. Forget the recorded
 bounds on reuse.
 
 The scene configures the clip before placing the view. Fit the mask to
-the placed bounds during layout and keep its authored path. Both
+the placed bounds during layout and keep its authored path. On a bordered
+box, apply the padding clip to a flipped child container. An oversized
+child can neither paint nor receive a click on the box's border. Both
 `scroll_actions` window tests check the first placement, eight unchanged
 layouts with a fill and with a divider, and the new edge after resize.
 

@@ -40,7 +40,7 @@ func macHasPointerTarget(_ snapshot: Snapshot, _ id: UInt32) -> Bool {
 
 @MainActor func macPointerBox(_ hit: NSView?, _ accepts: (SceneBoxView) -> Bool) -> SceneBoxView? {
   guard let box = hit as? SceneBoxView else { return nil }
-  let path = sequence(first: box) { $0.isPressable ? nil : $0.superview as? SceneBoxView }
+  let path = sequence(first: box) { $0.isPressable ? nil : $0.parentBox }
   return path.first { !$0.isDisabled && !$0.pointerEventsNone && accepts($0) }
 }
 

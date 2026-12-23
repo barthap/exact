@@ -158,7 +158,6 @@ func macTabRank(_ snapshot: Snapshot, _ id: UInt32) -> Int? { nil }
 func macRetainsFocus(_ snapshot: Snapshot, _ id: UInt32) -> Bool { false }
 func forwardBoxWheelToScrollOwner(_ view: NSView, _ event: NSEvent) -> Bool { false }
 func removeAppMaterialFromBox(_ view: SceneBoxView) {}
-func macGlassContent(_ view: NSView) -> NSView? { nil }
 func appContextClick(_ box: SceneBoxView) -> Bool { false }
 func isLocalDropHit(_ box: SceneBoxView) -> Bool { false }
 func paintMacChoice(_ view: SceneControlView, _ layer: CALayer, _ pressed: Bool) {}

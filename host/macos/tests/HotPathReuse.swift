@@ -32,16 +32,6 @@ private func checkLiveRecycleAndRetiredSubtreeLeaves() {
   let rowPaint = ExactScenePaint(
     background_light: 0xFFFF_FFFF, background_dark: 0x1E29_3BFF,
     bottom: 1, bottom_light: 0xE2E8_F0FF, bottom_dark: 0x3341_55FF)
-  let cardPaint = ExactScenePaint(
-    background_light: 0xE0F2_FEFF, background_dark: 0x0C4A_6EFF,
-    top: 1, right: 1, bottom: 1, left: 1,
-    top_light: 0x7DD3_FCFF, right_light: 0x7DD3_FCFF, bottom_light: 0x7DD3_FCFF,
-    left_light: 0x7DD3_FCFF,
-    top_dark: 0x0284_C7FF, right_dark: 0x0284_C7FF, bottom_dark: 0x0284_C7FF,
-    left_dark: 0x0284_C7FF,
-    top_left_x: 6, top_left_y: 6, top_right_x: 6, top_right_y: 6,
-    bottom_right_x: 6, bottom_right_y: 6, bottom_left_x: 6, bottom_left_y: 6)
-
   let box = SceneBoxView(nodeId: 10, frame: NSRect(x: 0, y: 0, width: 120, height: 40))
   box.paint = rowPaint
   box.needsDisplay = true
@@ -61,7 +51,7 @@ private func checkLiveRecycleAndRetiredSubtreeLeaves() {
   precondition(
     box.layer?.sublayers?.first === borderLayerBefore, "live recycle rebuilt unchanged border")
   box.resetForRecycle(newId: 12)
-  box.paint = cardPaint
+  box.paint = uniformRounded
   box.needsDisplay = true
   let afterChanged = captureRGBA(box)
   precondition(afterChanged != beforeSame, "live recycle failed to repaint changed paint")
@@ -87,7 +77,7 @@ private func checkLiveRecycleAndRetiredSubtreeLeaves() {
   box.removeFromSuperview()
 
   let ctrl = SceneControlView(nodeId: 20, frame: NSRect(x: 0, y: 0, width: 80, height: 30))
-  ctrl.paint = cardPaint
+  ctrl.paint = uniformRounded
   host.addSubview(ctrl)
   _ = captureRGBA(ctrl)
   ctrl.setPressed(true)
@@ -111,16 +101,13 @@ private func checkLiveRecycleAndRetiredSubtreeLeaves() {
         if open {
           add(2, .box, 0, 10, 12, 300, 200, [3])
           add(3, .box, 0, 8, 6, 280, 180, [4])
-          add(4, .box, 0, 4, 2, 260, 160, [base, base + 1, base + 2])
-          rev.paints[4] = cardPaint
+          add(4, .box, SceneFlag.nativeHover, 4, 2, 260, 160, [base, base + 1, base + 2])
+          rev.paints[4] = uniformRounded
           add(base, .box, 0, 0, 0, 100, 24, [])
           rev.paints[base] = rowPaint
           if collapsed { rev.transforms = [.init(node: base + 1, scale: 0)] }
-          if labelWidth == 0 {
-            add(base + 1, .text, 0, 0, 0, 0, 0, [])
-          } else {
-            add(base + 1, .text, 0, 0, 30, labelWidth, 20, [])
-          }
+          let visible = labelWidth > 0
+          add(base + 1, .text, 0, 0, visible ? 30 : 0, labelWidth, visible ? 20 : 0, [])
           add(base + 2, .box, SceneFlag.focusable, 0, 60, 100, 24, [])
           rev.paints[base + 2] = rowPaint
         } else {
@@ -139,6 +126,27 @@ private func checkLiveRecycleAndRetiredSubtreeLeaves() {
   let leafText = host.views[521]!
   let oldFrame = leafText.frame
   let focusableLeaf = host.views[522]!
+  // A child starts on the border. The padding clip delimits both paint and clicks.
+  let edge = NSPoint(x: 22.5, y: 92)
+  precondition(drawerView.hitTest(edge) === focusableLeaf)
+  try! host.apply(
+    makeRevision(&revNum, whole: false, roots: [1]) { rev, _ in
+      rev.presented = [4]
+      rev.clips = [.init(node: 4, x: 1, y: 1, width: 258, height: 158)]
+    })
+  drawerView.updateLayer()
+  guard drawerView.layer?.mask == nil, drawerView.layer?.borderWidth == 1,
+    let mask = leafBox.superview?.layer?.mask as? CAShapeLayer, mask.frame == drawerView.bounds,
+    let path = mask.path, path.boundingBox == drawerView.bounds.insetBy(dx: 1, dy: 1),
+    !path.contains(CGPoint(x: 2, y: 2)), path.contains(CGPoint(x: 2, y: 72))
+  else { fatalError("padding clip lost the border or exposed child paint") }
+  precondition(drawerView.hitTest(edge) === drawerView)
+  precondition(drawerView.hitTest(NSPoint(x: 24, y: 92)) === focusableLeaf)
+  try! host.apply(
+    makeRevision(&revNum, whole: false, roots: [1]) { rev, _ in
+      rev.removals.append(.init(table: SceneTable.cliprect.rawValue, key: 4))
+    })
+  precondition(drawerView.hitTest(edge) === focusableLeaf)
   mountDrawer(open: false, gen: 2, whole: false)
   precondition(!host.retiredViews.isEmpty, "clean nested drawer leaves must enter retiredViews")
   precondition(
