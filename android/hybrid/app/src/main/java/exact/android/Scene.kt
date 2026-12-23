@@ -20,6 +20,7 @@ const val KIND_IMAGE = 6
 const val KIND_VIDEO = 7
 const val KIND_SVG = 8
 const val KIND_NATIVE_VIEW = 9
+const val KIND_PROGRESS = 10
 const val VECTOR_TAIL_MAGIC = 0x45585643
 
 const val FLAG_PRESSABLE = 1 shl 0
@@ -1066,6 +1067,7 @@ class SceneState : PlacementOwner() {
             }
 
             val visualChanged = isNew || scrolled ||
+                (PROGRESS && node.kind == KIND_PROGRESS && ((oldFlags xor node.flags) and FLAG_AX_VALUED) != 0) ||
                 oldKind != node.kind ||
                 ((oldFlags xor node.flags) and VISUAL_FLAGS_MASK) != 0 ||
                 oldW != node.width ||

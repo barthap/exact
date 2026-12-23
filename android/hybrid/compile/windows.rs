@@ -18,6 +18,7 @@ pub(crate) struct Features {
     image_sizes: bool,
     paragraphs: bool,
     inline_controls: bool,
+    progress: bool,
     decoration: bool,
     rounded_clips: bool,
     gradients: bool,
@@ -44,7 +45,7 @@ impl Features {
         let images = link::plan_uses_images(plan);
         let image_sizes = exact_core_plan::native_tables::uses_image_sizes(plan);
         let tier2 = link::plan_needs_tier2_text(plan);
-        let colours = link::plan_uses_colour_roles(plan);
+        let colours = link::plan_uses_android_palette(plan);
         let material = link::material_sp(plan);
         let decoration = link::plan_uses_text_decoration(plan);
         let mut flags = vec!["--cfg=exact_android_canvas", "--cfg=exact_native"];
@@ -79,6 +80,7 @@ impl Features {
             child_order: crate::needs_child_order(plan),
             paragraphs: link::plan_uses_paragraphs(plan),
             inline_controls: link::plan_uses_inline_controls(plan),
+            progress: link::plan_uses_android_progress(plan),
             decoration,
             colours,
             material,
@@ -125,6 +127,10 @@ impl Features {
         if self.colours {
             sources.retain(|p| !p.ends_with("ExactDynamicPaletteStub.kt"));
             sources.push(src.join("colours/ExactDynamicPalette.kt"));
+        }
+        if self.progress {
+            sources.retain(|p| !p.ends_with("ProgressStub.kt"));
+            sources.push(src.join("controls/Progress.kt"));
         }
         if self.paragraphs {
             sources.retain(|p| !p.ends_with("ParagraphStub.kt"));

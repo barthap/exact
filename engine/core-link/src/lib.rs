@@ -487,7 +487,7 @@ fn link_product<const EMIT: bool>(
     let (style_links, column) = match (terminal_surface, literal_colours, host) {
         (true, _, _) => (terminal(), StyleColumn::Terminal),
         // Computed choices use the parser directly. Give it the same column as the Android session.
-        (_, false, AdmissionHost::AndroidCanvas) => (dynamic(StyleColumn::Web), StyleColumn::Web),
+        (_, false, AdmissionHost::AndroidCanvas) => (ANDROID_STYLES, StyleColumn::Web),
         (_, false, _) => {
             let column = exact_kernel_style::style::metrics::column();
             (column_links::<BOUND_ROWS, true>(column), column)
@@ -826,6 +826,16 @@ pub fn linked_styles(p: &Plan) -> Option<String> {
     .map(|(styles, _)| styles)
 }
 
+const ANDROID_STYLES: Links = dynamic(StyleColumn::Web);
+
+fn product_forms(
+    plan: &Plan,
+    binding: &exact_plan::BindingsRow,
+    links: Links,
+) -> Option<Vec<(Value, Declaration)>> {
+    exact_core_plan::guarded_forms::<STYLE_CHOICES>(plan, binding, links.styles?.parse)
+}
+
 fn style_entries(
     p: &Plan,
     used_overflows: &[bool],
@@ -1158,8 +1168,7 @@ fn style_entries(
             open_edge = true;
         }
         let edge = border_style || operand.is_some_and(|p| p.border_width_side().is_some());
-        let forms = exact_core_plan::guarded_forms::<STYLE_CHOICES>;
-        let Some(forms) = forms(p, &b, parse_fn) else {
+        let Some(forms) = product_forms(p, &b, base_links) else {
             if literal.is_none() {
                 if id == StyleId::TextColor
                     || matches!(

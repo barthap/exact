@@ -502,6 +502,16 @@ fn set(
             return None;
         }
     }
+    // An authored family reset must cross the native control's inheritance boundary.
+    if id == K::FontFamily
+        && binding.written
+        && value.as_str().is_some_and(|s| {
+            let s = s.trim();
+            s.is_empty() || s.eq_ignore_ascii_case("inherit") || s.eq_ignore_ascii_case("unset")
+        })
+    {
+        return Some(Declaration::Set(StyleValue::Auto));
+    }
     // A branch that leaves no value removes the declaration, as an authored clear does.
     if matches!(value, Value::Option(None)) || unsets(binding.id, value) {
         return Some(Declaration::Clear);

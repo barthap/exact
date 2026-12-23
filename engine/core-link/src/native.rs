@@ -606,6 +606,7 @@ pub fn android_presenter_refusals(p: &Plan) -> impl Iterator<Item = PresenterRef
     enum Gap {
         Transition(Property),
         OpenTransition,
+        OpenAnimation,
         BorderPattern,
         Range,
         PullToRefresh,
@@ -626,7 +627,13 @@ pub fn android_presenter_refusals(p: &Plan) -> impl Iterator<Item = PresenterRef
             continue;
         }
         let site = AdmissionSite::Binding(BindingsId(index as u32));
-        if b.id == StyleId::Transition as u16 {
+        if b.is_style(StyleId::Animation) || b.is_style(StyleId::ExitAnimation) {
+            if super::literal_value(p, &b).is_none()
+                && super::product_forms(p, &b, super::ANDROID_STYLES).is_none()
+            {
+                record(Gap::OpenAnimation, site);
+            }
+        } else if b.id == StyleId::Transition as u16 {
             let known = binding_closed_values(p, &b, |value| {
                 let rows = Transitions::parse(transition_text(&value)?).ok()?;
                 for property in [Property::Translate, Property::Opacity, Property::Rotate] {
@@ -653,6 +660,11 @@ pub fn android_presenter_refusals(p: &Plan) -> impl Iterator<Item = PresenterRef
                     format!("Omit `transition` for an immediate `{name}` change. For a scale animation, keep only the `scale` entry."),
                 )
             }
+            Gap::OpenAnimation => (
+                "host.android.animation".into(),
+                "Android cannot read every value of this animation.".into(),
+                "Write a complete animation string as a literal or choose between complete literal strings.".into(),
+            ),
             Gap::OpenTransition => (
                 "host.android.transition".into(),
                 "Android cannot check every property in this transition.".into(),

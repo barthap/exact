@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 const MASK_GEOM: u8 = 1 << 0;
-const MASK_PAINT: u8 = 1 << 1;
+pub const MASK_PAINT: u8 = 1 << 1;
 const MASK_TEXT_STYLE: u8 = 1 << 2;
 const MASK_CLIP: u8 = 1 << 3;
 const MASK_SCROLL: u8 = 1 << 4;
@@ -52,6 +52,7 @@ pub struct Node {
     pub content_width: f32,
     pub content_height: f32,
     pub background: u32,
+    pub radii: [f32; 4],
     pub border_widths: [f32; 4],
     pub border_colors: [u32; 4],
     pub text_color: u32,
@@ -267,7 +268,7 @@ impl Mirror {
                 node.background = r.u32();
                 node.border_widths = std::array::from_fn(|_| r.f32());
                 node.border_colors = [r.u32(), r.u32(), r.u32(), r.u32()];
-                r.take(16);
+                node.radii = std::array::from_fn(|_| r.f32());
             }
             if mask & MASK_TEXT_STYLE != 0 {
                 // Colour, size, weight, line height, alignment, text flags, opacity, fit, font_family.

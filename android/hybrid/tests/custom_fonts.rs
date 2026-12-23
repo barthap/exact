@@ -125,6 +125,9 @@ theme
       text "DISPLAY TITLE" font-family="family.display" font-size=28 font-weight=900
       text "00:45" font-family="family.digits" font-size=20 font-style="italic"
       text "Plain" font-size=16
+      column font-family="family.display":
+        button "Default" appearance="auto"
+        button "Inherited" appearance="auto" font-family="inherit" buttonStyle="filled"
 "#;
     let plan = compile_with_forma("used", forma, contract_src);
     assert!(
@@ -206,6 +209,9 @@ theme
     );
     assert!(digits_call.2, "italic bit must reach measure_styled");
     assert_eq!(plain_call.1, 0, "plain text must remain default family 0");
+    let family = |name| calls.iter().find(|c| c.0 == name).unwrap().1;
+    assert_eq!(family("Default"), 0);
+    assert_eq!(family("Inherited"), display_call.1);
 
     // Verify exact_core_link::emit_native succeeds for a product linking app.forma family.* tokens
     // and bakes the stack indices cleanly.

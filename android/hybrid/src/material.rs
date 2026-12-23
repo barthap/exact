@@ -274,6 +274,11 @@ pub(crate) fn apply_paint_fallbacks(
         if let Some(rgba) = button_face_background_rgba(face, dark) {
             apply_translucent_fallback(rgba, dark, bg, borders, colors);
         }
+        #[cfg(exact_dynamic_colours)]
+        if face.style == 6 && *borders == [0.; 4] {
+            *borders = [1.; 4];
+            *colors = [if dark { 0x938F_99FF } else { 0x7974_7EFF }; 4];
+        }
         if *radii == [0.0; 4] {
             let r = if (face.flags & (1 << 5)) != 0 {
                 face.corner_radius
@@ -283,6 +288,8 @@ pub(crate) fn apply_paint_fallbacks(
                     3 => 8.0,
                     4 => 12.0,
                     5 => node.width.min(node.height) * 0.5,
+                    #[cfg(exact_dynamic_colours)]
+                    _ if matches!(face.style, 2..=4 | 6..=8) => node.width.min(node.height) * 0.5,
                     _ if matches!(face.style, 9..=12) => 8.0,
                     _ => 0.0,
                 }

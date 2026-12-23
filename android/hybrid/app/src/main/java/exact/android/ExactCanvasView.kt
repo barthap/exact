@@ -831,9 +831,10 @@ class ExactCanvasView(
                 // Allow one nested RenderNode tier inside tall multi-child containers (e.g. stress branches)
                 // so a single leaf mutation re-records only its enclosing group instead of all 64+ leaves.
                 val nestChildren = cacheDepth == 0 && node.children.size >= 4 && hPx >= 180f * density
+                // An animated child can dirty both cache tiers during recording.
+                node.renderDirty = false
                 drawNodeBody(rec, node, wPx, hPx, childrenCanCache = nestChildren, childCacheDepth = cacheDepth + 1)
                 rn.endRecording()
-                node.renderDirty = false
             }
             val save = canvas.save()
             if (gt != null && gt.hasNonIdentity()) {
@@ -967,6 +968,17 @@ class ExactCanvasView(
             punchVideoShape(canvas, node, wPx, hPx)
         } else if ((node.bgColor != 0 || (EXACT_GRADIENTS_ENABLED && scene.gradients.hasGradient(node.id))) && wPx > 0f && hPx > 0f && !isOccludedByOpaqueChild(node, hasRadius)) {
             primitives.drawBackground(canvas, scene, node, wPx, hPx, hasRadius)
+        }
+
+        if (PROGRESS && node.kind == KIND_PROGRESS && wPx > 0f && hPx > 0f) {
+            val spin = !node.isAxValued && android.animation.ValueAnimator.areAnimatorsEnabled()
+            canvas.drawProgress(node, wPx, hPx, density, primitives.fillPaint, if (spin) SystemClock.uptimeMillis() else 0L)
+            if (!node.isAxValued) {
+                scene.markEnclosingRowDirty(node.id)
+                if (spin && isShown && windowVisibility == VISIBLE &&
+                    scene.ringVisible(node, width / density, height / density, renderRootOverride)
+                ) postInvalidateOnAnimation()
+            }
         }
 
         if (node.kind == KIND_IMAGE && node.imageUrl.isNotEmpty() && wPx > 0f && hPx > 0f) {

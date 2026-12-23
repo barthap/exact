@@ -56,7 +56,7 @@ internal class CanvasPrimitives(
     private val vectors: ExactVectorRenderer,
     val themeState: ExactThemeState,
 ) {
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val rectFillPaint = Paint().apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -90,7 +90,7 @@ internal class CanvasPrimitives(
             val caption = scene.buttonCaption(node)
             val part = caption.face ?: caption.symbol
             if (part != null) {
-                if (!part.hasTextColor) return fallbackInk
+                if (!part.hasTextColor) return if (node.hasTextColor) node.textColor else fallbackInk
                 if ((part.textColor ushr 24) != 0) return part.textColor
             }
         }
@@ -132,7 +132,7 @@ internal class CanvasPrimitives(
         val symbol = caption.symbol
         val face = caption.face ?: symbol ?: return
         fun tint(part: SceneNode): Int {
-            val color = if (part.hasTextColor) part.textColor else fallbackInk
+            val color = if (part.hasTextColor) part.textColor else if (node.hasTextColor) node.textColor else fallbackInk
             val alpha = (color ushr 24) * (if (node.isDisabled) 0.38f else 1f)
             return (alpha.roundToInt() shl 24) or (color and 0xffffff)
         }

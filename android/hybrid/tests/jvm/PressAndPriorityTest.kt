@@ -49,6 +49,27 @@ internal object PressAndPriorityTest {
         testReducedMotionToggleMidRippleTakesEffectAtOnce()
         testAnimationsEnabledMidPressKeepTheWholeLayer()
         testButtonCaptionRippleColour()
+        testProgress()
+    }
+
+    private fun testProgress() {
+        val (scene, node) = buildContainerWithButton(1200f)
+        node.kind = KIND_PROGRESS
+        node.y = 600f
+        check(!scene.ringVisible(node, 360f, 900f, 0))
+        scene.nodes[1]!!.scrollY = 100f
+        check(scene.ringVisible(node, 360f, 900f, 0))
+        node.axValue = 300000
+        node.textColor = 0xff1253a9.toInt()
+        for (rtl in listOf(false, true)) {
+            node.flags = FLAG_AX_VALUED or (if (rtl) FLAG_LAYOUT_RTL else 0)
+            val pixels = Bitmap.createBitmap(100, 16, Bitmap.Config.ARGB_8888)
+            Canvas(pixels).drawProgress(node, 100f, 16f, 1f, android.graphics.Paint(), 0L)
+            for (i in 0 until 100) {
+                val pixel = pixels.getPixel(if (rtl) 99 - i else i, 8)
+                check(pixel == if (i < 30) node.textColor else 0x331253a9)
+            }
+        }
     }
 
     private fun sampleCenterAlpha(
