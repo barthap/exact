@@ -70,3 +70,47 @@ final class FrameHealth: XCTestCase {
     }
   }
 }
+
+private final class ReportPresenter: UIViewController {
+  var attempts = 0
+  var shown: XCTestExpectation?
+
+  override func present(
+    _ controller: UIViewController, animated: Bool, completion: (() -> Void)? = nil
+  ) {
+    attempts += 1
+    guard let shown else { return }
+    super.present(controller, animated: false) { shown.fulfill() }
+  }
+}
+
+extension FrameHealth {
+  @MainActor func testInterruptedPresentation() async throws {
+    let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+    let window = UIWindow(windowScene: scene)
+    defer { window.windowScene = nil }
+    let root = ReportPresenter()
+    window.rootViewController = root
+    window.makeKeyAndVisible()
+    let tap = FrameHealthTap(window)
+    window.addGestureRecognizer(tap)
+    tap.showReport()
+    tap.showReport()
+    XCTAssertEqual(root.attempts, 2, "a refused report must allow another attempt")
+
+    let next = FrameHealthTap(window)
+    window.addGestureRecognizer(next)
+    let shown = expectation(description: "report appeared")
+    root.shown = shown
+    next.showReport()
+    await fulfillment(of: [shown], timeout: 3)
+    let dismissed = expectation(description: "app dismissed report")
+    root.dismiss(animated: false) { dismissed.fulfill() }
+    await fulfillment(of: [dismissed], timeout: 3)
+    XCTAssertNil(root.presentedViewController)
+    root.shown = nil
+    let before = root.attempts
+    next.showReport()
+    XCTAssertEqual(root.attempts, before + 1, "external dismissal must allow another report")
+  }
+}

@@ -45,7 +45,7 @@
     },
     "frame_health": {
       "type": "object",
-      "description": "In a standalone iOS build with host.ios.minimumOS of 18.0 or later, core counts late UIKit updates without drawing an overlay. Tap with four fingers to read, copy or clear the counts. Omit the mode or use off to leave the observer out.",
+      "description": "The core mode counts late UIKit updates without drawing an overlay. It requires a standalone iOS app without collections, the direct profile and host.ios.minimumOS of 18.0 or later. Tap with four fingers to read, copy or clear the counts. Omit the mode or use off to leave the observer out.",
       "additionalProperties": false,
       "properties": {
         "mode": {

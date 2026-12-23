@@ -39,7 +39,9 @@ fn check_standalone(
     let release = flag("release");
     let direct = arg("profile").unwrap_or("direct") == "direct";
     manifest.admit_data_actor(standalone, !release && direct)?;
-    manifest.admit_frame_health_host(standalone && (release || direct))?;
+    manifest.admit_frame_health_host(
+        host == "ios" && standalone && direct && arg("sign-identity").is_none(),
+    )?;
     if host == "ios" && !release {
         exact_apple_stamp::classify::standalone_sdk(arg("sdk"), flag("unsigned"))?;
         if manifest.data_actor().is_some() {

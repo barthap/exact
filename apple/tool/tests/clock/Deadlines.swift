@@ -8,7 +8,7 @@ struct Deadlines {
       let deadline = Double(tick) / 60
       counts.commit(at: deadline, deadline: deadline, lowLatency: false)
     }
-    precondition(counts.updates == 3600 && counts.late == 0)
+    guard counts.updates == 3600 && counts.late == 0 else { exit(1) }
 
     // Pencil input can give one update two commits. Only the final one settles it.
     counts.commit(at: 60.002, deadline: 60, lowLatency: true)

@@ -175,6 +175,17 @@ pub(super) fn select_collection(
     compiled: CompiledCollection,
     qualify: bool,
 ) -> Result<((Plan, SourceMap), Origin)> {
+    if compiled
+        .map
+        .admitted_manifest()
+        .is_some_and(|(m, _)| m.frame_health_core())
+    {
+        return Err(refusal(
+            source,
+            collection_declaration_range(&compiled.map),
+            "The iOS collection host cannot collect frame_health. Set frame_health.mode to \"off\" in app.json.".into(),
+        ));
+    }
     let account = super::account_origin::select_for(&compiled.directory, &compiled.plan, true)
         .map_err(|why| refusal(source, collection_declaration_range(&compiled.map), why))?;
     let (plan, mut origin) =

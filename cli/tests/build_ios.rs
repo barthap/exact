@@ -1337,14 +1337,27 @@ fn frame_health_selects_a_standalone_link_only_for_core() {
         assert_eq!(build.result["stampable"], mode == "off");
         if mode == "core" {
             assert_eq!(build.result["build_mode"], "local-xcode");
-            let check = exact_cli::run(
-                &["check", "ios", "--host-pack", "pack"].map(String::from),
-                dir,
-            );
-            assert!(check
-                .findings
-                .iter()
-                .any(|f| f.message.contains("frame_health")));
+            for command in [
+                "check --strict",
+                "check ios --host-pack pack",
+                "check ios --release --profile app-store",
+                "build ios --release --profile app-store --plan",
+                "build ios --release --profile app-drop --plan",
+                #[cfg(not(windows))]
+                "build ios --sdk device --sign-identity test --provisioning-profile test.mobileprovision",
+            ] {
+                let args = command.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+                let out = exact_cli::run(&args, dir);
+                assert!(
+                    out.findings
+                        .iter()
+                        .any(|f| f.message.contains("frame_health")
+                            && f.message.contains("standalone iOS")
+                            && f.message.contains("off")),
+                    "{args:?}: {:?}",
+                    out.findings
+                );
+            }
             let err =
                 exact_apple_tool::build::resident::Resident::preflight("health", dir).unwrap_err();
             assert!(err.outcome().findings[0].message.contains("frame_health"));

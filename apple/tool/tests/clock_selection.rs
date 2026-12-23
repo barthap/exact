@@ -286,7 +286,11 @@ fn prepare_observer(out: &std::path::Path, origin: &str) -> Result<Vec<String>> 
     for file in ["project.pbxproj", "xcshareddata/xcschemes/Observe.xcscheme"] {
         fs::copy(reference.join(file), project.join(file)).map_err(|error| error.to_string())?;
     }
-    let observer = include_str!("clock/Observe.swift");
+    let observer = concat!(
+        include_str!("../../frame-health/UIUpdateCounts.swift"),
+        include_str!("../../frame-health/FrameHealth.swift"),
+        include_str!("clock/Observe.swift"),
+    );
     fs::write(
         out.join("Observe.swift"),
         format!("{observer}\nlet mutationOrigin = {origin:?}\n"),
@@ -331,17 +335,24 @@ fn frame_health_counts_updates_at_the_last_commit() -> Result<()> {
     use exact_apple_tool::{run, strings};
     let out = tempfile::tempdir().unwrap();
     let bin = out.path().join("deadlines");
-    run(
-        "xcrun",
-        &strings(&[
-            "swiftc",
-            "apple/frame-health/UIUpdateCounts.swift",
-            "apple/tool/tests/clock/Deadlines.swift",
-            "-o",
-            bin.to_str().unwrap(),
-        ]),
-    )?;
-    run(bin.to_str().unwrap(), &[])?;
+    let source = include_str!("../../frame-health/UIUpdateCounts.swift");
+    let seed = source.replace("finish > deadline", "finish >= deadline");
+    assert_ne!(seed, source);
+    let counter = out.path().join("UIUpdateCounts.swift");
+    for (swift, expected) in [(source, 0), (seed.as_str(), 1)] {
+        fs::write(&counter, swift)?;
+        run(
+            "xcrun",
+            &strings(&[
+                "swiftc",
+                counter.to_str().unwrap(),
+                "apple/tool/tests/clock/Deadlines.swift",
+                "-o",
+                bin.to_str().unwrap(),
+            ]),
+        )?;
+        assert_eq!(Command::new(&bin).status()?.code(), Some(expected));
+    }
     Ok(())
 }
 

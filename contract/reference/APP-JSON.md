@@ -362,11 +362,13 @@ To measure a run without drawing a card over the app, include these settings in 
 }
 ```
 
+Use the direct profile and run `exact check ios`. The preview host, host packs, distribution profiles and apps with a collection cannot run the observer. Set `frame_health.mode` to `"off"` for those builds.
+
 On a Mac with Xcode, the source CLI can build a development app with `exact build ios --sdk simulator` or `exact build ios --sdk device --unsigned` for separate signing. For a release measurement, build the per-app device binary with `cargo run -p exact-apple-tool -- build device core --app /path/to/app.contract` from the repository and sign it for your phone.
 
 1. Open the screen you want to measure. Tap with four fingers and choose **Clear**.
 2. Exercise the app. Each window counts its own UIKit updates without requesting a refresh.
-3. Tap with four fingers again. The counts pause while the report is open. **Copy Report** copies JSON and resumes the count. **Resume** continues without copying.
+3. Tap with four fingers again. Counting pauses only while the report is open and resumes when it closes. **Copy Report** copies JSON. **Resume** closes the report without copying.
 
 An update is late if its final Core Animation commit finishes past UIKit’s deadline. The `ui-update` report gives `updates`, `lateUpdates` and `observer_us` (total microseconds spent inside the counting callbacks). Input used to open the report can contribute updates. These counts cannot tell you when the GPU finished or when a frame reached the display.
 
