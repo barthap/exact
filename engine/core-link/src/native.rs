@@ -120,6 +120,46 @@ pub fn emit_apple_with_sites(
         .map(|(src, _, mask)| (src, mask))
 }
 
+/// Visit the generated value cases before identical arms are coalesced.
+/// A calculation is identified by its own operations. Table indices depend
+/// on which other declarations the product links.
+pub fn each_uikit_style(p: &Plan, visit: &mut dyn FnMut(BindingsId, &str)) -> Result<(), String> {
+    use super::{style::math, style_choices, style_entries};
+    let mut gaps = Vec::new();
+    let result = style_entries::<false>(
+        p,
+        &exact_core_plan::bound_overflows(p).0,
+        &mut BTreeSet::new(),
+        exact_core_plan::unread_rows(p),
+        style_choices(p),
+        false,
+        false,
+        DYNAMIC_LITERAL_COLOURS,
+        AdmissionHost::UIKit,
+        &mut gaps,
+        |index, case, math| {
+            let id = BindingsId(index as u32);
+            let b = p.binding(id);
+            let mut key = format!("{} {} {case}", b.id, b.written);
+            if let Some(source) = math {
+                let mut ops = Vec::new();
+                source.lower(&mut ops)?;
+                for op in ops {
+                    key.push_str(&math::format_op(op));
+                }
+            }
+            visit(id, &key);
+            Some(())
+        },
+    );
+    if !gaps.is_empty() {
+        return Err(style_refusal(p, &gaps));
+    }
+    result
+        .map(drop)
+        .ok_or_else(|| "Cannot link UIKit style values. Rebuild the plan.".into())
+}
+
 /// Android supplies its native selection via the tool's own build configuration.
 pub fn emit_module_development(p: &Plan, images: bool, tier2: bool) -> Result<String, String> {
     emit_current(p, images, tier2, true)
