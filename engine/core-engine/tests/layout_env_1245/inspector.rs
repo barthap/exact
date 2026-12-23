@@ -276,15 +276,6 @@ component App:
     engine.open("/").unwrap();
     let mut scene = Snapshot::default();
     sync_snapshot(&mut engine, &mut scene);
-    let press = |engine: &mut CoreEngine, scene: &mut Snapshot, id: &str| {
-        let node = node_id(engine, id);
-        assert_eq!(
-            engine.post(exact_engine_api::Event::Press { node }),
-            Verdict::Queued
-        );
-        assert_eq!(engine.run(), Verdict::Accepted);
-        sync_snapshot(engine, scene);
-    };
     press(&mut engine, &mut scene, "rename");
     assert_eq!(engine.url(), "/rename");
     let sheet = node_id(&mut engine, "sheet");
@@ -1110,4 +1101,129 @@ fn search_over_selection_keeps_the_source_live_only_while_it_owns_the_results() 
         !scene.inert(selected),
         "a retired field kept the selection covered"
     );
+}
+
+fn press(engine: &mut CoreEngine, scene: &mut Snapshot, id: &str) {
+    let node = node_id(engine, id);
+    assert_eq!(
+        engine.post(exact_engine_api::Event::Press { node }),
+        Verdict::Queued
+    );
+    assert_eq!(engine.run(), Verdict::Accepted);
+    sync_snapshot(engine, scene);
+}
+
+const SPLIT_READ: &str = r#"
+routes nav:
+  home "/" split Shortcuts width=320 empty=Inbox:
+    item "/item" Detail
+    cover "/cover" fullscreen Cover
+component App:
+  view:
+    main width="100%" height="100%":
+      outlet
+component Shortcuts:
+  derive collapsed = splitCollapsed(nav, "home")
+  action present:
+    nav = push(nav, "/cover")
+  view:
+    column position="absolute" inset=0 testId="master":
+      text (collapsed ? "List" : "Shortcuts") testId="layout"
+      button "Present" press=present testId="present"
+component Inbox:
+  view:
+    column position="absolute" inset=0 testId="empty":
+      text "Inbox"
+component Detail:
+  view:
+    column position="absolute" inset=0 testId="selected":
+      text "Message"
+component Cover:
+  action dismiss:
+    nav = back(nav)
+  view:
+    button "Dismiss" press=dismiss testId="dismiss"
+"#;
+
+#[test]
+fn split_collapsed_reads_the_first_projection_and_the_same_resize_turn() {
+    let landscape = sample_at(667., 375.);
+    let mut compact = landscape;
+    compact.preferences = 1 << 30;
+    for threshold in ["", " minWidth=600"] {
+        let source = SPLIT_READ.replace("width=320", &format!("width=320{threshold}"));
+        let plan = compile(&source);
+        let inputs = host(landscape.viewport());
+        let links = exact_core_link::development(&plan, inputs.column, false);
+        let mut engine = CoreEngine::selected(&plan, 1, inputs, links).unwrap();
+        engine.open("/").unwrap();
+        let mut scene = Snapshot::default();
+        sync_snapshot(&mut engine, &mut scene);
+        let wide = |e: &mut CoreEngine, s: &Snapshot| {
+            assert_eq!(node_text(e, s, "layout"), "Shortcuts");
+            assert_eq!(node_frame(e, s, "master").2, 320.);
+            assert_eq!(node_frame(e, s, "empty").2, 347.);
+        };
+        wide(&mut engine, &scene);
+        press(&mut engine, &mut scene, "present");
+        press(&mut engine, &mut scene, "dismiss");
+        wide(&mut engine, &scene);
+        for (sample, collapsed) in [
+            (compact, threshold.is_empty()),
+            (landscape, false),
+            (sample_at(599., 375.), true),
+            (sample_at(600., 375.), false),
+            (sample_at(599.999, 375.), false),
+        ] {
+            assert!(matches!(
+                engine.resize_with_sample(sample),
+                Verdict::Accepted | Verdict::Idle
+            ));
+            sync_snapshot(&mut engine, &mut scene);
+            assert_eq!(
+                node_text(&mut engine, &scene, "layout"),
+                if collapsed { "List" } else { "Shortcuts" }
+            );
+            assert_eq!(
+                node_frame(&mut engine, &scene, "master").2,
+                if collapsed { sample.width } else { 320. }
+            );
+            assert!(engine.take_revision().unwrap().is_none());
+        }
+    }
+}
+
+#[test]
+fn split_collapsed_distinguishes_nested_rows_and_a_hidden_sidebar() {
+    let source = SPLIT_READ
+        .replace(
+            "item \"/item\" Detail",
+            "item \"/item\" split Detail width=300 minWidth=1000:\n      leaf \"/item/leaf\" Inbox",
+        )
+        .replace(
+            "text \"Message\"",
+            r#"text `${splitCollapsed(nav, "home")} ${splitCollapsed(nav, "item")}` testId="both""#,
+        );
+    let plan = compile(&source);
+    let inputs = host(sample_at(667., 670.).viewport());
+    let mut engine = CoreEngine::selected(
+        &plan,
+        1,
+        inputs,
+        exact_core_link::development(&plan, exact_core_plan::StyleColumn::Web, false),
+    )
+    .unwrap();
+    engine.open("/item/leaf").unwrap();
+    let mut scene = Snapshot::default();
+    for (sample, text, width) in [
+        (sample_at(667., 670.), "false true", 347.),
+        (sample_at(1000., 670.), "false false", 300.),
+        (duo_poses().0, "false false", 456.),
+        (sample_at(599., 670.), "true true", 599.),
+    ] {
+        engine.resize_with_sample(sample);
+        sync_snapshot(&mut engine, &mut scene);
+        assert_eq!(node_text(&mut engine, &scene, "both"), text);
+        assert_eq!(node_frame(&mut engine, &scene, "selected").2, width);
+    }
 }

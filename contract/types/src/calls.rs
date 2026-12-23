@@ -29,6 +29,20 @@ pub(super) fn infer_call(
     if name == "formatId" && !shapes.fns.contains_key(name) {
         return ids::infer_format_id(args, span, scope, shapes);
     }
+    if name == "splitCollapsed" && !shapes.fns.contains_key(name) {
+        if let [router, Expr::Str(route, _)] = args {
+            if infer(router, scope, shapes)? == Ty::Record("Router".into())
+                && shapes.route_splits.contains_key(route)
+            {
+                return Ok(Ty::Bool);
+            }
+        }
+        return err(
+            "type-argument",
+            r#"splitCollapsed takes a router and the literal name of a declared split, as in splitCollapsed(nav, "home")"#,
+            span,
+        );
+    }
     if name == "path" && !shapes.fns.contains_key(name) {
         routes::expand_path(args, span, scope, shapes)?;
         return Ok(Ty::String);

@@ -830,3 +830,61 @@ component App:
     assert!(!owner_policy(&standalone).reports_owners());
     assert!(!exact_apple_session::inset_readers::inset_readers(&standalone).controller);
 }
+
+#[test]
+fn split_collapsed_is_checked_before_linking_and_again_at_load() {
+    use exact_core_link::{
+        dynamic, emit_android, emit_appkit, emit_appkit_development, emit_uikit,
+        emit_uikit_development,
+    };
+    use exact_core_plan::{Admitted, StyleColumn};
+    use exact_plan::Plan;
+
+    let source = r#"
+routes nav:
+  home "/" split width=300:
+    item "/item"
+component App:
+  state name = "home"
+  view:
+    text `${splitCollapsed(nav, "home")}`
+"#;
+    let query = r#"splitCollapsed(nav, "home")"#;
+    for bad in [
+        r#"nav, "item""#,
+        r#"nav, "missing""#,
+        "nav, name",
+        r#"name, "home""#,
+    ] {
+        let err = contract::compile(&source.replace(query, &format!("splitCollapsed({bad})")))
+            .err()
+            .unwrap();
+        assert!(err.to_string().contains("splitCollapsed"), "{err}");
+    }
+    let plain = contract::compile(&source.replace(query, "true")).unwrap();
+    let reader = contract::compile(source).unwrap();
+    let plan = Plan::decode(&reader.encode()).unwrap();
+    assert!(plain.resources.is_empty());
+    assert_eq!(plan.resources.len(), 1);
+    for emit in [
+        emit_uikit,
+        emit_appkit,
+        emit_uikit_development,
+        emit_appkit_development,
+    ] {
+        for (p, reads) in [(&plain, false), (&plan, true)] {
+            let links = emit(p, false, false, true, false).unwrap();
+            assert_eq!(links.contains(".with_split_reads()"), reads);
+        }
+    }
+    assert_eq!(emit_android(&plan).unwrap_err(), Plan::SPLIT_REMEDY);
+    let load = |p: &Plan, links| Admitted::<true, { u32::MAX }>::new(p, links).is_ok();
+    let links = dynamic(StyleColumn::Ios);
+    assert!(load(&plain, links));
+    assert!(!load(&plan, links));
+    let selected = exact_core_link::split_readers(links, &plan, false);
+    assert!(load(&plan, selected));
+    let mut invalid = plan;
+    invalid.route_splits.clear();
+    assert!(!load(&invalid, selected));
+}

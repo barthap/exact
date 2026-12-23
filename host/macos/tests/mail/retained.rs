@@ -52,6 +52,7 @@ component App:
               button "Open" press=open testId="open"
               button "Preview" press=preview testId="preview"
               text `${visits}` testId="visits"
+              text (splitCollapsed(nav, "home") ? "List" : "Shortcuts") testId="layout"
             if loaded:
               list testId="rows" listStyle="none" virtualized=true initial-item-count=4 estimated-item-height=90 width=240 height=360 flex-shrink=0 scrollTop=4500:
                 for i in range(100) key=i:

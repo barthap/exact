@@ -176,6 +176,8 @@ pub struct Shapes {
     pub routes: Option<exact_route::Table>,
     /// Declared router slot name (`routes <slot>`), when declared.
     pub route_slot: Option<String>,
+    /// Split rows in plan order, independent of the position of their parent route.
+    pub route_splits: BTreeMap<String, usize>,
     /// Components bound directly to declarative routes (`LLP 1212` D2).
     pub route_components: std::collections::BTreeSet<String>,
     /// Declared typed path parameters `(route_name, param_name) -> kind` (`LLP 1209` D2).

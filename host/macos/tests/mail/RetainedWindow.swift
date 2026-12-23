@@ -20,8 +20,11 @@ extension ExactMacAppDelegate {
     func press(_ name: String) {
       precondition(host.performAccessiblePress(id(name)!), name)
     }
+    func layout(_ wide: Bool) -> Bool {
+      host.snapshot?.text(id("layout")!) == (wide ? "Shortcuts" : "List")
+    }
     resize(640)
-    wait("home") { view("open")?.window === window && host.bounds.width == 640 }
+    wait("home") { view("open")?.window === window && host.bounds.width == 640 && layout(false) }
     press("open")
     wait("covered list") {
       host.snapshot?.entries.map(\.column) == [0, 0] && view("row-50") != nil
@@ -39,7 +42,8 @@ extension ExactMacAppDelegate {
     let before = host.scrollReports.postedCount
     resize(1000)
     wait("split") {
-      host.snapshot?.entries.map(\.column) == [0, 1] && host.snapshot?.inert(list.nodeId) == false
+      layout(true) && host.snapshot?.entries.map(\.column) == [0, 1]
+        && host.snapshot?.inert(list.nodeId) == false
     }
     host.flushMacScrollReports()
     precondition(view("rows") === list && view("row-50") === row)
@@ -67,7 +71,7 @@ extension ExactMacAppDelegate {
       resize(wide ? 1000 : 640)
       wait("split width") {
         host.snapshot?.entries.map(\.column) == [0, wide ? 1 : 0]
-          && filter.isHiddenOrHasHiddenAncestor == !wide
+          && filter.isHiddenOrHasHiddenAncestor == !wide && layout(wide)
       }
     }
     func check(_ field: SceneTextField, _ range: NSRange) {
@@ -152,7 +156,7 @@ extension ExactMacAppDelegate {
       press("preview")
       wait("full-screen preview") { fixed.isHiddenOrHasHiddenAncestor && view(action) != nil }
       press(action)
-      wait("preview closed") { !fixed.isHiddenOrHasHiddenAncestor }
+      wait("preview closed") { !fixed.isHiddenOrHasHiddenAncestor && layout(false) }
     }
     dismissPreview("close")
     checkReturn()

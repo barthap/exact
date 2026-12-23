@@ -237,7 +237,9 @@ pub(super) fn push_admission_missing(
             let message = format!("iOS does not support `paste=` handlers ({uses}). {repair}");
             (message, Some(repair.into()))
         } else {
-            let hint = if key == "regions.container"
+            let hint = if key == "resources.viewport-fields" && ctx.plan.reads_split() {
+                Some(exact_plan::Plan::SPLIT_REMEDY.into())
+            } else if key == "regions.container"
                 && !ranges.is_empty()
                 && !admission_sites.contains_key(key)
             {

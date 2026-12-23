@@ -9,10 +9,15 @@ pub(super) const DATA: SourceLinks = DYNAMIC_SOURCES
     .with_geometry()
     .with_host_facts()
     .with_page();
-pub(super) static ACCOUNT_SOURCES: SourceLinks = DATA.with_accounts();
 
-pub(super) fn layout_readers(selectors: &mut String, admission: &exact_core_plan::Admission) {
-    if admission.used.contains_key("resource.exactViewport") {
+pub(super) fn layout_readers(
+    selectors: &mut String,
+    plan: &Plan,
+    admission: &exact_core_plan::Admission,
+) {
+    if plan.reads_split() {
+        selectors.push_str(".with_split_reads()");
+    } else if admission.used.contains_key("resource.exactViewport") {
         selectors.push_str(".with_viewport()");
     }
     if admission.used.contains_key("resource.exactGeometry")
@@ -29,12 +34,20 @@ pub(super) const fn dynamic_theme(
     theme
 }
 
+/// Select the synchronous readers for a dynamic host that presents split routes.
+pub fn split_readers(mut links: Links, plan: &Plan, accounts: bool) -> Links {
+    links.data = Some(match (plan.reads_split(), accounts) {
+        (true, true) => &const { DATA.with_accounts().with_split_reads() },
+        (true, false) => &const { DATA.with_split_reads() },
+        (false, true) => &const { DATA.with_accounts() },
+        (false, false) => &DATA,
+    });
+    links
+}
+
 /// Use the same links for preview admission and session startup (LLP 1258.003).
 pub fn development(plan: &Plan, column: StyleColumn, accounts: bool) -> Links {
-    let mut base = dynamic(column);
-    if accounts {
-        base.data = Some(&ACCOUNT_SOURCES);
-    }
+    let base = split_readers(dynamic(column), plan, accounts);
     Links {
         theme: Some(dynamic_theme(FULL_THEME)),
         property_mask: (base.property_mask & !TABS) | tabs(plan) | IMAGES | IMAGE_ERRORS,

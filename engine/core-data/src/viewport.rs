@@ -59,35 +59,43 @@ impl Sample {
 
 pub type Project = fn(&Plan, TypesId, &Sample) -> Option<Value>;
 
+// Readers without scratch space can move up to four fields directly into shared storage.
+fn shared_record(
+    fields: exact_plan::FieldsRange,
+    build: &mut dyn FnMut(exact_plan::FieldsId) -> Option<Value>,
+) -> Option<Value> {
+    let count = fields.len as usize;
+    if count > 4 {
+        let mut out = Vec::with_capacity(count);
+        for index in fields.iter() {
+            out.push(build(index)?);
+        }
+        return Some(Value::record(out));
+    }
+    let mut indices = fields.iter();
+    let mut next = || build(indices.next()?);
+    Some(Value::Record(match fields.len {
+        0 => Items::default(),
+        1 => [next()?].into(),
+        2 => [next()?, next()?].into(),
+        3 => [next()?, next()?, next()?].into(),
+        _ => [next()?, next()?, next()?, next()?].into(),
+    }))
+}
+
 pub(crate) fn collect_record<const N: usize>(
     fields: exact_plan::FieldsRange,
     mut build: impl FnMut(exact_plan::FieldsId) -> Option<Value>,
 ) -> Option<Value> {
     let count = fields.len as usize;
-    // Without a scratch array, small records move straight into shared storage.
-    if N == 0 && count <= 4 {
-        let mut indices = fields.iter();
-        let mut next = || build(indices.next()?);
-        return Some(Value::Record(match count {
-            0 => Items::default(),
-            1 => [next()?].into(),
-            2 => [next()?, next()?].into(),
-            3 => [next()?, next()?, next()?].into(),
-            _ => [next()?, next()?, next()?, next()?].into(),
-        }));
+    if N == 0 || count > N {
+        return shared_record(fields, &mut build);
     }
-    if count <= N {
-        let mut stack = [const { Value::Unit }; N];
-        for (slot, index) in stack.iter_mut().zip(fields.iter()) {
-            *slot = build(index)?;
-        }
-        return Some(Value::Record(Items::from(&stack[..count])));
+    let mut stack = [const { Value::Unit }; N];
+    for (slot, index) in stack.iter_mut().zip(fields.iter()) {
+        *slot = build(index)?;
     }
-    let mut out = Vec::with_capacity(count);
-    for index in fields.iter() {
-        out.push(build(index)?);
-    }
-    Some(Value::record(out))
+    Some(Value::Record(Items::from(&stack[..count])))
 }
 
 /// Read and validate a record in declaration order. `N` bounds stack scratch.
@@ -195,5 +203,33 @@ pub fn project(plan: &Plan, ty: TypesId, sample: &Sample) -> Option<Value> {
             _ => return None,
         };
         value.conforms(plan, field.ty).then_some(value)
+    })
+}
+
+/// Split queries share the viewport transaction, including its first evaluation and rollback.
+pub fn project_splits(plan: &Plan, ty: TypesId, sample: &Sample) -> Option<Value> {
+    use exact_core::layout_seam::Constraints;
+    use exact_core_eval::routes::{SplitSpec, ViewportGeometry};
+
+    let record = plan.type_(ty);
+    if plan.str(record.name) != Plan::SPLIT_READ {
+        return project(plan, ty, sample);
+    }
+    if record.kind != TypeKind::Record || record.fields.len != 1 || plan.router.is_none() {
+        return None;
+    }
+    shared_record(record.fields, &mut |id| {
+        let field = plan.field(id);
+        let index = plan.str(field.name).parse::<usize>().ok()?;
+        let row = plan.route_splits.get(index)?;
+        let split = SplitSpec {
+            route: row.route.0 as usize,
+            width: row.width,
+            min_width: row.min_width,
+        };
+        let [w, h] = sample.points;
+        let width = Constraints::from_points(w, h).map_or(0, |c| (c.width / 64) as u32);
+        let geometry = ViewportGeometry::for_split(width, sample.fold.cols, sample.preferences);
+        (plan.type_(field.ty).kind == TypeKind::Bool).then(|| Value::Bool(!split.is_open(geometry)))
     })
 }
