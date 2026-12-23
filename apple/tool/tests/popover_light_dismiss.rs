@@ -447,22 +447,29 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     override var view: UIView? { target }
   }
 
-  // Runs each tap recognizer that would take a touch on the dimmed page, next to the taps UIKit
-  // has there itself.
+  func outsideTaps(_ presentation: UIPresentationController) -> [UITapGestureRecognizer] {
+    (presentation.containerView?.gestureRecognizers ?? []).compactMap {
+      $0.delegate === presentation.presentedViewController ? $0 as? UITapGestureRecognizer : nil
+    }
+  }
+
   func tapOutside(_ presentation: UIPresentationController) {
     guard let container = presentation.containerView,
-      let dimmed = container.hitTest(CGPoint(x: container.bounds.midX, y: 1), with: nil)
+      let dimmed = container.hitTest(CGPoint(x: container.bounds.midX, y: 1), with: nil),
+      let sheet = presentation.presentedView, !dimmed.isDescendant(of: sheet)
     else { return check(false, "the page above the sheet takes no touch") }
-    let system = dimmed.gestureRecognizers ?? []
-    check(dimmed !== container && !system.isEmpty, "UIKit has no tap of its own above the sheet")
-    for case let tap as UITapGestureRecognizer in container.gestureRecognizers ?? []
-    where tap.delegate?.gestureRecognizer?(tap, shouldReceive: Touch(dimmed)) == true
-      && system.allSatisfy({
-        tap.delegate?.gestureRecognizer?(tap, shouldRecognizeSimultaneouslyWith: $0) == true
-      })
-    {
-      _ = (tap.delegate as? NSObject)?.perform(NSSelectorFromString("tappedOutside:"), with: tap)
+    let taps = outsideTaps(presentation)
+    guard taps.count == 1, let tap = taps.first, let delegate = tap.delegate else {
+      return check(false, "closedby=any needs one outside tap recognizer")
     }
+    let content = presentation.presentedViewController.view!
+    check(
+      delegate.gestureRecognizer?(tap, shouldReceive: Touch(content)) == false,
+      "a touch in the pageSheet must not count as a tap outside")
+    guard delegate.gestureRecognizer?(tap, shouldReceive: Touch(dimmed)) == true,
+      delegate.gestureRecognizer?(tap, shouldRecognizeSimultaneouslyWith: UITapGestureRecognizer()) == true
+    else { return }
+    _ = (delegate as? NSObject)?.perform(NSSelectorFromString("tappedOutside:"), with: tap)
   }
 
   func checkOutsideTap(host: SessionView) {
@@ -481,10 +488,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
       self.check(
         host.dialogues.presentationControllerShouldDismiss(sheetPres) == false,
         "closedby=any pageSheet must keep returning false so Cancel answers first")
-      let taps = (sheetPres.containerView?.gestureRecognizers ?? []).filter {
-        $0.delegate?.gestureRecognizer?($0, shouldReceive: Touch(sheetVC.view)) == true
-      }
-      self.check(taps.isEmpty, "a touch in the pageSheet must not count as a tap outside")
+      self.check(self.outsideTaps(sheetPres).count == 1, "missing tap on presentation")
+      host.snapshot?.dialogs[6]?.closedby = 0
+      host.dialogues.refresh(replaced: [], animated: false)
+      self.check(self.outsideTaps(sheetPres).isEmpty, "changing closedby to none must remove the tap")
+      host.snapshot?.dialogs[6]?.closedby = 2
+      host.dialogues.refresh(replaced: [], animated: false)
+      host.dialogues.refresh(replaced: [], animated: false)
       host.nativeEvents.removeAll()
       self.tapOutside(sheetPres)
       self.check(
@@ -568,10 +578,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                       host.dialogues.presentationControllerShouldDismiss(sheetPres) == false,
                       "pageSheet must keep returning false so swipe-down runs Cancel negotiation")
                     host.nativeEvents.removeAll()
-                    self.tapOutside(sheetPres)
                     self.check(
-                      host.nativeEvents.isEmpty,
-                      "a tap outside must not ask a closedby=closerequest pageSheet to close")
+                      self.outsideTaps(sheetPres).isEmpty,
+                      "a closedby=closerequest pageSheet must not watch outside taps")
                     host.dialogues.presentationControllerDidAttemptToDismiss(sheetPres)
                     self.check(
                       host.nativeEvents.contains(where: { $0.0 == 3 && $0.1 == .requestclose }),
@@ -652,49 +661,47 @@ fn popover_light_dismissal_and_w1_negative_controls() -> exact_apple_tool::Resul
         "W1 seed always-true must fail on closerequest, popover=manual, and pageSheet:\n{out}"
     );
 
-    // W1 seed 3: without the recognizer, UIKit reports no tap outside a sheet that refuses to dismiss.
-    let watch = "          self.watchOutside(controller.presentationController?.containerView)\n";
-    assert_eq!(dialogs_src.matches(watch).count(), 1);
-    let (ok, out) = run("seed_no_watch", &dialogs_src.replacen(watch, "", 1));
-    assert!(
-        !ok && out.contains("a tap outside a closedby=any pageSheet must post .requestclose once"),
-        "W1 seed dropping the outside tap must fail:\n{out}"
-    );
+    for (name, from, to, failure) in [
+        (
+            "no_watch",
+            "self.row(id)?.closedby == 2",
+            "false",
+            "missing tap on presentation",
+        ),
+        (
+            "any_closedby",
+            "} else if enabled {",
+            "} else {",
+            "a closedby=closerequest pageSheet must not watch outside taps",
+        ),
+        (
+            "stale_policy",
+            "controller.watchOutside(row.closedby == 2)",
+            "controller.watchOutside(true)",
+            "changing closedby to none must remove the tap",
+        ),
+        (
+            "every_touch",
+            "touch.view?.isDescendant(of: sheet) == false",
+            "sheet.window != nil",
+            "a touch in the pageSheet must not count as a tap outside",
+        ),
+        (
+            "alone",
+            "shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer\n    ) -> Bool { true }",
+            "shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer\n    ) -> Bool { false }",
+            "a tap outside a closedby=any pageSheet must post .requestclose once",
+        ),
+    ] {
+        assert_eq!(dialogs_src.matches(from).count(), 1, "{name}");
+        let (ok, out) = run(&format!("seed_{name}"), &dialogs_src.replace(from, to));
+        assert!(
+            !ok && out.contains(failure),
+            "{name} must fail on {failure}:\n{out}"
+        );
+    }
 
-    // W1 seed 4: a tap that ignores closedby also closes a closerequest sheet.
-    let any_only = ", row(id)?.closedby == 2,";
-    assert_eq!(dialogs_src.matches(any_only).count(), 1);
-    let (ok, out) = run("seed_any_closedby", &dialogs_src.replacen(any_only, ",", 1));
-    assert!(
-        !ok && out
-            .contains("a tap outside must not ask a closedby=closerequest pageSheet to close"),
-        "W1 seed ignoring closedby must fail:\n{out}"
-    );
-
-    // W1 seed 5: a recognizer that takes every touch closes the sheet from its own content.
-    let outside_only = "    return touch.view?.isDescendant(of: sheet) == false\n";
-    assert_eq!(dialogs_src.matches(outside_only).count(), 1);
-    let (ok, out) = run(
-        "seed_every_touch",
-        &dialogs_src.replacen(outside_only, "    return sheet.window != nil\n", 1),
-    );
-    assert!(
-        !ok && out.contains("a touch in the pageSheet must not count as a tap outside"),
-        "W1 seed taking every touch must fail:\n{out}"
-    );
-
-    // W1 seed 6: without simultaneous recognition, the tap of UIKit's dimming view wins.
-    let together =
-        "shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer\n  ) -> Bool { true }\n";
-    assert_eq!(dialogs_src.matches(together).count(), 1);
-    let alone = together.replace("true", "false");
-    let (ok, out) = run("seed_alone", &dialogs_src.replacen(together, &alone, 1));
-    assert!(
-        !ok && out.contains("a tap outside a closedby=any pageSheet must post .requestclose once"),
-        "W1 seed refusing simultaneous recognition must fail:\n{out}"
-    );
-
-    // W1 seed 7: dropping presentationControllerWillDismiss leaves Close unposted at dismissal start.
+    // W1 seed: dropping presentationControllerWillDismiss leaves Close unposted at dismissal start.
     let will_block = "  func presentationControllerWillDismiss(_ presentation: UIPresentationController) {\n    let vc = presentation.presentedViewController\n    guard presentation is UIPopoverPresentationController, !hasActiveDismiss(vc),\n      vc.transitionCoordinator?.isInteractive != true,\n      let id = controllerIDs[ObjectIdentifier(vc)], pending?.1 != id, let target = detach(id)\n    else { return }\n    reportStack()\n    retire(target)\n  }";
     assert_eq!(dialogs_src.matches(will_block).count(), 1);
     let seed_no_will = dialogs_src.replacen(
@@ -708,7 +715,7 @@ fn popover_light_dismissal_and_w1_negative_controls() -> exact_apple_tool::Resul
         "W1 seed dropping willDismiss must fail:\n{out}"
     );
 
-    // W1 seed 8: dropping retryPendingShows() + presentWaitingModals() stalls queued presentations.
+    // W1 seed: dropping retryPendingShows() + presentWaitingModals() stalls queued presentations.
     let did_block = "  func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {\n    reconcilePresented(report: true)\n    retryPendingShows()\n    #if NAVIGATION\n      host?.presentWaitingModals()\n    #endif\n  }";
     assert_eq!(dialogs_src.matches(did_block).count(), 1);
     let seed_no_drain = dialogs_src.replacen(

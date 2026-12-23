@@ -92,6 +92,9 @@ final class Observe: XCTestCase {
     app.buttons["Open inner"].tap()
     XCTAssertTrue(inner.waitForExistence(timeout: 5))
     if !seed { XCTAssertFalse(outer.exists, "the inner sheet covers the outer presenter") }
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+    XCTAssertTrue(app.staticTexts["Requests 1"].waitForExistence(timeout: 5))
+    XCTAssertTrue(inner.exists, "the inner sheet refused the outside tap")
     app.buttons["Close inner"].tap()
     XCTAssertTrue(outer.waitForExistence(timeout: 5))
     XCTAssertFalse(inner.exists)
