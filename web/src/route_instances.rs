@@ -1,8 +1,25 @@
 //! Per-instance arm-local and framed-component state lowering for the static web route runtime.
 use crate::plan::Plan;
+use exact_plan::RegionKind;
 use serde_json::json;
 
 use super::{checked_route_hooks, commit_body, enabled, kept, select_template, InstanceSlots};
+
+/// Whether a component with local state has code in a list row.
+fn rows_in_framed(plan: &Plan) -> bool {
+    let framed = |arm| {
+        let Some(&(root, _)) = plan.lexical_arms(arm).last() else {
+            return false;
+        };
+        let mut stateful = plan
+            .component_def_frames
+            .iter()
+            .filter(|df| df.slots.len > 0);
+        stateful.any(|df| plan.component_def(df.def).arm == root)
+    };
+    let mut lists = plan.regions.iter().filter(|r| r.kind == RegionKind::Each);
+    lists.any(|r| framed(r.arm))
+}
 
 pub(crate) fn instances(
     plan: &Plan,
@@ -52,7 +69,12 @@ pub(crate) fn instances(
             runtime,
             &[(
                 "JSON.parse(key||'[]').slice(0,routeDepth[slot])",
-                "(routeDepth[slot]<0?JSON.parse(key||'[]'):JSON.parse(key||'[]').slice(0,routeDepth[slot]))",
+                // The last `u` step is the instance. Rows add steps after it.
+                if rows_in_framed(plan) {
+                    "(p=>p.slice(0,routeDepth[slot]<0?p.findLastIndex(s=>s[0]==='u')+1:routeDepth[slot]))(JSON.parse(key||'[]'))"
+                } else {
+                    "(routeDepth[slot]<0?JSON.parse(key||'[]'):JSON.parse(key||'[]').slice(0,routeDepth[slot]))"
+                },
             )],
         )?
     } else {

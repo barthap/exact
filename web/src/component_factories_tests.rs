@@ -261,3 +261,35 @@ assert.deepEqual(walk(root), ['Switch', 'One', 'Second']);
 "#,
     );
 }
+
+/// Code in a list row of a component reads and writes the one state of that component.
+#[test]
+fn rows_share_the_state_of_their_component() {
+    use super::component_dom::{extract_scripts, run};
+    let source = r#"component App:
+  view:
+    column:
+      Card()
+      Card()
+
+component Card:
+  state count = 0
+  action add:
+    count = count + 1
+  view:
+    column:
+      for row in ["1", "2"] key=row:
+        button `${row}:${count}` press=add
+      text `${count}`
+"#;
+    let js = extract_scripts(&crate::expr_tests::build(source).unwrap());
+    assert!(js.contains("function _c0("), "Card must be shared");
+    run(
+        &js,
+        r#"
+const assert = require('node:assert/strict');
+buttons(root)[1].onclick(ev());
+assert.deepEqual(walk(root), ['1:1', '2:1', '1', '1:0', '2:0', '0']);
+"#,
+    );
+}
