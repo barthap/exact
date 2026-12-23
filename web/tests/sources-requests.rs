@@ -1321,6 +1321,31 @@ fn requests_graphql_operations_and_errors_match_engine() {
             "write: No such answer|NOT_FOUND",
         ),
         (
+            r#"{"errors":[{"message":"Unavailable","extensions":{"errorCode":"PLAN_REQUIRED"}}],"data":{"answer":{"title":"partial"}}}"#,
+            "read: Unavailable|PLAN_REQUIRED",
+            "write: Unavailable|PLAN_REQUIRED",
+        ),
+        (
+            r#"{"errors":[{"message":"First","extensions":{"code":"PRIMARY","errorCode":"SECONDARY"}}]}"#,
+            "read: First|PRIMARY",
+            "write: First|PRIMARY",
+        ),
+        (
+            r#"{"errors":[{"message":"Missing","extensions":{"code":"","errorCode":"ABSENT"}}]}"#,
+            "read: Missing|ABSENT",
+            "write: Missing|ABSENT",
+        ),
+        (
+            r#"{"errors":[{"message":"Invalid","extensions":{"code":7,"errorCode":"RESTRICTED"}}]}"#,
+            "read: Invalid|RESTRICTED",
+            "write: Invalid|RESTRICTED",
+        ),
+        (
+            r#"{"errors":[{"message":"Invalid","extensions":{"errorCode":7}},{"extensions":{"code":"SECOND"}}]}"#,
+            "read: Invalid|",
+            "write: Invalid|",
+        ),
+        (
             r#"{"errors":[{"extensions":{"code":7}}],"data":{"answer":{"title":"partial"},"rename":{"title":"partial"}}}"#,
             "read: the GraphQL operation failed|",
             "write: the GraphQL operation failed|",

@@ -59,9 +59,12 @@ component App
     text r.name testId="repo"
 ```
 
-A reply's `errors` fail it with `error` (`extensions.code` is `failure(r).reason`). The
-secret needs `secret.keep github.token` in `app.ts`'s grants; while it is absent nothing
-is sent (`refused`). A `send` takes `method "POST"` and `body json`.
+If a reply has GraphQL errors, the first one supplies the failure message.
+`failure(r).reason` takes the first nonempty string from `extensions.code`
+and `extensions.errorCode`, in that order. It is empty if neither qualifies.
+
+Grant `secret.keep github.token` in `app.ts`. A missing secret stops the request
+before it is sent (`refused`). A `send` takes `method "POST"` and `body json`.
 
 To show a proposed value while a write is in flight, use a Contract `derive`
 such as `derive shown = pending(saved) ? proposed : item`. A mutation that

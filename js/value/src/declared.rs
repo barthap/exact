@@ -70,16 +70,22 @@ pub fn array_index(token: &str) -> Option<usize> {
         .flatten()
 }
 
-/// A GraphQL reply's first error (GraphQL §7.1.2), as `(message, code)`:
-/// its `message`, and its `extensions.code` when that is a string.
+/// GraphQL leaves the names in `extensions` to the server. The first nonempty string wins.
+pub const GRAPHQL_REASON_KEYS: [&str; 2] = ["code", "errorCode"];
+
+/// A GraphQL reply's first error (GraphQL §7.1.2), as `(message, code)`.
 pub fn graphql_error(json: &Json) -> Option<(String, String)> {
     let first = json.get("errors")?.as_array()?.first()?;
     let message = (first.get("message").and_then(Json::as_str))
         .unwrap_or("the GraphQL operation failed")
         .to_string();
-    let code = (first.pointer("/extensions/code").and_then(Json::as_str))
-        .unwrap_or("")
-        .to_string();
+    let extensions = first.get("extensions");
+    let code = GRAPHQL_REASON_KEYS
+        .into_iter()
+        .filter_map(|key| extensions?.get(key)?.as_str())
+        .find(|code| !code.is_empty())
+        .unwrap_or_default()
+        .to_owned();
     Some((message, code))
 }
 

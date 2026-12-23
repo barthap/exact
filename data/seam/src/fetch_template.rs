@@ -124,7 +124,7 @@ pub fn argument(names: &[&str], args: &[Value], name: &str) -> Option<String> {
     text(args.get(i)?)
 }
 
-pub use exact_js_value::declared::{graphql_error, pointer};
+pub use exact_js_value::declared::{graphql_error, pointer, GRAPHQL_REASON_KEYS};
 
 #[cfg(test)]
 mod tests {

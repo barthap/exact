@@ -498,10 +498,10 @@ number text. The request-only native writer calls the existing number formatter;
 the general seam JSON codec retains its format.
 
 A `graphql` source posts `{"query": <document>, "variables": <arguments>}`, the
-bytes the runner sends. A reply whose `errors` list is not empty fails the read
-or the write, whatever its status and `data`: the first error's `message` is the
-failure's message after the source's name, and its `extensions.code`, when a
-string, is the reason
+bytes the runner sends. A nonempty `errors` list fails the read or write even
+if the response includes `data`. The failure message names the source and
+quotes the first error's `message`. Its reason is the first nonempty string in
+`extensions.code` or `extensions.errorCode` on that same error
 ([GraphQL response format](https://spec.graphql.org/October2021/#sec-Response-Format)).
 A page with a GraphQL read runs the transactional turn. The document's
 operation is not parsed or named here: it holds one operation, and a mutation
