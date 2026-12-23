@@ -3,6 +3,7 @@ package exact.android
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.Instrumentation
+import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -17,8 +18,10 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.PixelCopy
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.widget.EditText
@@ -129,7 +132,7 @@ class CanvasProbe : Instrumentation() {
                 checkFieldScrolling(targetContext)
                 checkFieldScrolling(targetContext, sheet = true)
             }
-            checkRippleFrames()
+            checkHardwareFrames()
             uiAutomation.serviceInfo = uiAutomation.serviceInfo.apply {
                 flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE
             }
@@ -181,7 +184,7 @@ class CanvasProbe : Instrumentation() {
     }
 
     // A press in a stationary list should animate without recording the list each frame.
-    private fun checkRippleFrames() {
+    private fun checkHardwareFrames() {
         val activity = startActivitySync(
             Intent(targetContext, Activity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
@@ -246,8 +249,77 @@ class CanvasProbe : Instrumentation() {
                     "Press count $presses, scene recordings during the ripple $recordings"
                 }
             }
+            checkGlassPixels(activity)
         } finally {
             onMain { activity.finish() }
+        }
+    }
+
+    private fun checkGlassPixels(activity: Activity) {
+        val ready = CountDownLatch(1)
+        val density = activity.resources.displayMetrics.density
+        fun px(dp: Int) = (dp * density).roundToInt()
+        val image = Bitmap.createBitmap(px(100), px(100), Bitmap.Config.ARGB_8888)
+        var blur = false
+        onMain {
+            val scene = SceneState()
+            scene.roots = intArrayOf(1, 2)
+            scene.nodes[1] = SceneNode(1).apply {
+                width = 80f
+                height = 160f
+                bgColor = Color.BLACK
+            }
+            scene.nodes[2] = SceneNode(2).apply {
+                x = 20f
+                y = 40f
+                width = 120f
+                height = 100f
+                radiusTL = 24f
+                bgColor = 0x80ff0000.toInt()
+                backdrop = MaterialBackdrop(20f)
+                children = intArrayOf(3)
+            }
+            scene.nodes[3] = SceneNode(3).apply {
+                parentId = 2
+                x = 56f
+                y = 12f
+                width = 8f
+                height = 8f
+                bgColor = Color.GREEN
+            }
+            val view = ExactCanvasView(
+                activity, scene, TextMeasurer(density),
+                ImageStore(activity, activity.assets, HttpTransport({ error("no requests") }, false), { it }, {}),
+                ExactVectorRenderer(activity.assets), ExactThemeState(),
+                onPress = { _, _, _ -> }, onScrollReport = { _, _ -> },
+                onGestureCommit = { _, _, _, _, _ -> }, onLocalScroll = {},
+            )
+            view.setBackgroundColor(Color.WHITE)
+            activity.setContentView(view)
+            if (Build.VERSION.SDK_INT >= 37 && Build.VERSION.SDK_INT_FULL >= 3_700_002) {
+                blur = activity.windowManager.isCrossWindowBlurEnabled &&
+                    checkNotNull(activity.getSystemService(UiModeManager::class.java)).contrast <= 0f &&
+                    !checkNotNull(activity.getSystemService(AccessibilityManager::class.java)).isHighContrastTextEnabled
+            }
+            view.viewTreeObserver.registerFrameCommitCallback {
+                val origin = IntArray(2)
+                view.getLocationInWindow(origin)
+                val crop = Rect(0, 0, image.width, image.height).apply { offset(origin[0], origin[1]) }
+                PixelCopy.request(activity.window, crop, image, { status ->
+                    check(status == PixelCopy.SUCCESS) { "Glass capture failed with $status" }
+                    ready.countDown()
+                }, view.handler)
+            }
+        }
+        check(ready.await(5, TimeUnit.SECONDS)) { "Missing glass frame" }
+        fun at(x: Int, y: Int) = image.getPixel(px(x), px(y))
+        check(at(22, 42) == Color.BLACK && at(80, 56) == Color.GREEN) {
+            "Glass corner ${at(22, 42).toUInt().toString(16)}, child ${at(80, 56).toUInt().toString(16)}"
+        }
+        val left = Color.green(at(76, 96))
+        val right = Color.green(at(84, 96))
+        check(if (blur) left in 10..110 && right in 10..110 else left == 0 && right == 0) {
+            "Glass over a black and white edge with blur=$blur gave green channels $left and $right"
         }
     }
 

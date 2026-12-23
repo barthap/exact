@@ -56,7 +56,7 @@ internal class CanvasPrimitives(
     val measurer: TextMeasurer,
     private val vectors: ExactVectorRenderer,
     val themeState: ExactThemeState,
-) {
+) : BackdropCanvas() {
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val rectFillPaint = Paint().apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -213,12 +213,14 @@ internal class CanvasPrimitives(
     fun drawBackground(canvas: Canvas, scene: SceneState, node: SceneNode, wPx: Float, hPx: Float, hasRadius: Boolean) {
         if (!EXACT_GRADIENTS_ENABLED || (node.bgColor != 0 && !scene.gradients.isOpaque(node.id))) {
             val paint = if (hasRadius) fillPaint else rectFillPaint
-            val glass = node.backdrop
-            val effect = scene.backdropEffect
-            val painted = glass != null && effect != null && canvas.isHardwareAccelerated &&
-                glass.draw(canvas, effect, density, wPx, hPx, if (hasRadius) roundPath(node, wPx, hPx) else null, node.bgColor)
-            if (!painted) {
-                paint.color = if (glass == null) node.bgColor else node.bgColor or Color.BLACK
+            if (MATERIAL_BACKDROPS && node.backdrop != null) {
+                val path = if (hasRadius) roundPath(node, wPx, hPx) else null
+                if (!drawBackdrop(canvas, node, density, wPx, hPx, path)) {
+                    paint.color = node.bgColor or Color.BLACK
+                    drawFill(canvas, paint, node, wPx, hPx, hasRadius)
+                }
+            } else {
+                paint.color = node.bgColor
                 drawFill(canvas, paint, node, wPx, hPx, hasRadius)
             }
         }
@@ -252,7 +254,8 @@ internal class CanvasPrimitives(
         hPx: Float,
     ): Boolean {
         if (node.kind != KIND_BOX || node.children.isNotEmpty() || node.opacity < 0.999f ||
-            hasBorder(node) || (EXACT_GRADIENTS_ENABLED && scene.gradients.hasGradient(node.id))
+            hasBorder(node) || (MATERIAL_BACKDROPS && node.backdrop != null) ||
+            (EXACT_GRADIENTS_ENABLED && scene.gradients.hasGradient(node.id))
         ) {
             return false
         }

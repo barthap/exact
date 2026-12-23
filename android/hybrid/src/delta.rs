@@ -899,7 +899,7 @@ impl Session {
                     );
                 }
                 #[cfg(exact_native)]
-                if blur > 0.0 && (1..255).contains(&(bg & 0xff)) {
+                if material::BACKDROPS && blur > 0.0 && (1..255).contains(&(bg & 0xff)) {
                     backdrops.push((id, blur.to_bits()));
                 }
                 push_u32(&mut buf, rgba_to_argb(bg));
@@ -1166,7 +1166,9 @@ impl Session {
         }
         push_pairs(&mut buf, AX_VALUE_TAIL_MAGIC, &valued_entries);
         #[cfg(exact_native)]
-        push_pairs(&mut buf, u32::from_le_bytes(*b"BLUR"), &backdrops);
+        if material::BACKDROPS {
+            push_pairs(&mut buf, u32::from_le_bytes(*b"BLUR"), &backdrops);
+        }
         #[cfg(all(feature = "tier2-text", exact_tier2_text))]
         crate::tier2_text::encode_glyph_lines_tail(
             &mut buf,

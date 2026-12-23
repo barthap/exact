@@ -43,8 +43,7 @@ data class SceneEntry(
 )
 
 internal fun SceneNode.readPaint(buf: ByteBuffer, stamp: Long) {
-    backdrop = null
-    paintStamp = stamp
+    if (MATERIAL_BACKDROPS) resetBackdrop(stamp)
     bgColor = buf.int
     borderTop = buf.float
     borderRight = buf.float

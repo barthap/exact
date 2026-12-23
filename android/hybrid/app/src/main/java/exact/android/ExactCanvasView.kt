@@ -26,7 +26,7 @@ import kotlin.math.roundToInt
  */
 class ExactCanvasView(
     context: Context,
-    internal val scene: SceneState,
+    private val scene: SceneState,
     private val measurer: TextMeasurer,
     private val images: ImageStore,
     private val vectors: ExactVectorRenderer,
@@ -157,6 +157,7 @@ class ExactCanvasView(
     private var rippleNodeGen = 0
 
     init {
+        if (MATERIAL_BACKDROPS) primitives.observeMaterialBackdrop(this, scene)
         setWillNotDraw(false)
         rippleLayer.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         addView(rippleLayer)

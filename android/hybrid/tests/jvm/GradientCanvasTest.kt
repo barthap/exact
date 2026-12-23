@@ -153,6 +153,7 @@ private fun buildDeltaFrame(
  * 5. Zero per-frame `LinearGradient` `Shader` allocation when size/spec are unchanged, and clean
  *    reallocation on resize or stop change.
  * 6. Incremental `none` removal, node removal cleanup, and fail-closed rejection of malformed `EXGR`.
+ * 7. Tinted glass fallback, paint replacement and accessibility values in the same delta.
  */
 object GradientCanvasTest {
     private val primitives = CanvasPrimitives(
@@ -162,9 +163,12 @@ object GradientCanvasTest {
     private fun renderBox(scene: SceneState, id: Int): Bitmap {
         val node = scene.nodes.getValue(id)
         val bmp = Bitmap.createBitmap(node.width.toInt(), node.height.toInt(), Bitmap.Config.ARGB_8888)
-        if (!primitives.isInvisibleLeaf(node, scene)) {
+        val canvas = Canvas(bmp)
+        if (!primitives.isInvisibleLeaf(node, scene) &&
+            !primitives.tryDrawSimpleLeaf(canvas, scene, node, 0f, 0f, node.width, node.height)
+        ) {
             val hasRadius = node.radiusTL > 0f || node.radiusTR > 0f || node.radiusBR > 0f || node.radiusBL > 0f
-            primitives.drawBackground(Canvas(bmp), scene, node, node.width, node.height, hasRadius)
+            primitives.drawBackground(canvas, scene, node, node.width, node.height, hasRadius)
         }
         return bmp
     }
@@ -177,7 +181,8 @@ object GradientCanvasTest {
         testBorderRadiusClipping()
         testZeroPerFrameShaderAllocation()
         testRemovalsAndMalformedExgrFailClosed()
-        println("GradientCanvasTest: all 6 suites passed")
+        testTintedGlass()
+        println("GradientCanvasTest: all 7 suites passed")
     }
 
     private fun testLinearDirectionsAndMultiStops() {
@@ -229,7 +234,7 @@ object GradientCanvasTest {
         requireChannelNear(0xFFFFFFFF.toInt(), bmpDiag.getPixel(99, 99), 4, "135deg bottom-right")
     }
 
-    private fun testTranslucentCompositeAndOcclusion() {
+    private fun testTintedGlass() {
         val scene = SceneState()
         val tint = 0xccb4c9d3.toInt()
         val panel = TestBoxSpec(1, 36f, 20f, tint, 8f, 8f, 8f, 8f)
@@ -262,7 +267,10 @@ object GradientCanvasTest {
         requireThrows("stale blur") {
             scene.applyDelta(buildDeltaFrame(3, false, intArrayOf(1), emptyList(), tail = blur))
         }
+    }
 
+    private fun testTranslucentCompositeAndOcclusion() {
+        val scene = SceneState()
         // Scrim `to top, rgba(0,0,0,0.8) 0%, transparent 50%` over solid white `background-color`
         val tail = encodeExgrTail(
             whole = true,
