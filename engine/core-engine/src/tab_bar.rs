@@ -122,16 +122,15 @@ fn publish(
 
     // Collect every route entry node and find the currently presented non-modal outlet
     // (`presented_stack != 0` when tabbed, falling back to the first non-modal outlet).
-    let entries = tables.sides.entries.values().map(|(entry, _)| entry);
-    let Some(primary) = entries
-        .clone()
+    let entries = || tables.sides.entries.values().map(|(entry, _)| entry);
+    let Some(primary) = entries()
         .filter(|e| e.modal_group == 0 && e.outlet != 0)
         .min_by_key(|e| e.presented_stack == 0)
     else {
         return;
     };
     let primary_outlet = primary.outlet;
-    let route_nodes = entries
+    let route_nodes = entries()
         .map(|e| e.node)
         .filter(|&node| node != 0)
         .collect::<BTreeSet<_>>();
