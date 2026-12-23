@@ -265,7 +265,6 @@ fn build_at(
 ) -> Result<Option<Product>> {
     let compile_only = matches!(action, BuildAction::Compile);
     let mut own = core_product::Selected::for_build(&action, options.development);
-    let stamp_device = own.is_dynamic_core() && !own.module_host;
     let probe = match action {
         BuildAction::LinkOriginProbe(source) => Some(source),
         _ => None,
@@ -425,7 +424,7 @@ fn build_at(
         }
         let vector_data = (!has_canvas
             && (resident.is_some()
-                || stamp_device
+                || own.is_stamp_device()
                 || exact_apple_stamp::vectors::needed(&compiled.0)))
         .then(|| exact_apple_stamp::vectors::bake(&compiled.0))
         .transpose()?;
@@ -538,7 +537,6 @@ fn build_at(
     let canvas_product = selected_canvas.or(standalone_canvas.as_ref());
     let canvas = canvas_product.is_some();
     let canvas_config = canvas_product.map(|product| product.configuration);
-    let canvas_images = canvas_config.is_some_and(|config| config.images);
     let canvas_field_events = canvas_config.is_some_and(|config| config.field_events);
     if let Some(canvas) = canvas_product {
         fs::write(
@@ -562,8 +560,9 @@ fn build_at(
             sources.push(root().join("apple/vectors/Host.swift"));
             sources.swift(vector_acceptance, "tool/tests/vectors/Checks");
         }
-        let images = canvas_images
-            || !canvas && (is_resident || stamp_device || selection::native(&plan, "Image"));
+        let (images, control_hit, image_events) =
+            own.image_readers(&plan, is_resident, canvas_config);
+        flags.image_control_hit = control_hit;
         let mut hooks = swift_link::select_opt_in_hosts(
             &plan,
             app_dir,
@@ -611,10 +610,8 @@ fn build_at(
             .enumerate()
             .any(|(i, _)| exact_vector::lower::has_bound_path(&plan, i as u32));
         own.config.date_picker = hooks.date_picker.any();
-        flags.image_control_hit = images && (is_resident || selection::image_control_hit(&plan));
         let reloadable = is_resident || dynamic_core;
         let enabled = |test: fn(&exact_plan::Plan) -> bool| reloadable || test(&plan);
-        let image_events = images::ImageEvents::select(&plan, images, is_resident && !canvas);
         hooks.accessibility = enabled(selection::accessibility);
         hooks.test_identifiers = enabled(selection::test_identifiers);
         hooks.visual_effects = is_resident || selection::visual_effects(&plan);
@@ -705,7 +702,7 @@ fn build_at(
         }
         flags.field_input =
             reloadable || flags.field_change || selection::field_handles(&plan, EventKind::Input);
-        let template = stamp_device || resident.is_some_and(|recipe| recipe.stampable);
+        let template = own.is_stamp_device() || resident.is_some_and(|recipe| recipe.stampable);
         hooks.select_gestures(&plan, reloadable, template);
         own.config.gestures = hooks.gestures;
         let separator_keys = resident_submit || selection::separator_keys(&plan);

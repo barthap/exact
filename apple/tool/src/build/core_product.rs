@@ -358,9 +358,13 @@ impl Selected {
         self.own.is_some()
     }
 
-    /// Whether the product is the stampable `dev-device` dynamic-core host (LLP 1242 D2.2).
     pub(super) fn is_dynamic_core(&self) -> bool {
         self.own == Some(Own::DynamicCore)
+    }
+
+    /// The module SDK uses the dynamic core with its own set of readers (LLP 1242 D2).
+    pub(super) fn is_stamp_device(&self) -> bool {
+        self.is_dynamic_core() && !self.module_host
     }
 
     pub(super) fn is_shared_host(&self) -> bool {
