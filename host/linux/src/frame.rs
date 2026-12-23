@@ -576,8 +576,8 @@ impl Frame {
         }
     }
 
-    /// Average the visible backdrop in layout-sized tiles before scaling it
-    /// back through the box clip. Never sample the window behind the frame.
+    /// Sample and draw only inside both the box and its inherited clip.
+    /// Anchor cells to the box so scrolling never repartitions the backdrop.
     #[cfg(feature = "glass")]
     pub(crate) fn glass(&mut self, shape: (Rect, Radii), clip: Clip, grid: Grid) -> bool {
         let area = shape.0.intersect(clip.rect).intersect(self.bounds());
@@ -585,19 +585,22 @@ impl Frame {
             return self.solid().is_none_or(|p| p >> 24 == 255);
         }
         let (sx, sy) = grid.scale();
-        let tiles = |span: i32, scale: f32| {
-            (span as u32).div_ceil((24. * scale).round().clamp(2., 256.) as u32)
+        let tiles = |origin: i32, start: i32, span: i32, scale: f32| {
+            let step = (24. * scale).round().clamp(2., 256.) as i32;
+            let offset = (start - origin) % step;
+            let count = (span as u32 + offset as u32).div_ceil(step as u32);
+            (start - offset, step, count)
         };
-        let width = tiles(area.w, sx);
-        let height = tiles(area.h, sy);
+        let (left, dx, width) = tiles(shape.0.x, area.x, area.w, sx);
+        let (top, dy, height) = tiles(shape.0.y, area.y, area.h, sy);
         let mut pixels = Vec::with_capacity((width * height) as usize);
-        let cells = Grid::new((width, height), (area.w as u32, area.h as u32));
         // Keep sums for one strip. Each row needs just one corner calculation.
         let mut columns: Vec<_> = (1..=width as i32)
-            .map(|x| (area.x + cells.x(x), [0u32; 4]))
+            .map(|x| (left + x * dx, [0u32; 4]))
             .collect();
         for y in 0..height as i32 {
-            for row in area.y + cells.y(y)..area.y + cells.y(y + 1) {
+            let start = top + y * dy;
+            for row in start.max(area.y)..(start + dy).min(area.y + area.h) {
                 let (mut left, right) = clip.masked(row, area.x, area.x + area.w, &[shape]);
                 let line = &self.pixels[row as usize * self.width as usize..];
                 for (edge, sums) in &mut columns {
@@ -635,7 +638,8 @@ impl Frame {
             height,
             pixels,
         };
-        self.linear(&source, area, &[shape], clip, |pixel, rgba| {
+        let dest = Rect::new(left, top, width as i32 * dx, height as i32 * dy);
+        self.linear(&source, dest, &[shape], clip, |pixel, rgba| {
             *pixel = opaque(rgba)
         });
         true

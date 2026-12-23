@@ -222,9 +222,14 @@ pub struct Surface {
     pub backdrop: Option<u32>,
     /// Select the dark values of authored colours and neutral roles.
     pub dark: bool,
-    /// Permit sampling this frame behind glass. Otherwise use the local canvas.
-    #[cfg(feature = "glass")]
-    pub glass: bool,
+}
+
+/// The backdrop under a glass box's tint and fill.
+#[cfg(feature = "glass")]
+#[derive(Clone, Copy)]
+pub enum Glass {
+    Canvas,
+    Filter,
 }
 
 /// Paint the current view into a CPU frame with the platform's label painter.
@@ -278,6 +283,13 @@ impl Label<'_> {
 }
 
 pub trait Native {
+    /// Return `Some(Glass::Filter)` to soften the current CPU frame or
+    /// `Some(Glass::Canvas)` when effects are off. `None` ignores the material.
+    #[cfg(feature = "glass")]
+    fn glass(&self) -> Option<Glass> {
+        None
+    }
+
     /// Mark focus on an authored face after its contents have reached the frame.
     fn focus(&self, frame: &mut Frame, rect: Rect, radii: Radii, clip: Clip, _palette: Palette) {
         frame.invert(rect, radii, clip);
@@ -616,19 +628,23 @@ fn node<'scene, const HARDWARE: bool>(
     // The corners of the node's own shape, and its padding edge if it has a border.
     let (mut radii, mut widths) = (SQUARE, [0; 4]);
     #[cfg(feature = "glass")]
-    if let Some((surface, material)) = from.surface.zip(meta).filter(|(_, m)| {
-        !HARDWARE
-            && !moving
-            && !delegated
-            && alpha == 255
-            && m.background_material.as_deref() == Some("glass")
-            && !navigation.transparent(id)
-    }) {
+    if let Some((material, glass)) = meta
+        .filter(|m| {
+            from.surface.is_some()
+                && !HARDWARE
+                && !moving
+                && !delegated
+                && alpha == 255
+                && m.background_material.as_deref() == Some("glass")
+                && !navigation.transparent(id)
+        })
+        .and_then(|m| native.glass().map(|glass| (m, glass)))
+    {
         // A material with no colour, border or corners has no paint row.
         let area = grid.rect(rect);
         let corners = grid.radii(fill.map_or(SQUARE, corners));
         let clip = grid.clip(from.clip);
-        if !surface.glass || !out.frame.glass((area, corners), clip, grid) {
+        if matches!(glass, Glass::Canvas) || !out.frame.glass((area, corners), clip, grid) {
             out.frame.fill(area, corners, clip, palette.canvas());
         }
         if let Some(tint) = material.glass_tint {

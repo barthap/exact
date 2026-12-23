@@ -372,7 +372,6 @@ mod native {
         let surface = Surface {
             backdrop: Some(host.find("base").unwrap()),
             dark: false,
-            ..Surface::default()
         };
         let frame = paint_native(&host.view(), surface, &mut labels).frame;
         labels.check().unwrap();
