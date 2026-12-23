@@ -240,6 +240,7 @@ pub(crate) struct Facts {
     dialog_arguments: Cell<Option<Box<Facts>>>,
     pub(crate) dialog_copies: OnceCell<Arc<[crate::projection::props::idref::ComponentCopy]>>,
     pub(crate) part_rules: RefCell<BTreeSet<String>>,
+    pub(crate) materials: RefCell<BTreeSet<String>>,
     pub(crate) dialog_row_ids: RefCell<BTreeMap<usize, String>>,
     pub(crate) dialog_row_handlers: RefCell<BTreeSet<u32>>,
     pub(crate) scoped_dialog: Cell<bool>,
@@ -258,10 +259,14 @@ pub(crate) struct Facts {
     pub(crate) expr_helpers: Cell<crate::expr::Helpers>,
     pub(crate) expr_finite: Cell<bool>,
     pub(crate) list_maximum: Cell<bool>,
+    pub(crate) scalar_decoder: Cell<bool>,
+    pub(crate) array_decoder: Cell<bool>,
     pub(crate) flat_view: Cell<bool>,
     pub(crate) outer_item_reads: RefCell<BTreeSet<(exact_plan::RegionsId, exact_plan::RegionsId)>>,
     pub(crate) route_inputs: BTreeSet<usize>,
     pub(crate) view_each: Cell<bool>,
+    /// All inline lists in a view share the same `each` signature.
+    pub(crate) each_prefix: Cell<bool>,
     pub(crate) compared_rows: RefCell<BTreeMap<usize, Vec<usize>>>,
     pub(crate) display_rows: RefCell<BTreeSet<usize>>,
     pub(crate) filtered_rows: Cell<bool>,
@@ -1004,16 +1009,23 @@ impl<'p> Plan<'p> {
     /// Whether a list's rows sit in a row of another list with no element between them. A list
     /// at the top of a call's children counts when the component shows them in a row.
     pub(crate) fn row_in_row(&self, id: RegionsId) -> bool {
-        let outer =
-            |region: &exact_plan::RegionsRow| region.arm.filter(|_| region.parent.is_none());
-        std::iter::successors(outer(self.region(id)), |arm| {
-            outer(self.region(self.arm(*arm).region))
-        })
-        .any(|arm| {
-            self.region(self.arm(arm).region).kind == RegionKind::Each
+        let mut region = self.region(id);
+        while let (None, Some(arm)) = (region.parent, region.arm) {
+            region = self.region(self.arm(arm).region);
+            if region.kind == RegionKind::Each
                 || self
                     .fill_call(arm)
                     .is_some_and(|call| self.fills_rows(call.def))
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub(crate) fn has_nested_rows(&self) -> bool {
+        self.regions.iter().enumerate().any(|(id, region)| {
+            region.kind == RegionKind::Each && self.row_in_row(RegionsId(id as u32))
         })
     }
 

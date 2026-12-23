@@ -1,4 +1,5 @@
 //! The asynchronous slice is held to Engine::deliver until LLP 1172.011 step 3a.
+use crate::control_emission::{choose, optional, pick};
 use crate::events::Template;
 pub(crate) use crate::expr::expr;
 use crate::expr::{lower, Scope};
@@ -200,28 +201,31 @@ pub(crate) fn adopts_by_key(plan: &Plan, development: bool) -> bool {
     !(development || crate::routes::enabled(plan) || transactional(plan))
 }
 
-/// The value of `k` for a published row where keys are not qualified. `view_arms` starts it again
-/// in each keyed row unless that row is directly in another, and a component factory adds its use.
+/// The patcher matches siblings by key. Only an intervening element gives a list its own scope.
 pub(crate) fn row_suffix<'a>(
     plan: &Plan,
-    start: String,
+    mut k: String,
     steps: impl IntoIterator<Item = SsrOccurrence<'a>>,
 ) -> String {
-    steps.into_iter().fold(start, |k, step| match step {
-        SsrOccurrence::Component(id) => format!("{k}:u{}", id.0),
-        SsrOccurrence::Row(region, key, ordinal) => {
-            let row = format!("r{}:{}:{ordinal}", region.0, row_key(key));
-            if plan.row_in_row(region) {
-                format!("{k}:{row}")
-            } else {
-                row
+    use std::fmt::Write;
+    for step in steps {
+        match step {
+            SsrOccurrence::Component(id) => write!(k, ":u{}", id.0).unwrap(),
+            SsrOccurrence::Row(region, key, ordinal) => {
+                if plan.row_in_row(region) {
+                    k.push(':');
+                } else {
+                    k.clear();
+                }
+                write!(k, "r{}:{}:{ordinal}", region.0, row_key(key)).unwrap();
             }
+            SsrOccurrence::Fill(shown) if crate::component_factories::row_fill(plan, &shown) => {
+                k = row_suffix(plan, k, shown);
+            }
+            SsrOccurrence::Fill(_) => {}
         }
-        SsrOccurrence::Fill(shown) if crate::component_factories::row_fill(plan, &shown) => {
-            row_suffix(plan, k, shown)
-        }
-        SsrOccurrence::Fill(_) => k,
-    })
+    }
+    k
 }
 
 pub(crate) fn key_expr(plan: &Plan, code: Code, scope: &Scope) -> Checked<String> {
@@ -272,6 +276,9 @@ pub(crate) fn view(
     scope.flat = plan.facts.flat_view.get();
     scope.instances = instances;
     scope.qualified_keys = repeat_keys_qualified(plan, instances, census.session_selection);
+    plan.facts
+        .each_prefix
+        .set(!scope.flat && !scope.qualified_keys && plan.has_nested_rows());
     let split = crate::routes::split::active(plan, census);
     scope.root_text =
         scope.flat && instances && !split && arm.is_none() && range_rows::root_text(plan);
@@ -561,11 +568,11 @@ impl<'a> NodeContext<'a> {
         let mut base = String::new();
         if pressable {
             attrs.push("type:\"button\"".into());
-            let reset = crate::projection::RESET;
+            let reset = props::pressable_reset(plan, id);
             base.push_str(if implied {
                 reset.strip_suffix("color:inherit;").unwrap()
             } else {
-                reset
+                &reset
             });
         }
         if demand.pin {
@@ -1024,19 +1031,12 @@ impl<'a> NodeContext<'a> {
                     } else {
                         "e.stopPropagation();"
                     };
-                    format!(
-                        "e=>{{{stop}{}{turn}}}",
-                        if control_result
-                            || matches!(
-                                h.event,
-                                EventKind::Reachstart | EventKind::Reachend | EventKind::Hover
-                            )
-                        {
-                            "return "
-                        } else {
-                            ""
-                        }
-                    )
+                    let answers = matches!(
+                        h.event,
+                        EventKind::Reachstart | EventKind::Reachend | EventKind::Hover
+                    );
+                    let result = pick(control_result || answers, "return ");
+                    format!("e=>{{{stop}{result}{turn}}}")
                 }
             };
             if captures_row {
@@ -1213,13 +1213,11 @@ impl<'a> NodeContext<'a> {
             let focus = crate::focus::row(plan, id);
             let media = crate::media::row_field(plan, &node, inner_scope)?;
             let native_view = crate::modules::view_row_field(plan, &node, inner_scope)?;
+            let namespace_field = optional(namespace == crate::projection::nodes::SVG, || {
+                props::artwork::namespace(namespace, &node, census.defer_art)
+            });
             let row = format!(
-                "{{tag:'{tag}'{}{},{fields},{content}{interaction}{event}{inert}{split_row}{scroll_frame}{choice}{pins}{pin}{window}{focus}{media}{native_view}}}",
-                if namespace == crate::projection::nodes::SVG {
-                    props::artwork::namespace(namespace, &node, census.defer_art)
-                } else {
-                    String::new()
-                },
+                "{{tag:'{tag}'{namespace_field}{},{fields},{content}{interaction}{event}{inert}{split_row}{scroll_frame}{choice}{pins}{pin}{window}{focus}{media}{native_view}}}",
                 ["", ",control:1", ",control:2"][control as usize]
             );
             let row = props::artwork::wrap(plan, &node, row);
@@ -1401,11 +1399,9 @@ pub(crate) fn script(plan: &Plan, page: &mut Page, census: &mut Census) -> Check
             .map(|a| expr(plan, plan.arg(a).expr))
             .collect::<Checked<Vec<_>>>()?;
         // An absent gate state is unevaluated; false is the engine's sleeping state.
-        let source = if extended || !plan.refusals.is_empty() {
+        let source = optional(extended || !plan.refusals.is_empty(), || {
             format!("source:{},", quote(plan.str(r.source)))
-        } else {
-            String::new()
-        };
+        });
         js.push_str(&format!("{{{source}value:{initial},pending:false,failed:false,failure:null,gate:{},decode:v=>{},{request}}},",crate::mutation::resource_gate(&gate,&initial),decode(plan,r.ty,&sources::selected(plan,fetch.pointer,"v"),extended.then(|| plan.str(r.name)))?));
         let key = format!("resource {id}");
         if !census.drops(&key) {
@@ -1474,11 +1470,7 @@ pub(crate) fn script(plan: &Plan, page: &mut Page, census: &mut Census) -> Check
         js.push_str(runtime);
     }
     if page.cold.actions() {
-        js.push_str(if turned {
-            "drain(verdict!=='Accepted');"
-        } else {
-            "drain();"
-        });
+        js.push_str(choose(turned, "drain(verdict!=='Accepted');", "drain();"));
     }
     js.push_str("})();</script>");
     census.handler_count(plan, census.emitted_handlers)?;

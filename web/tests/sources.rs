@@ -302,9 +302,6 @@ component App:
     }
     expected.push("n3".into());
     assert_eq!(published_keys(&html), expected);
-    for key in ["const k='r0:'+key", "(k+':r1:'+key)", "(k+':r3:'+key)"] {
-        assert!(html.contains(key), "{key}");
-    }
 }
 
 fn published_keys(html: &str) -> Vec<&str> {

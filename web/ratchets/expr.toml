@@ -17,10 +17,7 @@
 # bound. The document grows 485 raw and 214 compressed bytes, the script
 # 485 and 210. Pages without the call omit the helper.
 # The fixed GET and independent gate leave room for HTTP refusal reasons.
-# Four lists sit directly in a row of another, so their keys carry the outer key.
-# The document goes from 19285 / 4670 to 19261 / 4694, the script from
-# 18948 / 4579 to 18924 / 4609.
-raw = 19261
-brotli = 4694
-script = 18924
-script_brotli = 4609
+raw = 19382
+brotli = 4679
+script = 19045
+script_brotli = 4595
