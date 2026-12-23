@@ -606,3 +606,45 @@ test "absent":
         "{rows:?}"
     );
 }
+
+#[test]
+fn source_link_returns_a_browser_result_on_supported_hosts() {
+    let entry = br#"use openBrowser, BrowserResult from "@exact/in-app-browser"
+component App:
+  mutation reader as shape BrowserResult
+  derive done = match reader { case some(r) => r.dismissed, case none => false }
+  action read:
+    send reader = openBrowser(url="https://example.org/")
+  view:
+    column:
+      button "Source" press=read testId="source"
+      text (done ? "Dismissed" : failed(reader) ? "Failed" : "Ready") testId="status"
+"#;
+    let manifest = br#"{"app":{"id":"dev.exact.reader","name":"Reader"},"packages":["@exact/in-app-browser"]}"#;
+    let files = [("app.json", &manifest[..]), ("app.contract", &entry[..])];
+    for op in [
+        "exact check ios",
+        "exact check android",
+        "exact check macos",
+        "exact check web",
+    ] {
+        let (out, _) = run(op, &files);
+        assert_eq!(out.exit_code, 0, "{op}: {:?}", out.findings);
+    }
+    let tests = br#"test "Dismiss":
+  answer call "openBrowser" with {"dismissed":true}
+  tap "source"
+  expect text "status" == "Dismissed"
+"#;
+    let (out, _) = run(
+        "exact test",
+        &[files[0], files[1], ("app.test.contract", tests)],
+    );
+    assert_eq!(out.exit_code, 0, "{:?}", out.findings);
+    let (out, _) = run("exact check linux", &files);
+    assert!(
+        finding(&out, "[contract-module-target-unsupported]").is_some(),
+        "{:?}",
+        out.findings
+    );
+}

@@ -27,6 +27,7 @@ const BETA: &[(&str, &[Adapter])] = &[
     package!("background"),
     package!("clipboard"),
     package!("device"),
+    package!("in-app-browser"),
     package!("keyboard"),
     package!("local-auth"),
     package!("local-server"),
@@ -285,6 +286,11 @@ impl Modules {
         let mut runtime =
             crate::routes::select_template(include_str!("modules.js"), "local", local);
         runtime = crate::routes::select_template(&runtime, "files", files);
+        runtime = crate::routes::select_template(
+            &runtime,
+            "browser",
+            loaders.contains_key("in-app-browser"),
+        );
         runtime = crate::routes::select_template(&runtime, "named", account_named);
         runtime = crate::routes::select_template(&runtime, "login", account_sources);
         if local {
@@ -362,15 +368,17 @@ impl Modules {
             .map(|r| r.source)
             .chain(sends)
             .map(|id| plan.str(id))
-            .filter(|name| self.has_operation(name) && !self.is_local(plan, name))
+            .filter(|name| self.has_operation(name) && !self.uses_module_request(plan, name))
             .map(str::to_owned)
             .collect()
     }
 
-    pub(crate) fn is_local(&self, plan: &Plan, name: &str) -> bool {
-        self.ops
-            .get(name)
-            .is_some_and(|&i| plan.str(plan.modules[i].package).starts_with("local/"))
+    pub(crate) fn uses_module_request(&self, plan: &Plan, name: &str) -> bool {
+        self.ops.get(name).is_some_and(|&i| {
+            let package = plan.str(plan.modules[i].package);
+            package.starts_with("local/")
+                || package == exact_module_schema::local::browser::PACKAGE_ID
+        })
     }
 
     pub(crate) fn has_command(&self, name: &str) -> bool {
@@ -523,7 +531,9 @@ fn resolve_interface_provider(
 }
 
 pub(crate) fn resource(plan: &Plan, row: &ResourcesRow) -> bool {
-    plan.facts.modules.is_local(plan, plan.str(row.source))
+    plan.facts
+        .modules
+        .uses_module_request(plan, plan.str(row.source))
 }
 
 pub(crate) fn handler(

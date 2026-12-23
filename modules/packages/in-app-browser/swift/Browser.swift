@@ -1,0 +1,53 @@
+import ExactAppModules
+import ExactModules
+import Foundation
+
+#if os(macOS)
+  import AppKit
+#else
+  import SafariServices
+
+  @MainActor
+  private final class Dismissal: NSObject, @MainActor SFSafariViewControllerDelegate,
+    UIAdaptivePresentationControllerDelegate
+  {
+    let finish: () -> Void
+    init(_ finish: @escaping () -> Void) { self.finish = finish }
+
+    func safariViewControllerDidFinish(_ controller: SFSafariViewController) { finish() }
+    func presentationControllerDidDismiss(_ controller: UIPresentationController) { finish() }
+  }
+#endif
+
+final class ExactInAppBrowserModule: ExactModule {
+  func openBrowser(context call: CallContext, args: ExactInAppBrowser_OpenBrowserArgs) async throws
+    -> BrowserResult
+  {
+    guard args.url.utf8.count <= 4096, !args.url.contains("\\"),
+      args.url.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil,
+      let url = URL(string: args.url), let scheme = url.scheme?.lowercased(),
+      scheme == "http" || scheme == "https", url.host?.isEmpty == false
+    else { throw URLError(.badURL) }
+    let dismissed: Bool = try await context.present(call) { presenter, reply in
+      #if os(macOS)
+        guard NSWorkspace.shared.open(url) else { throw URLError(.cannotOpenFile) }
+        reply.send(false)
+        return {}
+      #else
+        let sheet = SFSafariViewController(url: url)
+        let dismissal = Dismissal { reply.send(true) }
+        sheet.delegate = dismissal
+        sheet.presentationController?.delegate = dismissal
+        presenter.present(sheet, animated: true)
+        guard sheet.presentingViewController != nil else {
+          throw ModuleCallError.busy(resource: "presentation")
+        }
+        // Both delegates are weak. The presentation lease retains them until retirement.
+        return { [weak sheet, dismissal] in
+          withExtendedLifetime(dismissal) { sheet?.dismiss(animated: false) }
+        }
+      #endif
+    }
+    return BrowserResult(dismissed: dismissed)
+  }
+}

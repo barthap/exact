@@ -1,4 +1,4 @@
-// The thirteen Beta packages' Web adapters in real browsers (LLP 1172.008 E7).
+// The Beta packages' Web adapters in real browsers (LLP 1172.008 E7).
 //
 // A loopback server serves each adapter as written, under `script-src 'self'` with no
 // `unsafe-eval`, to a page whose driver (`betapkg_web_browser/driver.mjs`) loads every adapter,
@@ -467,6 +467,63 @@ component App:
       }
       await page.close();
       expect(replies).toEqual([apple, google]);
+    });
+  } finally {
+    await browser.close();
+    rmSync(app, {recursive: true, force: true});
+  }
+}, 30000);
+
+test("published source links isolate the tab and answer when it closes", async () => {
+  const exact = tool(ROOT, "exact", ["-p", "exact-cli", "--bin", "exact"]);
+  const app = mkdtempSync(join(tmpdir(), "exact-reader-"));
+  const site = join(app, "site");
+  const browser = await suiteBrowser();
+  try {
+    writeFileSync(join(app, "app.json"), JSON.stringify({
+      app: {id: "dev.exact.reader", name: "Reader"}, packages: ["@exact/in-app-browser"],
+    }));
+    writeFileSync(join(app, "app.contract"), `use openBrowser, BrowserResult from "@exact/in-app-browser"
+component App:
+  mutation reader as shape BrowserResult
+  derive done = match reader { case some(r) => r.dismissed, case none => false }
+  action read(link: string):
+    send reader = openBrowser(url=link)
+  view:
+    column:
+      button "Invalid" press=read("file:///private")
+      button "Source" press=read("https://example.org/article")
+      text (done ? "Dismissed" : failed(reader) ? "Failed" : "Ready")
+`);
+    const result = Bun.spawnSync([exact, "--static-web", "build", app, "--out", site, "--json"]);
+    expect(result.exitCode, result.stdout.toString()).toBe(0);
+    writeFileSync(site + ".json", result.stdout);
+    await withStaticHandler(site, async origin => {
+      const page = await browser.newPage();
+      await page.context().route("https://example.org/article", route => route.fulfill({body: "Source"}));
+      await page.goto(origin);
+      await page.getByText("Invalid").click();
+      await page.getByText("Failed").waitFor();
+      expect(page.context().pages()).toHaveLength(1);
+      const popup = page.waitForEvent("popup");
+      await page.getByText("Source").click();
+      const tab = await popup;
+      await tab.waitForURL("https://example.org/article");
+      expect(await tab.evaluate(() => window.opener === null)).toBe(true);
+      expect(await page.getByText("Dismissed").count()).toBe(0);
+      await tab.close();
+      await page.getByText("Dismissed").waitFor();
+      // Browsers allow closing a detached tab that returned to the app's origin.
+      await page.context().route("https://example.org/article", route =>
+        route.fulfill({status: 302, headers: {location: origin}}));
+      const next = page.waitForEvent("popup");
+      await page.getByText("Source").click();
+      const pending = await next;
+      await pending.waitForURL(origin);
+      const closed = pending.waitForEvent("close");
+      await page.reload();
+      await closed;
+      await page.close();
     });
   } finally {
     await browser.close();

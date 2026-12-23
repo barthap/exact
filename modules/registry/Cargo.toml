@@ -16,11 +16,12 @@ exact-module-schema = { path = "../schema" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
-# Locked 13 first-party Beta @exact/* packages (LLP 1209.003 D1)
+# Locked 14 first-party Beta @exact/* packages (LLP 1209.003 D1)
 exact-pkg-auth-session = { path = "../packages/auth-session" }
 exact-pkg-background = { path = "../packages/background" }
 exact-pkg-clipboard = { path = "../packages/clipboard" }
 exact-pkg-device = { path = "../packages/device" }
+exact-pkg-in-app-browser = { path = "../packages/in-app-browser" }
 exact-pkg-keyboard = { path = "../packages/keyboard" }
 exact-pkg-local-auth = { path = "../packages/local-auth" }
 exact-pkg-local-server = { path = "../packages/local-server" }
