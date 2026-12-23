@@ -10,7 +10,10 @@ use crate::frame::{faded, inner, pixel, Clip, Frame, Grid, Picture, Radii, Rect,
 use crate::navigation::Navigation;
 use exact_core_engine::TerminalCompanion;
 use exact_scene::scroll_rows::ScrollRows;
-use exact_scene::text::WhiteSpace::{self, Nowrap, Pre};
+use exact_scene::text::{
+    line_offer,
+    WhiteSpace::{self, Nowrap, Pre},
+};
 use exact_scene::{flag, state, Authored, ClipRect, Font, Heading, Kind, Paint, PaintOrder};
 use exact_scene::{Snapshot, Text, TextColour, TextStyle};
 use std::collections::HashMap;
@@ -253,10 +256,11 @@ fn paint_surface(view: &View<'_>, surface: Option<Surface>, native: &mut impl Na
     )
 }
 
-/// The whole pixels in which layout measured a label of `width`. Its snapped edges can be a pixel
-/// nearer or farther apart, depending on where the label starts.
-pub fn content_width(width: f32, [_, right, _, left]: [f32; 4]) -> u32 {
-    font::pixels(width - left - right)
+/// The whole pixels in which layout measured the lines of a label `width` pixels wide. Its
+/// snapped edges can be a pixel nearer or farther apart, depending on where the label starts.
+fn content_width(width: f32, [_, right, _, left]: [f32; 4]) -> u32 {
+    let units = (width - left - right) * 64.;
+    font::pixels(line_offer(units.round() as i32) as f32 / 64.)
 }
 
 /// The current label in paint order. Button titles follow their background

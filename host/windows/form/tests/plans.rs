@@ -51,28 +51,43 @@ fn seeded_form_paragraph_keeps_the_measured_break_policy() {
 
 #[test]
 fn seeded_form_labels_reserve_the_lines_they_paint() {
-    let long = LETTER
-        .replace("Weekend plans", &"W".repeat(78))
-        .replace(r#" height="2rem""#, "");
-    let summary = |styles: &str| {
-        let src = long.replace("text subject", &format!("text subject {styles}"));
+    let subject = |text: &str, styles: &str| {
+        let src = LETTER
+            .replace("Weekend plans", text)
+            .replace(r#" height="2rem""#, "")
+            .replace("text subject", &format!("text subject {styles}"));
         let mut page = load(&src).unwrap().stage().unwrap();
         page.labels.swap_remove(1)
     };
-    let one = summary("");
-    for space in ["normal", "pre-line", "nowrap"] {
-        for policy in ["break-word", "anywhere"] {
-            let label = summary(&format!(
-                r#"white-space="{space}" overflow-wrap="{policy}""#
-            ));
-            assert!(!label.wrap && !label.break_words);
-            assert_eq!(label.area, one.area, "{space} {policy}");
+    let one = subject("W", "");
+    // Both are wider than the window.
+    let long = "W".repeat(156);
+    for text in [&long, &"WWWWW ".repeat(26)] {
+        for space in ["normal", "pre-line", "nowrap"] {
+            for policy in ["break-word", "anywhere"] {
+                let label = subject(
+                    text,
+                    &format!(r#"white-space="{space}" overflow-wrap="{policy}""#),
+                );
+                assert!(!label.wrap && !label.break_words);
+                assert_eq!(label.area, one.area, "{space} {policy}");
+            }
         }
     }
+    // Snap the edges of the content box. Rounding each inset would take a pixel from the first
+    // label, and lines break at the measured width even where the snapped box is narrower.
+    for (styles, area, width) in [
+        (r#"width=100 padding="0px 0.5px 0px 0px""#, 100, 100),
+        (r#"width=99.5 margin="0px 0px 0px 0.5px""#, 99, 100),
+    ] {
+        let label = subject("W", &format!(r#"box-sizing="border-box" {styles}"#));
+        assert_eq!((label.area.w, label.width), (area, width), "{styles}");
+    }
     let paragraph = |inset: &str| {
-        summary(&format!(
-            r#"white-space="pre-wrap" overflow-wrap="break-word" {inset}="0px 60px""#
-        ))
+        subject(
+            &long,
+            &format!(r#"white-space="pre-wrap" overflow-wrap="break-word" {inset}="0px 60px""#),
+        )
     };
     let (padded, narrow) = (paragraph("padding"), paragraph("margin"));
     assert!(narrow.area.h > one.area.h && narrow.area.x == one.area.x + 60);

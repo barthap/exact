@@ -94,10 +94,12 @@ fn seeded_emergency_wrap_matches_line_breaks_and_the_following_row() {
 fn seeded_fractional_boxes_break_where_layout_measured() {
     let five = exact_linux::font::width("wwwww") as f32;
     // Between snapped edges, the first box is a pixel narrower than the width layout
-    // offers and the second a pixel wider.
+    // offers and the second a pixel wider. The last one reaches five letters only with the
+    // sixty-fourth of a pixel that layout adds.
     for (left, width, lines) in [
         (0.5, five - 0.5, "wwwww\\nwwwww"),
         (0.4, five - 0.6, "wwww\\nwwww\\nww"),
+        (0.25, five - 0.515625, "wwwww\\nwwwww"),
     ] {
         let render = |text, space, policy| {
             let source = format!(

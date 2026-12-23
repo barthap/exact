@@ -7,15 +7,15 @@ mod document;
 #[path = "../tests/edits/mod.rs"]
 mod edits;
 pub use admit::{AppPlan, FormPlan};
-use display::{Host, Painted, Rect};
+use display::{paint, Frame, Host, Painted, Rect};
 #[cfg(feature = "note-search")]
 pub use document::SelectedNote;
 #[cfg(feature = "documents")]
 pub use document::LIMIT as DOCUMENT_BYTES;
 use exact_scene::{
     flag,
-    text::{Measurement, StyledPlatform, WhiteSpace},
-    Font, Kind, Metrics, Text,
+    text::{AxisOffer, Measurement, StyledPlatform, WhiteSpace},
+    Font, Kind, Metrics,
 };
 use exact_windows_editor::{Edit, Field};
 use std::sync::Arc;
@@ -88,20 +88,51 @@ struct Mount {
     initial: Arc<str>,
 }
 
-/// Only a `pre-wrap` label is painted as a paragraph. The others keep one line, so do not
-/// reserve space for the lines that emergency breaks would add.
-struct Breaks(Box<dyn StyledPlatform>);
+/// Only a `pre-wrap` label is painted as a paragraph. The others keep one line, so reserve one.
+struct Lines<T>(T);
 
-impl StyledPlatform for Breaks {
+impl<T: StyledPlatform> StyledPlatform for Lines<T> {
+    fn measure_field(&self, request: &Measurement<'_>) -> Metrics {
+        self.0.measure_field(request)
+    }
+
     fn measure(&self, request: &Measurement<'_>) -> Metrics {
         let mut paragraph = request.paragraph;
         if paragraph.white_space != WhiteSpace::PreWrap {
             paragraph.overflow_wrap = Default::default();
+            // A row can still shrink the label to its longest word.
+            if !matches!(request.width, AxisOffer::MinContent) {
+                paragraph.white_space = WhiteSpace::Nowrap;
+            }
         }
         self.0.measure(&Measurement {
             paragraph,
             ..*request
         })
+    }
+}
+
+/// Take the controls from the paint walk, and each label in the content box it is painted in.
+struct Faces<C, L>(C, L);
+
+impl<C, L> paint::Native for Faces<C, L>
+where
+    C: FnMut(u32, Kind, Rect) -> bool,
+    L: FnMut(paint::Label<'_>),
+{
+    fn delegate(&mut self, node: u32, kind: Kind, area: Rect) -> bool {
+        (self.0)(node, kind, area)
+    }
+
+    fn label(
+        &mut self,
+        _: &paint::View<'_>,
+        _: &mut Frame,
+        label: paint::Label<'_>,
+        _: &mut Option<&mut Vec<paint::Quad>>,
+    ) -> bool {
+        (self.1)(label);
+        true
     }
 }
 
@@ -129,10 +160,10 @@ impl FormPlan {
         #[cfg(windows)]
         let measure = exact_windows::LabelMeasurer::new().map_err(|e| e.to_string())?;
         #[cfg(windows)]
-        let labels = Box::new(measure.clone());
+        let labels = measure.clone();
         #[cfg(not(windows))]
-        let labels = display::font::platform(&self.plan)?;
-        let labels = Box::new(Breaks(labels));
+        let labels = display::font::platform(&self.plan).map(|_| display::font::Measurer)?;
+        let labels = Box::new(Lines(labels));
         let host = FormHost::boot_measured(self.plan, url, (), (), size, admit::LINKS, labels)?;
         // The engine has evaluated every root slot, even for fields in hidden branches.
         for name in self.computed_inputs {
@@ -397,7 +428,7 @@ impl Form {
         let mut labels = Vec::new();
         let mut buttons = Vec::new();
         let mut mounts = self.fields.iter();
-        let painted = self.host.stage_with(|node, kind, area| {
+        let controls = |node, kind, area| {
             match kind {
                 Kind::Button => buttons.push(Button {
                     id: ButtonId {
@@ -422,48 +453,45 @@ impl Form {
                     face.colors = self.host.dark_field_colors(node);
                     fields.push(face);
                 }
-                Kind::Text => {
-                    if let Some((_, text)) = snap.row::<Text>(node) {
-                        let size = snap.row::<Font>(node).map_or(16., |(f, _)| f.size);
-                        let palette = self.host.palette_at(node);
-                        let color = palette
-                            .text_ink(snap, node)
-                            .unwrap_or_else(|| palette.pick([0x000000ff, 0xffffffff]));
-                        let meta = self.host.companion().node(node);
-                        // Only pre-wrap opts into paragraphs. Live summaries keep one line.
-                        let (space, split) = display::font::ParagraphFacts::wrapping(meta);
-                        let wrap = space == WhiteSpace::PreWrap;
-                        let insets = self.host.companion().insets.get(&node);
-                        let insets = insets.copied().unwrap_or_default();
-                        let weight = if wrap {
-                            meta.and_then(|m| m.paragraph)
-                                .map(|p| p.weight)
-                                .filter(|w| *w != 0)
-                                .unwrap_or(400)
-                        } else if size >= 18. {
-                            600
-                        } else {
-                            400
-                        };
-                        labels.push(Label {
-                            weight,
-                            wrap,
-                            break_words: wrap && split,
-                            area: area.inset(insets.map(|v| v.round() as i32)),
-                            width: display::paint::content_width(
-                                snap.item(node).unwrap().node.width,
-                                insets,
-                            ),
-                            text: text.clone(),
-                            size,
-                            color,
-                        });
-                    }
-                }
                 _ => return false,
             }
             true
-        });
+        };
+        let texts = |label: paint::Label<'_>| {
+            let node = label.id;
+            let size = snap.row::<Font>(node).map_or(16., |(f, _)| f.size);
+            let palette = self.host.palette_at(node);
+            let color = palette
+                .text_ink(snap, node)
+                .unwrap_or_else(|| palette.pick([0x000000ff, 0xffffffff]));
+            // Only pre-wrap opts into paragraphs. Live summaries keep one line.
+            let wrap = label.white_space == WhiteSpace::PreWrap;
+            let weight = if wrap {
+                let meta = self.host.companion().node(node);
+                meta.and_then(|m| m.paragraph)
+                    .map(|p| p.weight)
+                    .filter(|w| *w != 0)
+                    .unwrap_or(400)
+            } else if size >= 18. {
+                600
+            } else {
+                400
+            };
+            labels.push(Label {
+                weight,
+                wrap,
+                break_words: wrap && label.break_words,
+                area: label.rect,
+                width: label.width,
+                text: label.text.to_owned(),
+                size,
+                color,
+            });
+        };
+        let mut faces = Faces(controls, texts);
+        let painted = self
+            .host
+            .stage_native(Vec::new(), &mut faces, |_| Default::default());
         if fields.len() != self.fields.len()
             || fields.iter().zip(&self.fields).any(|(f, m)| {
                 f.field != m.field

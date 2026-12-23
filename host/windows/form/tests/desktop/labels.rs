@@ -198,7 +198,7 @@ fn check_reservation(source: &str) -> Result<()> {
                 DWRITE_WORD_WRAPPING_WHOLE_WORD
             })?;
             let chars: Vec<_> = item.text.encode_utf16().collect();
-            let layout = factory.CreateTextLayout(&chars, &format, item.area.w as f32, 4096.)?;
+            let layout = factory.CreateTextLayout(&chars, &format, item.width as f32, 4096.)?;
             let mut metrics = DWRITE_TEXT_METRICS::default();
             layout.GetMetrics(&mut metrics)?;
             assert!(item.wrap);
