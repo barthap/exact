@@ -423,7 +423,7 @@ pub(super) fn regions(
                         if scope.qualified_keys {
                             format!("{call}((parentKey)=>{{const k=JSON.stringify([...JSON.parse(parentKey||'[]'),[{id},key]]);return {a}}})(k))")
                         } else if super::adopts_by_key(plan, census.development) && crate::viewport_list::nested_each(plan, id) {
-                            format!("{call}(k=>{a})(k+'r{id}:'+key))")
+                            format!("{call}(k=>{a})(k+':'+key))")
                         } else {
                             format!("{call}{{const k='r{id}:'+key;return {a}}})")
                         }

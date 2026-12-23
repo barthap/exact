@@ -213,8 +213,9 @@ pub(crate) fn row_suffix<'a>(
             SsrOccurrence::Row(region, key, ordinal) => {
                 if !crate::viewport_list::nested_each(plan, region.0 as usize) {
                     suffix.clear();
+                    write!(suffix, "r{}", region.0).unwrap();
                 }
-                write!(suffix, "r{}:{}:{ordinal}", region.0, row_key(key))
+                write!(suffix, ":{}:{ordinal}", row_key(key))
             }
         }
         .unwrap();
