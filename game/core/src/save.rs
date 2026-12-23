@@ -42,7 +42,7 @@ const COMPACT: u8 = 2;
 #[cfg_attr(not(all(target_arch = "wasm32", not(debug_assertions))), derive(Debug))]
 pub enum LoadError {
     /// A content initialiser or a pending content edit was refused, or a saved type
-    /// has another shape in this build and the refusal names its field.
+    /// has changed in this build and the refusal names it.
     Content(crate::data::refusal::Fragment),
     #[doc = "The bytes are not a save of this engine."]
     NotASave,
@@ -91,26 +91,39 @@ pub enum LoadError {
     Links { entity: Entity, rule: LinkRule },
 }
 
-/// Checks a saved shape against the build's, as [`Shape::evolved`] does. A build
-/// that has names refuses a changed shape by its type and field; a delivery, which
-/// has none, by the type's id.
+/// Checks a saved shape against the build's, as [`Shape::evolved`] does, and names
+/// what it refuses.
 fn evolved(saved: &Shape, now: &Shape, id: u64, wire: &mut Wire) -> Result<(), LoadError> {
-    saved.evolved(now, id, wire).map_err(|error| {
-        if cfg!(all(target_arch = "wasm32", not(debug_assertions)))
-            || !matches!(error, DecodeError::Reshaped { .. })
-        {
-            return error.into();
+    let checked = saved.evolved(now, id, wire);
+    checked.map_err(|error| named(error, saved, now))
+}
+
+/// Why a value saved as `saved` does not load as `now`, the build's shape. A build
+/// that has names refuses a changed type by its name and field; a delivery, which has
+/// none, by the type's id.
+fn named(error: DecodeError, saved: &Shape, now: &Shape) -> LoadError {
+    if cfg!(all(target_arch = "wasm32", not(debug_assertions))) {
+        return error.into();
+    }
+    let at = match error {
+        DecodeError::Reshaped { .. } => saved.reshaped(now, None),
+        DecodeError::MissingField { ty, tag } | DecodeError::UnknownField { ty, tag } => {
+            saved.reshaped(now, Some((ty, tag)))
         }
-        let Some(at) = saved.reshaped(now, None) else {
-            return error.into();
-        };
-        let fix = if at.grew {
-            "put a new field last and mark it `#[data(default)]`; for any other change, register a migration"
-        } else {
-            "register a migration"
-        };
-        LoadError::Content(crate::content::reshaped(at.ty, at.field, at.tag, fix))
-    })
+        _ => None,
+    };
+    let Some(at) = at else {
+        return error.into();
+    };
+    if matches!(error, DecodeError::UnknownField { .. }) {
+        return LoadError::Content(crate::content::unknown_field(at.ty, at.field));
+    }
+    let fix = if at.grew {
+        "put a new field last and mark the new field `#[data(default)]`; for any other change, register a migration"
+    } else {
+        "register a migration"
+    };
+    LoadError::Content(crate::content::reshaped(at.ty, at.field, at.tag, fix))
 }
 
 impl From<DecodeError> for LoadError {
@@ -740,7 +753,8 @@ impl Sim {
                 .expect("a saved column");
             evolved(entry.shape(), &current, entry.id, &mut wire)?;
             let r = &mut Reader::evolving(rows, &wire);
-            world.store.decode_column(&mut loaded, slot, r)?;
+            let read = world.store.decode_column(&mut loaded, slot, r);
+            read.map_err(|e| named(e, entry.shape(), &current))?;
             r.finish()?;
             if entry.id == <crate::hier::Links as Component>::ID {
                 relation = crate::hier::relation(&world, &mut Reader::evolving(rows, &wire))?;
@@ -768,7 +782,8 @@ impl Sim {
             evolved(entry.shape(), &current, entry.id, &mut wire)?;
             let r = &mut Reader::evolving(value, &wire);
             if r.bool()? {
-                let value = (schema.resources[slot].decode)(r)?;
+                let value = (schema.resources[slot].decode)(r);
+                let value = value.map_err(|e| named(e, entry.shape(), &current))?;
                 let revision = world.store.mark();
                 world.resources.set(slot, value, revision);
             }
@@ -843,9 +858,11 @@ impl Sim {
             }
         }
         let mut wire = Wire::default();
-        evolved(&p.args_shape, &(calls.args_shape)(), 0, &mut wire)?;
-        let args = (calls.args)(p.args, &wire)?;
-        let content_args = (calls.args)(p.content_args, &wire)?;
+        let args_shape = (calls.args_shape)();
+        evolved(&p.args_shape, &args_shape, 0, &mut wire)?;
+        let refused = |e| named(e, &p.args_shape, &args_shape);
+        let args = (calls.args)(p.args, &wire).map_err(refused)?;
+        let content_args = (calls.args)(p.content_args, &wire).map_err(refused)?;
         #[cfg(debug_assertions)]
         let content_args =
             if schema.registration.content_fault == Some(crate::ContentFault::CurrentArgsOnLoad) {
@@ -920,7 +937,8 @@ impl Sim {
         }
         let keep = sim.world.store.work().fault(Fault::KeepQueuedArguments);
         for queued in pending.arguments() {
-            let args = settle_queued(calls, queued, &wire, !keep && !wire.is_empty())?;
+            let args =
+                settle_queued(calls, queued, &wire, !keep && !wire.is_empty()).map_err(refused)?;
             sim.queued
                 .push((crate::Tick(0), args.clone(), sim.pause_value(&*args)));
         }

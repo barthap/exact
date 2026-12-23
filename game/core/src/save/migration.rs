@@ -434,6 +434,15 @@ impl<'a> Plan<'a> {
         }
         Ok(wire)
     }
+    /// Why a row was refused. With no step, only its conversion to the build's shape
+    /// can refuse it by a field, which is named. A step also reads its own source type,
+    /// which can share an id with the build's, so its refusal keeps the id.
+    fn refused(&self, error: DecodeError) -> LoadError {
+        match &self.convert {
+            Some(saved) if self.steps.is_empty() => named(error, saved, &self.now),
+            _ => error.into(),
+        }
+    }
     fn row<const REPORT: bool>(
         &self,
         r: &mut Reader,
@@ -738,7 +747,8 @@ fn prepare<const REPORT: bool>(
     let queued_wire = args.finish::<REPORT>((calls.args_shape)())?;
     let mut argument = |bytes: &[u8]| -> Result<Vec<u8>, LoadError> {
         let (mut r, mut w) = (Reader::new(bytes), Writer::new());
-        if !args.row::<REPORT>(&mut r, &mut w, report)? {
+        let kept = args.row::<REPORT>(&mut r, &mut w, report);
+        if !kept.map_err(|e| args.refused(e))? {
             return Err(DecodeError::Reshaped { ty: args.id }.into());
         }
         r.finish()?;
@@ -838,10 +848,14 @@ fn prepare<const REPORT: bool>(
             let mut value = if column {
                 exact_game_store::Column::rewrite_saved(bytes, &allocator, |r, w| {
                     plan.row::<REPORT>(r, w, report)
-                })?
+                })
+                .map_err(|e| plan.refused(e))?
             } else {
                 let (mut r, mut w, mut value) = (Reader::new(bytes), Writer::new(), Writer::new());
-                let present = r.bool()? && plan.row::<REPORT>(&mut r, &mut value, report)?;
+                let present = r.bool()?
+                    && plan
+                        .row::<REPORT>(&mut r, &mut value, report)
+                        .map_err(|e| plan.refused(e))?;
                 r.finish()?;
                 w.bool(present);
                 w.raw(value.as_bytes());

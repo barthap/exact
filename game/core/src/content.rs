@@ -622,6 +622,7 @@ refusals! {
     wrong_args(resource_id: u64, resource: &'static str) = "E0497": "content resource `{resource}` has a maker for another argument type; use the game's `Args` in `computed`";
     layout_conflict(name: &'static str, first: String, second: String) = "E0146": "two types named `{name}` have different layouts, at `{first}` and `{second}`; give one a `#[data(name = \"…\")]` of its own";
     reshaped(ty: &'static str, field: String, tag: u32, fix: &'static str) = "E0147": "`{ty}` was saved in a shape it no longer has: field `{field}` (tag {tag}) is the first the save does not fit; {fix}";
+    unknown_field(ty: &'static str, field: String) = "E0148": "`{ty}` has no field tag `{field}` in this build, but the save holds one; keep each saved field and variant in its place, or register a migration";
 }
 
 pub(crate) fn display(error: &Fragment, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
