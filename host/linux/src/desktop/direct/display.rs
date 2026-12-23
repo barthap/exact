@@ -39,6 +39,31 @@ pub(super) enum Input {
     TouchCancel,
 }
 
+pub(super) struct Contact {
+    down: (f32, f32),
+    last: (f32, f32),
+    dragging: bool,
+}
+
+impl Contact {
+    fn new(x: f32, y: f32) -> Self {
+        Self {
+            down: (x, y),
+            last: (x, y),
+            dragging: false,
+        }
+    }
+    fn motion(&mut self, x: f32, y: f32) -> Option<f32> {
+        let (_, old) = std::mem::replace(&mut self.last, (x, y));
+        if self.dragging {
+            return Some(old - y);
+        }
+        let (dx, dy) = (x - self.down.0, y - self.down.1);
+        self.dragging = dx.hypot(dy) > crate::TOUCH_SLOP;
+        self.dragging.then_some(-dy)
+    }
+}
+
 /// A third slot lets one input frame follow a pending commit without reusing busy storage.
 struct Buffers {
     edit: u64,
@@ -49,7 +74,7 @@ struct Buffers {
     each: [(wl_buffer::WlBuffer, bool); 3],
 }
 
-type Footprint = (usize, u64, Rect);
+type Footprint = ((usize, u64, (u32, u32)), Rect);
 fn span(a: Rect, b: Rect) -> Rect {
     let (x, y) = (a.x.min(b.x), a.y.min(b.y));
     Rect::new(
@@ -59,10 +84,13 @@ fn span(a: Rect, b: Rect) -> Rect {
         (a.y + a.h).max(b.y + b.h) - y,
     )
 }
-fn redraw(last: Option<Footprint>, next: Option<Footprint>) -> Option<Rect> {
-    let (page, bg, old) = last?;
-    let (free, revision, new) = next?;
-    (page == free && bg == revision).then(|| span(old, new))
+fn redraw(last: Option<Footprint>, next: Option<Footprint>, size: (u32, u32)) -> Option<Rect> {
+    let (before, old) = last?;
+    let (key @ (_, _, view), new) = next?;
+    let area = (before == key).then(|| span(old, new))?;
+    // Grid rounds to the nearest pixel. Include both sides of a scaled edge.
+    let pixels = crate::frame::Grid::new(view, size).rect(area);
+    Some(pixels.inset([-i32::from(view != size); 4]))
 }
 
 fn controls(views: &[super::Placed], header: Rect) -> Option<Rect> {
@@ -77,12 +105,10 @@ fn controls(views: &[super::Placed], header: Rect) -> Option<Rect> {
 impl Model {
     // Every control, including focus and scroll indicators, paints inside its clip.
     fn footprint(&self, page: usize) -> Option<Footprint> {
-        if self.first.is_some() || self.scale != ONE {
-            return None;
-        }
         let header = Rect::new(0, 0, self.viewport.0 as i32, self.bar_height());
+        let key = (page, self.ground_revision, self.viewport);
         let area = controls(&self.placed, header)?;
-        Some((page, self.ground_revision, area))
+        self.first.is_none().then_some((key, area))
     }
 }
 
@@ -93,9 +119,18 @@ struct Output {
     /// A frame is with the compositor, which has not yet asked for the next.
     waiting: usize,
     urgent: bool,
+    parallel: bool,
 }
 
 impl Output {
+    // The first worker frame replaces the parallel opening. Let the next
+    // input draw without waiting for either of those two submissions.
+    fn request_frame(&mut self, opening: bool) -> bool {
+        let pace = !self.parallel && self.waiting < 2;
+        self.parallel &= opening;
+        pace
+    }
+
     // Only combine focus with activation when the entire click arrived together.
     fn defer_focus(&self, click: bool, configure: bool, reply: bool) -> bool {
         click && self.waiting == 0 && !self.urgent && !configure && !reply
@@ -148,6 +183,7 @@ pub(super) fn run(
         viewport,
         waiting: 0,
         urgent: false,
+        parallel: host.first.as_ref().is_some_and(|f| f.table.live),
     };
     let mut state = Surface::open(&host.name, app_id, shell, surface, output, &handle);
 
@@ -177,19 +213,14 @@ pub(super) fn run(
             m.sync(host.editor.as_mut());
         }
         queue.flush().map_err(wire::lost)?;
-        let deadline = state
-            .held
-            .map(|(_, at)| at)
+        let repeat = state.held.map(|(_, at)| at);
+        let deadlines = [repeat, host.access_deadline(), focus_until]
             .into_iter()
-            .chain(host.access_deadline())
-            .chain(focus_until)
-            .min();
+            .flatten();
         #[cfg(feature = "wayland-fields")]
-        let deadline = deadline
-            .into_iter()
-            .chain(state.output.clipboard.as_ref().and_then(|c| c.deadline()))
-            .min();
-        let wait = deadline
+        let deadlines = deadlines.chain(state.output.clipboard.as_ref().and_then(|c| c.deadline()));
+        let wait = deadlines
+            .min()
             .map(|at| at.saturating_duration_since(Instant::now()).try_into())
             .transpose()
             .map_err(wire::lost)?;
@@ -215,6 +246,12 @@ pub(super) fn run(
             match event {
                 Input::Resize(w, h) => host.resize(w, h, host.scale)?,
                 Input::Scale(scale) => host.resize(0, 0, scale)?,
+                // A finger owns the press and the scroll thumb until it lifts.
+                Input::PointerDown(..)
+                | Input::PointerUp(..)
+                | Input::PointerMove(..)
+                | Input::PointerLeave
+                    if host.touch.is_some() => {}
                 Input::PointerDown(x, y) => {
                     pressed = !host.dirty;
                     host.press(x, y, true);
@@ -273,23 +310,30 @@ pub(super) fn run(
                     host.window_focus(active);
                 }
                 Input::TouchDown(id, x, y) if host.touch.is_none() => {
-                    host.touch = Some((id, x, y));
+                    host.touch = Some((id, Contact::new(x, y)));
                     host.press(x, y, true);
                 }
-                Input::TouchMove(id, x, y) if host.touch.is_some_and(|t| t.0 == id) => {
-                    let (_, _, old) = host.touch.replace((id, x, y)).unwrap();
-                    if (y - old).abs() > 1. || host.held.is_none() {
+                Input::TouchMove(id, x, y) => {
+                    let Some((_, touch)) = host.touch.as_mut().filter(|t| t.0 == id) else {
+                        continue;
+                    };
+                    if host.thumb.is_some() {
+                        host.drag_thumb(y);
+                    } else if let Some(dy) = touch.motion(x, y) {
+                        let (x, y) = touch.down;
                         host.held = None;
-                        host.scroll_by(x, y, old - y, true);
+                        host.scroll_by(x, y, dy, true);
                     }
                 }
-                Input::TouchUp(id) if host.touch.is_some_and(|t| t.0 == id) => {
-                    let (_, x, y) = host.touch.take().unwrap();
-                    host.press(x, y, false);
+                Input::TouchUp(id) => {
+                    if let Some((_, touch)) = host.touch.take_if(|t| t.0 == id) {
+                        host.press(touch.down.0, touch.down.1, false);
+                    }
                 }
                 Input::TouchCancel => {
                     host.touch = None;
                     host.held = None;
+                    host.thumb = None;
                 }
                 _ => {}
             }
@@ -384,7 +428,7 @@ impl Surface {
         });
         let next = host.footprint(free);
         let full = Rect::new(0, 0, size.0 as i32, size.1 as i32);
-        let damage = redraw(buffers.controls, next)
+        let damage = redraw(buffers.controls, next, size)
             .map(|r| r.intersect(full))
             .filter(|r| !r.is_empty() && *r != full);
         buffers.last = host.write(page, prior, damage)?.map(|top| (free, top));
@@ -399,7 +443,7 @@ impl Surface {
         self.surface.attach(Some(&buffers.each[free].0), 0, 0);
         let r = damage.unwrap_or(full);
         self.surface.damage_buffer(r.x, r.y, r.w, r.h);
-        if self.output.waiting < 2 {
+        if self.output.request_frame(host.first.is_some()) {
             self.surface.frame(handle, ());
             self.output.waiting += 1;
         }

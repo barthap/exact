@@ -128,7 +128,7 @@ macro_rules! apple_tool {
     };
 }
 
-fn resolve(path: &Path) -> Result<PathBuf, String> {
+pub(super) fn resolve(path: &Path) -> Result<PathBuf, String> {
     path.canonicalize()
         .map_err(|e| format!("resolve {}: {e}", path.display()))
 }
@@ -201,9 +201,11 @@ fn host_sources(s: &SelectedPlan, work: &Path, calls: bool) -> Vec<PathBuf> {
     // Swift can ignore the AppKit version in DragLinks and TabStrip after an unversioned
     // canImport(AppKit) in Scene.swift or a package.
     sources.extend([work.join("Links.swift"), work.join("Scene.swift")]);
+    sources.extend(calls.then(|| ws.join("apple/native-views/AppWorker.swift")));
     let chrome = s.has_window_registry();
     let shadow = s.box_shadow && s.native_hints;
-    let rules = chrome || s.has_menu_host() || s.field || s.field_keys;
+    let menus = s.has_menu_host();
+    let rules = chrome || menus || s.field || s.field_keys;
     sources.extend(rules.then(|| dir.join("WorkspaceRules.swift")));
     sources.extend(s.workspace.then(|| work.join("Workspace.swift")));
     for (enabled, name) in [
@@ -214,8 +216,8 @@ fn host_sources(s: &SelectedPlan, work: &Path, calls: bool) -> Vec<PathBuf> {
         (s.scroll, "RowRecycle"),
         (s.router, "Router"),
         (s.dialogs, "Dialogs"),
-        (s.has_menu_host(), "Menus"),
-        (s.has_menu_host() && !s.menu_shortcuts, "NoMenuShortcuts"),
+        (menus, "Menus"),
+        (menus && !s.menu_shortcuts, "NoMenuShortcuts"),
         (s.form_controls && s.native_hints, "FormControls"),
         (shadow, "BoxShadow"),
         (chrome, "Chrome"),
@@ -505,10 +507,9 @@ impl PresentedApp {
         let write = |name: &str, bytes: &[u8]| {
             fs::write(dir.join(name), bytes).map_err(|e| format!("write {name}: {e}"))
         };
-        if let Some(envelope) = &self.origin_envelope {
-            write("origin.plan", envelope)?;
-        } else {
-            write("plan.bin", &self.plan_bytes)?;
+        match &self.origin_envelope {
+            Some(envelope) => write("origin.plan", envelope)?,
+            None => write("plan.bin", &self.plan_bytes)?,
         }
         if vectors {
             let bytes = exact_vector::bake_uikit(&self.plan)
@@ -542,11 +543,7 @@ pub fn record_signing_plan(
     blockers: &mut Vec<String>,
 ) -> Result<Option<&'static str>, String> {
     // A plan checks signing inputs without staging or validating bundle resources.
-    if !app_dir.join("modules").is_dir()
-        || !contract::Manifest::read(app_dir)?.json["grants"]
-            .as_array()
-            .is_some_and(|grants| grants.iter().any(|g| g == local::APPLE_SIGN_IN))
-    {
+    if !app_dir.join("modules").is_dir() || !crate::admit::granted(app_dir, local::APPLE_SIGN_IN)? {
         return Ok(None);
     }
     let (plan, ..) = compile_mapped_app(app_dir, None).map_err(|e| e.to_string())?;
@@ -612,7 +609,9 @@ pub fn build_artifacts(
         let mut finding = Diagnostic::new(ids::CHECK_FINDING, reason);
         finding.range = fs::read_to_string(app_dir.join("app.json"))
             .ok()
-            .and_then(|text| crate::workspace::workspace_range(&text, "host.macos.manifest"));
+            .and_then(|text| {
+                crate::workspace::workspace_range("app.json", &text, "host.macos.manifest")
+            });
         BuildError::Source(vec![finding])
     })?;
     if let Some(id) = &options.bundle_id_override {
@@ -666,6 +665,7 @@ fn build_compiled(
         options.release,
     )?;
     let mut selected = compiled.select(&mut config, options.release);
+    selected.archive_plan.app_http = exact_apple_tool::build::app_http(ibc.as_deref());
     selected.archive_plan.data_actor = manifest.data_actor().map(str::to_owned);
     if config.store {
         selected.archive_plan.mac_store = Some(app_dir.join("store.rs"));
@@ -821,6 +821,9 @@ fn build_compiled(
         crate::reader::bundle(&documents, &resources_dir)?;
     }
     let mut swift_sources = host_sources(&selected, work_dir, ibc.is_some() || config.store);
+    if selected.archive_plan.app_http {
+        swift_sources.push(ws.join("apple/native-views/HttpSender.swift"));
+    }
     swift_sources.extend(launch_sources);
     swift_sources.extend(delivery_sources);
     let driver = swift_driver(&swift_triple, &sdk);

@@ -36,6 +36,9 @@ extension SessionView: UINavigationControllerDelegate, UISheetPresentationContro
         groups[outlet, default: []].append(entry)
       }
     }
+    for (outlet, group) in groups where group.count > 1 && group.last?.column == 0 {
+      if searchCoversSelection(self, group) { groups[outlet] = [group[group.count - 1]] }
+    }
     return groups
   }
   typealias ModalGroup = (
@@ -109,7 +112,7 @@ extension SessionView: UINavigationControllerDelegate, UISheetPresentationContro
     #if BACK_GUARDS
       if backGuardsActive { return GuardedNavigationController(outlet: outlet) }
     #endif
-    return UINavigationController()
+    return RouteStack()
   }
   func entriesForPop(_ outlet: UInt32, column: UInt32? = nil) -> [ExactSceneEntry] {
     (entryGroups()[outlet] ?? []).filter {
@@ -274,7 +277,7 @@ extension SessionView: UINavigationControllerDelegate, UISheetPresentationContro
       existing.view.tag = Int(entry.node)
       return existing
     }
-    let modalController = UIViewController()
+    let modalController = makeRoutePage(self)
     let content = SceneContent()
     content.host = self
     content.tag = Int(entry.node)
@@ -573,6 +576,7 @@ extension SessionView: UINavigationControllerDelegate, UISheetPresentationContro
       onDisplaced: { [weak self] group, nav in self?.clearModalInteractiveState(group, nav) },
       onSettled: { [weak self] in self?.retryPendingDialogs() },
       retry: { [weak self] in self?.presentWaitingModals() })
+    modals.inspectorEdit?.finish()
     scheduleModalBoundsSyncHook(self)
     for item in desired where item.presentation != .fullscreen {
       guard let change = modals.navigation[item.group]?.transitionCoordinator, change.isAnimated
@@ -617,6 +621,7 @@ extension SessionView: UINavigationControllerDelegate, UISheetPresentationContro
     }
   }
   func syncModalContainerBounds() {
+    modals.inspectorEdit?.finish()
     guard let session else { return }
     var interactionChanged = false
     var changedGroups: [UInt32] = []
@@ -1137,7 +1142,7 @@ extension SessionView: UINavigationControllerDelegate, UISheetPresentationContro
           worked("ordered", id)
           parent.bringSubviewToFront(view)
           #if APPEARANCE
-            if let layer = layers[id] {
+            if let layer = layers[id], !groupedPaint(self, id) {
               view.layer.superlayer?.insertSublayer(layer, below: view.layer)
             }
           #endif
@@ -1420,7 +1425,9 @@ private func syncInspector(_: some UIView, _: [ExactSceneEntry]) -> UInt64? { ni
 }
 
 private func usesOwnerViewport(_: some UIView) -> Bool { false }
+private func searchCoversSelection(_: some UIView, _: [ExactSceneEntry]) -> Bool { false }
 func searchDetailBase(_: (some UIViewController)?) -> UInt64? { nil }
+@MainActor private func makeRoutePage(_: some UIView) -> UIViewController { UIViewController() }
 @MainActor private func makeSystemBarStack<T: UIView>(_: T, _: UInt32) -> UINavigationController? {
   nil
 }

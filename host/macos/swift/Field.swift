@@ -456,6 +456,8 @@ class SceneTextAreaView: NSTextView {
     drawsBackground = false
     textContainerInset = NSSize(width: 6, height: 6)
     isVerticallyResizable = true
+    // AppKit otherwise caps the document at the clip height, hiding later lines.
+    maxSize.height = container.size.height
     isHorizontallyResizable = false
     autoresizingMask = [.width]
   }
@@ -721,6 +723,25 @@ final class SceneTextAreaScroll: NSScrollView, MacBorderSurface {
     preconditionFailure("create SceneTextAreaScroll programmatically")
   }
 
+  // TextKit reflows the document on resize, but can leave the insertion
+  // point outside the clip. Follow it only if the reader could see it.
+  override func setFrameSize(_ newSize: NSSize) {
+    guard newSize.width != frame.width || newSize.height < frame.height,
+      let window, let editor = documentView as? SceneTextAreaView,
+      window.firstResponder === editor, editor.selectedRange().length == 0
+    else { return super.setFrameSize(newSize) }
+    let caret = editor.selectedRange()
+    let rect = editor.firstRect(forCharacterRange: caret, actualRange: nil)
+    let local = editor.convert(window.convertFromScreen(rect), from: nil)
+    let visible = documentVisibleRect
+    super.setFrameSize(newSize)
+    if rect.height > 0, local.minY >= visible.minY, local.maxY <= visible.maxY,
+      editor.selectedRange() == caret
+    {
+      editor.scrollRangeToVisible(caret)
+    }
+  }
+
   // A pending spelling check can outlive the editor. A temporary
   // detachment during reparenting keeps the same mounted field.
   override func viewDidMoveToSuperview() {
@@ -743,19 +764,26 @@ final class SceneTextAreaScroll: NSScrollView, MacBorderSurface {
   }
 
   override func layout() {
+    // AppKit can grow the bottom inset without moving a reader already at the end.
+    let clip = contentView
+    let prior = clip.contentInsets
+    let visible = clip.bounds
     super.layout()
     edgeLayers?.layout(self)
     guard let textArea = documentView as? SceneTextAreaView else { return }
-    let clipSize = contentView.bounds.size
-    if clipSize.width > 0 && clipSize.height > 0 {
-      let targetMin = NSSize(width: 0, height: clipSize.height)
-      if textArea.minSize != targetMin { textArea.minSize = targetMin }
-    }
-    if clipSize.width > 0
-      && (textArea.frame.width != clipSize.width || textArea.frame.height < clipSize.height)
+    if clip.contentInsets.bottom > prior.bottom, visible.minY > -prior.top,
+      abs(visible.maxY - prior.bottom - clip.documentRect.maxY)
+        < clip.convertFromBacking(NSSize(width: 1, height: 1)).height
     {
-      textArea.setFrameSize(
-        NSSize(width: clipSize.width, height: max(clipSize.height, textArea.frame.height)))
+      textArea.scroll(NSPoint(x: clip.bounds.minX, y: clip.documentRect.maxY))
+    }
+    var size = clip.bounds.size
+    size.height -= clip.contentInsets.top + clip.contentInsets.bottom
+    if size.width > 0 {
+      let minimum = NSSize(width: 0, height: size.height)
+      if size.height > 0, textArea.minSize != minimum { textArea.minSize = minimum }
+      let target = NSSize(width: size.width, height: max(size.height, textArea.frame.height))
+      if textArea.frame.size != target { textArea.setFrameSize(target) }
     }
     textArea.syncPlaceholderVisibility()
   }
@@ -890,7 +918,7 @@ extension MacTextDraft {
 
   private func commitDraft(_ value: String, to host: SessionView, id: UInt32) -> Bool {
     let previous = lastAuthoredValue
-    guard !macSameUTF8(value, previous) else { return true }
+    guard host.readsField(id), !macSameUTF8(value, previous) else { return true }
     lastAuthoredValue = value
     if host.deliverFieldText(nodeId: id, value: value) { return true }
     lastAuthoredValue = previous
@@ -933,6 +961,12 @@ extension SessionView {
       flushPendingFocusOut()
     }
     deliverMacNodeFocus(nodeId, focused: focused)
+  }
+
+  // An edit no handler reads stays a native draft. Recording it as authored would let the
+  // next style refresh write the scene's unchanged value over it.
+  func readsField(_ id: UInt32) -> Bool {
+    snapshot?.node(id).map { macFieldHasReader($0.flags) } ?? true
   }
 
   @discardableResult
