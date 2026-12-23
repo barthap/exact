@@ -733,6 +733,8 @@ fn route_policy(
     Ok((render, activate, paint))
 }
 
+type TabLinks = std::rc::Rc<[Expr]>;
+
 /// Where an element sits relative to a navigation root (LLP 1038 D6, LLP
 /// 1075.003 §3.7). Every host finds a root's routes among its own children
 /// and among its linked tabpanels' children, and nowhere else: a route behind a
@@ -742,15 +744,13 @@ pub(crate) enum NavPlace {
     /// No navigation root encloses it.
     #[default]
     Outside,
-    /// A root's child: the tags from the root down and any possible tab links.
-    RootChild(Vec<String>, Vec<Expr>),
+    /// A route can start here, directly under a root or linked tabpanel.
+    StackChild(Vec<String>, TabLinks),
     /// A child of a root that holds tabs, whose routes are its tabpanels'
     /// children only (LLP 1075.003 §3.7).
-    TabbedRootChild(Vec<String>, Vec<Expr>),
-    /// A linked tabpanel's child, with the root's tab links.
-    PanelChild(Vec<String>, Vec<Expr>),
+    TabbedRootChild(Vec<String>, TabLinks),
     /// Deeper inside a root, behind a wrapper, outside any route.
-    InRoot(Vec<String>, Vec<Expr>),
+    InRoot(Vec<String>, TabLinks),
     /// Inside a route, with its literal primary scroller when known.
     InRoute(Option<std::rc::Rc<str>>),
 }
@@ -881,9 +881,7 @@ impl NavPlace {
     /// navigation root or of a linked `role="tabpanel"` in it, with a `navigationKey`.
     pub(crate) fn is_route(&self, attrs: &[Attr]) -> bool {
         let has = |name: &str| attrs.iter().any(|a| a.name == name);
-        matches!(self, NavPlace::RootChild(..) | NavPlace::PanelChild(..))
-            && has("navigationKey")
-            && !has("navigationBack")
+        matches!(self, Self::StackChild(..)) && has("navigationKey") && !has("navigationBack")
     }
 
     /// The place of `tag`'s children, or the refusal of a route `tag` that
@@ -1022,7 +1020,7 @@ impl NavPlace {
             return Ok(if tabbed {
                 NavPlace::TabbedRootChild(path, tabs)
             } else {
-                NavPlace::RootChild(path, tabs)
+                NavPlace::StackChild(path, tabs)
             });
         }
         if has("navigationKey") {
@@ -1072,13 +1070,12 @@ impl NavPlace {
                 _ => true,
             });
         Ok(match self {
-            NavPlace::RootChild(p, tabs)
+            NavPlace::StackChild(p, tabs)
             | NavPlace::TabbedRootChild(p, tabs)
-            | NavPlace::PanelChild(p, tabs)
             | NavPlace::InRoot(p, tabs) => {
                 let id = attrs.iter().rev().find(|a| a.name == "id");
                 if panel && id.is_some_and(|a| tabs.iter().any(|tab| may_name(tab, &a.value))) {
-                    NavPlace::PanelChild(path(p), tabs.clone())
+                    NavPlace::StackChild(path(p), tabs.clone())
                 } else {
                     NavPlace::InRoot(path(p), tabs.clone())
                 }
@@ -1090,7 +1087,7 @@ impl NavPlace {
 
 /// Possible links from the first linked tablist, as hosts discover it. Computed roles allow
 /// panel routes without ruling out root-child routes.
-fn linked_tabs(children: &[Node]) -> (Vec<Expr>, bool) {
+fn linked_tabs(children: &[Node]) -> (TabLinks, bool) {
     struct Name<'a> {
         value: &'a Expr,
         literal_role: bool,
@@ -1213,7 +1210,7 @@ fn linked_tabs(children: &[Node]) -> (Vec<Expr>, bool) {
             break;
         }
     }
-    (controls, tabbed)
+    (controls.into(), tabbed)
 }
 
 fn may_name(control: &Expr, panel: &Expr) -> bool {
