@@ -94,7 +94,7 @@ fn label_bounds(view: &View<'_>, node: &exact_scene::Node, x: f32) -> Option<std
     let width = Rect::snap(x + l, 0., node.width - l - r, 0.).w.max(0) as u32 / scale;
     let (space, split) = font::ParagraphFacts::wrapping(view.companion.node(id));
     let mut lines = 0u32;
-    font::each_line(text, Some(width), space, split, |_, _| {
+    font::each_line(text, Some(width), space, split, &mut |_, _| {
         lines += 1;
         true
     });
@@ -1331,7 +1331,7 @@ fn wrapped_for_paint(label: Label<'_>, scale: u32, mut emit: impl FnMut(&str, u3
         return;
     }
     let limit = Some(label.rect.w.max(0) as u32 / scale);
-    let paint = |line: &str, width| {
+    let paint = &mut |line: &str, width| {
         emit(line, width, top as i32);
         top += height;
         top < bottom

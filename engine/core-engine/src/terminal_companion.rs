@@ -96,7 +96,12 @@ impl ParagraphFacts {
                 return Cow::Borrowed(line);
             }
             let line = line.trim_ascii();
-            if !line.contains("  ") && !line.contains(['\t', '\n', '\r', '\x0c']) {
+            // After trimming, every collapsible byte has a following byte.
+            let collapse = line.as_bytes().windows(2).any(|pair| match pair[0] {
+                b' ' => pair[1] == b' ',
+                byte => byte.is_ascii_whitespace(),
+            });
+            if !collapse {
                 return Cow::Borrowed(line);
             }
             let mut out = String::with_capacity(line.len());

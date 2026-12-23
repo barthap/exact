@@ -49,6 +49,7 @@ fn seeded_line_advance_keeps_spaces_and_exact_breaks() {
             "w i W i",
             "\t   a\tb\r\nc\u{a0}  d",
             "a \u{2003} b",
+            "a\x0cb",
             "ab \t  窓 X",
             "oversize   word \n   \n",
             "🚀 a \u{a0} ",
@@ -56,7 +57,7 @@ fn seeded_line_advance_keeps_spaces_and_exact_breaks() {
         ] {
             for limit in (0..=width(text) + 1).map(Some).chain([None]) {
                 let mut actual = Vec::new();
-                each_line(text, limit, space, false, |line, ink| {
+                each_line(text, limit, space, false, &mut |line, ink| {
                     actual.push((line.to_owned(), ink));
                     true
                 });
@@ -95,7 +96,7 @@ fn overwide_words_split_only_at_grapheme_boundaries() {
         for ws in [Normal, PreLine, PreWrap, Pre, Nowrap] {
             let mut lines = Vec::new();
             let lim = Some(width(capacity));
-            assert!(each_line(text, lim, ws, true, |line, ink| {
+            assert!(each_line(text, lim, ws, true, &mut |line, ink| {
                 lines.push(line.trim_end_matches(' ').to_owned());
                 assert_eq!(width(line.trim_end_matches(' ')), ink);
                 true
@@ -106,7 +107,7 @@ fn overwide_words_split_only_at_grapheme_boundaries() {
                 assert_eq!(lines, want, "{text:?} {ws:?}");
             }
             let mut calls = 0;
-            assert!(!each_line(text, lim, ws, true, |_, _| {
+            assert!(!each_line(text, lim, ws, true, &mut |_, _| {
                 calls += 1;
                 false
             }));

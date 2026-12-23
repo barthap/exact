@@ -66,14 +66,12 @@ pub(crate) fn each_line(
     limit: Option<u32>,
     white_space: WhiteSpace,
     break_words: bool,
-    mut emit: impl FnMut(&str, u32) -> bool,
+    emit: &mut dyn FnMut(&str, u32) -> bool,
 ) -> bool {
     let limit = limit.filter(|_| !matches!(white_space, WhiteSpace::Nowrap | WhiteSpace::Pre));
-    let break_words = break_words && cfg!(feature = "bitmap-wrap");
+    let break_words = cfg!(feature = "bitmap-wrap") && break_words && limit.is_some();
+    let cap = limit.unwrap_or(u32::MAX);
     ParagraphFacts::lines(text, white_space).all(|part| {
-        let Some(cap) = limit else {
-            return emit(&part, width(part.trim_end_matches(' ')));
-        };
         #[cfg(feature = "bitmap-wrap")]
         let mut clusters = exact_text::grapheme::GraphemeState::default();
         let (mut start, mut origin) = (0, 0);
@@ -156,7 +154,7 @@ impl StyledPlatform for Measurer {
         };
         let (mut count, mut widest) = (0, 0);
         let space = request.paragraph.white_space;
-        each_line(&text, limit, space, split, |_, ink| {
+        each_line(&text, limit, space, split, &mut |_, ink| {
             widest = widest.max(ink);
             count += 1;
             true

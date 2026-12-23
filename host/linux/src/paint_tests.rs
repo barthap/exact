@@ -55,7 +55,7 @@ fn seeded_distant_text_skips_wrap_but_keeps_visible_overflow() {
     for space in [Normal, Nowrap, Pre, PreLine, PreWrap] {
         for text in ["a b c", "\n\nA", " \n\n x  ", "ä 文 x", ""] {
             let mut lines = Vec::new();
-            font::each_line(text, Some(1), space, false, |line, _| {
+            font::each_line(text, Some(1), space, false, &mut |line, _| {
                 lines.push(line.to_owned());
                 true
             });
