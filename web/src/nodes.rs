@@ -9,6 +9,11 @@ pub(crate) const SELECT_ROLE: &str = "combobox";
 pub(crate) const FILE_INPUT: &str =
     "file inputs need picker and file-record delivery; use an app web module with pickFiles";
 
+/// Semantic tags whose default box spans its containing block.
+pub(crate) const BLOCK_TAGS: &[&str] = &[
+    "main", "section", "article", "aside", "nav", "header", "footer", "form", "ul", "ol", "li",
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Disposition {
     Element(&'static str, &'static str),
@@ -185,38 +190,17 @@ pub(crate) fn element(kind: NodeType, props: &PropList) -> Result<(&str, &'stati
         if semantic == "widget-surface" {
             return Ok(("div", HTML));
         }
-        if ns != HTML
-            || !matches!(
+        let table = matches!(
+            semantic,
+            "table" | "caption" | "thead" | "tbody" | "tfoot" | "tr" | "th" | "td"
+        );
+        let supported = BLOCK_TAGS.contains(&semantic)
+            || table
+            || matches!(
                 semantic,
-                "a" | "option"
-                    | "time"
-                    | "hr"
-                    | "main"
-                    | "section"
-                    | "article"
-                    | "aside"
-                    | "nav"
-                    | "header"
-                    | "footer"
-                    | "dialog"
-                    | "progress"
-                    | "ul"
-                    | "ol"
-                    | "li"
-                    | "span"
-                    | "strong"
-                    | "em"
-                    | "table"
-                    | "caption"
-                    | "form"
-                    | "thead"
-                    | "tbody"
-                    | "tfoot"
-                    | "tr"
-                    | "th"
-                    | "td"
-            )
-        {
+                "a" | "option" | "time" | "hr" | "dialog" | "progress" | "span" | "strong" | "em"
+            );
+        if ns != HTML || !supported {
             return Err(format!("semantic element {semantic} needs its web cases"));
         }
         return Ok((semantic, ns));

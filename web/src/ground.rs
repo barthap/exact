@@ -59,27 +59,8 @@ pub(crate) struct Ground {
 
 /// Exclude controls, images and inline elements that the browser sizes by content.
 fn wide(tag: &str) -> bool {
-    matches!(
-        tag,
-        "div"
-            | "main"
-            | "section"
-            | "article"
-            | "aside"
-            | "nav"
-            | "header"
-            | "footer"
-            | "form"
-            | "ul"
-            | "ol"
-            | "li"
-            | "h1"
-            | "h2"
-            | "h3"
-            | "h4"
-            | "h5"
-            | "h6"
-    )
+    crate::projection::nodes::BLOCK_TAGS.contains(&tag)
+        || matches!(tag, "div" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
 }
 
 /// The styles that an element has only while it is hovered or focused.
