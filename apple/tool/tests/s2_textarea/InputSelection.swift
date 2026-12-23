@@ -81,7 +81,7 @@ extension TextAreaProbeMain {
         let b = field.position(from: field.beginningOfDocument, offset: end)!
         field.selectedTextRange = field.textRange(from: a, to: b)
       }
-      scene.hints[1]!.selection_change = 1
+      scene.hints[1]!.editor_events = 1
       enum Commit { case echo, replace, blur }
       for route in [Commit.echo, .replace, .blur] {
         if route == .replace && field is SceneTextArea { continue }
@@ -130,8 +130,8 @@ extension TextAreaProbeMain {
             && host.selections.map(\.2) == ["1 1 none change\nq"],
           "\(name) must report the replacement caret once with edits=\(edits)")
       }
-      scene.hints[1]!.selection_change = 0
-      scene.hints[2]!.selection_change = 1
+      scene.hints[1]!.editor_events = 0
+      scene.hints[2]!.editor_events = 1
       host.fieldFace(1)
       settleSelection()
       host.selections.removeAll()

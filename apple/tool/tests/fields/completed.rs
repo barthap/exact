@@ -1153,10 +1153,11 @@ fn uikit_composition() -> Result<()> {
     )?;
     let mut device = Simulator::named("field-composition")?;
     device.install(&product)?;
+    let _ = fs::remove_file(device.documents(&product)?.join("fields.json"));
     let pid = device.start(&product, &["--fields-suite", "--composition"])?;
     let row = device.tree(&product, "fields.json", pid)?;
     device.stop(pid)?;
     assert_eq!(row["failures"], json!([]), "{row}");
-    assert_eq!(row["comparisons"], 4);
+    assert_eq!(row["comparisons"], 11);
     Ok(())
 }

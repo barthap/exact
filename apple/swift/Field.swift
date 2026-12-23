@@ -117,6 +117,8 @@ extension SessionView {
   ) {}
   @inline(__always) func clearTextInputChange<T>(_ id: T) {}
   @inline(__always) func textInputChangeDraftPending<T>(_ id: T) -> Bool { false }
+  @inline(__always) func forgetMarkedRange<T>(_ input: T) {}
+  @inline(__always) func observeMarkedRange<T>(_ input: T) {}
   @inline(__always) func sendMarkedInput<T>(_ id: T, _ text: String, _ capture: FieldCapture)
     -> Bool
   { false }
@@ -267,6 +269,7 @@ extension SessionView: UITextFieldDelegate {
     if !composing { input.textInputText = "" }
   }
   func retireField(_ id: UInt32, _ input: TextInputView) {
+    forgetMarkedRange(input)
     if let field = input as? UITextField { clearUnpostedFieldCapture(field) }
     (fieldValues[id], dirtyFields[id], composingFields[id]) = (nil, nil, nil)
     fieldCompletion(input, .cancel)
@@ -392,6 +395,7 @@ extension SessionView: UITextFieldDelegate {
     selectionObserver(field)?.observe(field)
   }
   func textInputDidChangeSelection(_ field: TextInputView) {
+    observeMarkedRange(field)
     revealInputCaret(field)
     let id = UInt32(clamping: field.tag)
     fieldCompletion(field, .selection)
@@ -487,6 +491,7 @@ extension SessionView: UITextFieldDelegate {
       // An edit after Reveal can contain the same draft. Only assignment or retirement clears it.
       if allowed && input.textInputIsSecure { privateFieldCaptures.insert(id) }
     #endif
+    if allowed { observeMarkedRange(input) }
     if allowed && textInputIsChangeOnly(n.flags) {
       recordTextInputChangeDraft(id, input, target, n.flags)
       return

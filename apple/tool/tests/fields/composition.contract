@@ -1,10 +1,20 @@
 component App:
   state draft = ""
   state edits = ""
+  state ends = ""
+  state mounted = true
   action edit(value: string, e: InputEvent):
     draft = value
     edits = edits + (e.isComposing ? "M" : "I") + value
+  action finish(value: string, e: CompositionEvent):
+    ends = ends + "[" + value + "|" + e.data + "]"
+  action remove:
+    mounted = false
   view:
     column:
-      input value=draft input=edit aria-label="Word" padding=6
+      if mounted:
+        input value=draft input=edit compositionend=finish aria-label="Word" padding=6
       text edits
+      text `Ends${ends}`
+      button press=remove aria-label="Remove":
+        text "Remove"

@@ -63,6 +63,13 @@ fn seeded_sources(
             change(file, anchor, replacement, condition(name, expected));
         };
     seed(
+        "missing-completion",
+        "CompositionEnd.swift",
+        "guard let mark = previous,",
+        "guard !$active, let mark = previous,",
+        "expected one mixed textarea completion",
+    );
+    seed(
         "missing-mark",
         "Field.swift",
         "if marked && sendMarkedInput",
@@ -145,8 +152,8 @@ fn seeded_sources(
     seed(
         "unobserved-field",
         "Links.swift",
-        "r.selection_change == 0 ?",
-        "r.selection_change == 0 && !$active ?",
+        "r.editor_events & 1 == 0 ?",
+        "r.editor_events & 1 == 0 && !$active ?",
         "plain observed a selection without a listener",
     );
     seed(
@@ -585,6 +592,7 @@ fn textarea_shared_protocol_ime_readonly_and_w1_seeds_on_simulator_1245_s2() {
     let mut sources = [
         "Field.swift",
         "MarkedInput.swift",
+        "CompositionEnd.swift",
         "FieldCommands.swift",
         "FieldCompletion.swift",
         "FieldSubmit.swift",

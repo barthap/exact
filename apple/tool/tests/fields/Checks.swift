@@ -152,41 +152,75 @@ final class FieldChecks {
     }
   }
 
-  @MainActor private func checkWord(_ host: SessionView, step: Int) {
-    guard
-      let field = host.views.values.compactMap({ $0 as? UITextField }).first(where: {
-        $0.accessibilityLabel == "Word"
-      })
-    else {
-      failures.append("missing word field")
-      return finish()
-    }
-    if host.acknowledgement != nil || host.postedRuns > 0 {
-      DispatchQueue.main.async { self.checkWord(host, step: step) }
-      return
+  @MainActor private func checkWord(
+    _ host: SessionView, step: Int, until: Date = Date().addingTimeInterval(10)
+  ) {
+    let field = host.views.values.compactMap { $0 as? UITextField }.first {
+      $0.accessibilityLabel == "Word"
     }
     if step > 0 {
-      let expected = ["Mか", "MかMかな", "MかMかな", "MかMかなIかな!"][step - 1]
       let labels = host.views.values.compactMap { ($0 as? UILabel)?.text }
-      comparisons += 1
-      if !labels.contains(expected) || (field.markedTextRange != nil) != (step < 3) {
-        failures.append("word edit \(step) expected \(expected), got \(labels)")
+      var edits = "Mか"
+      if step >= 2 { edits += "Mかな" }
+      if step >= 4 { edits += "Iかな!" }
+      if step >= 6 { edits += "Mかなかな!" }
+      if step >= 7 { edits += "Iかな仮名!" }
+      if step >= 8 { edits += "Mかな仮名かな!" }
+      if step >= 9 { edits += "Iかな仮名!" }
+      if step >= 10 { edits += "Mかな仮名かな!" }
+      var trace = "Ends"
+      if step >= 3 { trace += "[かな|かな]" }
+      if step >= 7 { trace += "[かな仮名!|仮名]" }
+      if step >= 9 { trace += "[かな仮名!|]" }
+      let marked = [1, 2, 6, 8, 10].contains(step)
+      // Input and completion can publish in separate revisions.
+      if host.acknowledgement != nil || host.postedRuns > 0 || !labels.contains(trace)
+        || !labels.contains(edits)
+        || (field?.markedTextRange != nil) != marked || (field == nil) != (step == 11)
+        || (step == 3 && field?.isFirstResponder != true)
+      {
+        if Date() < until {
+          DispatchQueue.main.async { self.checkWord(host, step: step, until: until) }
+          return
+        }
+        failures.append(
+          "word edit \(step) expected \(trace) and \(edits), got \(labels), text \(field?.text ?? "missing"), focused \(field?.isFirstResponder == true), marked \(field?.markedTextRange != nil)"
+        )
+        return finish()
       }
+      comparisons += 1
     }
+    guard let field else { return finish() }
     switch step {
-    case 0, 1:
+    case 0, 1, 5, 7, 9:
       field.becomeFirstResponder()
-      field.setMarkedText(
-        step == 0 ? "か" : "かな", selectedRange: NSRange(location: step + 1, length: 0))
+      let kana = step == 0 ? "か" : "かな"
+      field.setMarkedText(kana, selectedRange: NSRange(location: kana.utf16.count, length: 0))
     case 2:
       field.unmarkText()
-      field.sendActions(for: .editingChanged)
     case 3:
       field.insertText("!")
+    case 4:
+      field.selectedTextRange = field.textInputRange(NSRange(location: 2, length: 0))
+    case 6, 8:
+      if let mark = field.markedTextRange {
+        field.replace(mark, withText: step == 6 ? "仮名" : "")
+      }
+      field.unmarkText()
+      field.sendActions(for: .editingChanged)
+    case 10:
+      host.press(host.views.values.compactMap { $0 as? UIButton }.first!)
+      field.unmarkText()
+      host.textInputDidChangeSelection(field)
     default:
       return finish()
     }
-    DispatchQueue.main.async { self.checkWord(host, step: step + 1) }
+    let afterCommit = CFRunLoopObserverCreateWithHandler(
+      nil, CFRunLoopActivity.beforeWaiting.rawValue, false, 1
+    ) { _, _ in
+      DispatchQueue.main.async { self.checkWord(host, step: step + 1) }
+    }
+    CFRunLoopAddObserver(CFRunLoopGetMain(), afterCommit, .commonModes)
   }
 
   private func finish() {

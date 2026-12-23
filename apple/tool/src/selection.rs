@@ -554,6 +554,10 @@ pub(crate) use fields::{
     DatePickers,
 };
 
+pub(crate) fn composition_end(plan: &Plan) -> bool {
+    field_handles(plan, EventKind::Compositionend)
+}
+
 pub(crate) fn marked_input(plan: &Plan) -> bool {
     field_handles(plan, EventKind::Input)
         && plan

@@ -69,7 +69,7 @@ fn check_selection(source: &str) {
             .row::<exact_scene::FieldHints>(node)
             .unwrap()
             .0
-            .selection_change
+            .editor_events
     };
     assert_eq!((listens(field), listens(other)), (1, 0));
     for (revision, node, start, end, expected) in [

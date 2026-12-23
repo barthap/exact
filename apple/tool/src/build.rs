@@ -679,8 +679,10 @@ fn build_at(
         own.config.selection_events = hooks.field_selection;
         let marked_input = hooks.field && enabled(selection::marked_input);
         sources.swift(marked_input, "swift/MarkedInput");
-        own.config.composition = marked_input;
-        flags.field_policy = enabled(selection::field_policy) || marked_input;
+        let composition_end = hooks.field && enabled(selection::composition_end);
+        sources.swift(composition_end, "swift/CompositionEnd");
+        own.config.composition = marked_input || composition_end;
+        flags.field_policy = enabled(selection::field_policy) || own.config.composition;
         let resident_submit = is_resident && !canvas;
         let field_submit;
         if let Some(canvas) = canvas_config {
@@ -702,8 +704,8 @@ fn build_at(
             hooks.field_keys = is_resident || selection::window_keys(&plan);
             hooks.hover = is_resident || selection::listens(&plan, EventKind::Hover);
         }
-        flags.field_input =
-            reloadable || flags.field_change || selection::field_handles(&plan, EventKind::Input);
+        let field_input = selection::field_handles(&plan, EventKind::Input);
+        flags.field_input = reloadable || flags.field_change || field_input || composition_end;
         hooks.gestures = swift_hooks::needs_gesture_bridge(&plan);
         own.config.gestures = hooks.gestures;
         hooks.layout_pan = swift_hooks::layout_pan(&plan, reloadable);
@@ -716,7 +718,7 @@ fn build_at(
             hooks.slider || hooks.switch_control || hooks.file_picker || hooks.date_picker.any();
         let direct_input = hooks.alerts || hooks.hrefs || hooks.hover || hooks.refresh;
         let native_interactions =
-            direct_input || keys || hooks.gesture_commits || search || marked_input;
+            direct_input || keys || hooks.gesture_commits || search || own.config.composition;
         captured_inputs::add_event_sources(
             &mut sources,
             &plan,

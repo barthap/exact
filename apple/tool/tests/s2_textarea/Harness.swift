@@ -235,6 +235,7 @@ final class SessionView: UIView {
   var postedRuns = 0
   weak var caretRequest: UIView?
   let textAreaSelections = TextAreaSelections()
+  var commits: [String] = []
   var selections: [(UInt32, UInt64, String)] = []
   var acknowledgement: CFRunLoopObserver?
 
@@ -282,6 +283,7 @@ final class SessionView: UIView {
     _ target: NativeTarget, _ kind: SceneNativeEvent, request: UInt64, value: String
   ) -> Bool {
     if kind == .selectionchange { selections.append((target.target.node, request, value)) }
+    if kind == .compositionend { commits.append("\(request) \(value)") }
     if kind == .markedinput { posts.append((target.target, value, .marked)) }
     return true
   }
@@ -625,12 +627,12 @@ struct TextAreaProbeMain {
     ] {
       let end = area.textStorage.length
       area.selectedRange = NSRange(location: end, length: 0)
-      s.hints[2]!.selection_change = 1
+      s.hints[2]!.editor_events = 1
       area.setMarkedText(mark, selectedRange: range)
       host.textViewDidChangeSelection(area)
       settleSelection()
       check(host.selections.isEmpty, "a composing editor reported an unsettled selection")
-      s.hints[2]!.selection_change = 0
+      s.hints[2]!.editor_events = 0
       host.settleFields()
       let selection = NSRange(location: end + range.location, length: range.length)
       check(
@@ -955,7 +957,7 @@ struct TextAreaProbeMain {
     host.textViewDidChangeSelection(area)
     settleSelection()
     check(host.selections.isEmpty, "a textarea without selectionchange posted an event")
-    s.hints[2]!.selection_change = 1
+    s.hints[2]!.editor_events = 1
     host.textViewDidChangeSelection(area)
     s.nodes[2]!.generation += 1
     settleSelection()
@@ -978,7 +980,7 @@ struct TextAreaProbeMain {
     area.selectedRange = NSRange(location: area.text.utf16.count, length: 0)
     settleSelection()
     host.selections.removeAll()
-    s.hints[2]!.selection_change = 0
+    s.hints[2]!.editor_events = 0
   }
 
   private static func checkMarkdownEditor(_ host: SessionView, _ s: Snapshot, _ frame: CGRect) {
@@ -1225,7 +1227,7 @@ struct TextAreaProbeMain {
     s.hints[singleID]!.capitalization = 0
     s.hints[singleID]!.correction_off = 1
     s.hints[singleID]!.secure = 1
-    s.hints[singleID]!.selection_change = 1
+    s.hints[singleID]!.editor_events = 1
     _ = host.applyTextInputHints(singleID, single)
     check(single.isSecureTextEntry, "the secure hint did not reach the field")
     check(single.becomeFirstResponder(), "secure field did not focus")
@@ -1242,7 +1244,7 @@ struct TextAreaProbeMain {
     check(
       host.selections.last?.2 == "0 3 none change\n",
       "secure selection exposed text or lost its range")
-    s.hints[singleID]!.selection_change = 0
+    s.hints[singleID]!.editor_events = 0
     s.hints[singleID]!.returnkey = 0
     check(
       host.applyTextInputHints(singleID, single) && single.returnKeyType == .default,
@@ -1312,6 +1314,7 @@ struct TextAreaProbeMain {
     let beforeBidi = host.posts.count
     let areaWrites = host.writes[2]
     let mixed = "A😀אבגZ"
+    s.hints[2]!.editor_events = 2
     area.setMarkedText("אבג", selectedRange: NSRange(location: 1, length: 1))
     func checkBidi(_ step: String) {
       checkAppearance(" \(step)")
@@ -1344,6 +1347,8 @@ struct TextAreaProbeMain {
     host.textViewDidChangeSelection(area)
     host.textViewDidChange(area)
     settleComposition(host, 2)
+    s.hints[2]!.editor_events = 0
+    check(host.commits == ["12 אבג" + mixed], "expected one mixed textarea completion")
     func checkCommittedArea() {
       checkAppearance(" on commit")
       check(host.writes[2] == areaWrites, "rewrote the mixed textarea value on commit")
@@ -1367,7 +1372,7 @@ struct TextAreaProbeMain {
   private static func checkMixedField(_ host: SessionView, _ s: Snapshot, _ single: UITextField) {
     s.setDirection(1, rtl: true)
     s.texts[1] = "א😀ז"
-    s.hints[1]!.selection_change = 1
+    s.hints[1]!.editor_events = 1
     host.fieldFace(1)
     func checkAppearance(_ suffix: String = "") {
       check(
@@ -1457,7 +1462,7 @@ struct TextAreaProbeMain {
         host.selections.last?.2 == "\(a) \(b) none change\nא😀a中cז",
         "wrong UTF-16 selection at \(a)..<\(b) in a right-to-left field")
     }
-    s.hints[1]!.selection_change = 0
+    s.hints[1]!.editor_events = 0
     _ = host.applyTextInputHints(1, single)
     host.selections.removeAll()
     single.selectedTextRange = single.textRange(from: middle, to: middle)

@@ -779,6 +779,26 @@ where
             }),
         }
     }
+    #[cfg(all(exact_native, any(not(exact_core_product), exact_composition)))]
+    pub(super) fn composition_end(
+        &mut self,
+        id: SlotId,
+        request: u64,
+        value: &str,
+        writes: &mut Vec<Write>,
+    ) -> Verdict {
+        // The low bit marks secure text. The rest counts the UTF-8 bytes before the whole value.
+        let Some((data, settled)) = value.split_at_checked((request >> 1) as usize) else {
+            return Verdict::AppRefused;
+        };
+        self.deliver_action_args(
+            id,
+            EventKind::Compositionend,
+            &[Value::str(settled), Value::record(vec![Value::str(data)])],
+            writes,
+        )
+    }
+
     #[cfg(exact_native)]
     pub(super) fn field_observation(
         &mut self,

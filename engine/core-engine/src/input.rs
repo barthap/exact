@@ -86,6 +86,7 @@ pub(super) fn native_kind(kind: exact_scene::NativeEvent) -> Option<EventKind> {
         NativeEvent::IntrinsicSize => return None,
         NativeEvent::Submit => EventKind::Submit,
         NativeEvent::Refresh => EventKind::Refresh,
+        NativeEvent::CompositionEnd => EventKind::Compositionend,
         NativeEvent::ScrollDragStart => EventKind::Scrolldragstart,
         #[cfg(exact_geometry_observers)]
         NativeEvent::Resize => EventKind::Resize,
@@ -219,11 +220,11 @@ where
             Event::Shown { input, .. } => return self.secure(input),
             Event::Native {
                 target,
-                kind: E::MarkedInput,
+                kind: E::MarkedInput | E::CompositionEnd,
                 request,
                 ..
             } => {
-                if *request != 0 {
+                if *request & 1 != 0 {
                     return true;
                 }
                 target.node
@@ -333,7 +334,7 @@ where
             }
             let field_event = matches!(
                 kind,
-                E::Focus | E::Blur | E::Key | E::RequestClose | E::MarkedInput
+                E::Focus | E::Blur | E::Key | E::RequestClose | E::MarkedInput | E::CompositionEnd
             ) || cfg!(exact_selection_events)
                 && matches!(kind, E::SelectionChange | E::RangeReplacement);
             let chrome = kind == E::Activate
@@ -788,7 +789,7 @@ where
                 self.dispatch_scroll_action(target, event_kind, request, value, writes)
             }
             #[cfg(any(not(exact_core_product), exact_composition))]
-            NativeEvent::MarkedInput => {
+            NativeEvent::MarkedInput | NativeEvent::CompositionEnd => {
                 let Some(id) = listener() else {
                     return Verdict::Dropped;
                 };
@@ -797,6 +798,9 @@ where
                     Some((Kind::Field, _))
                 ) {
                     return Verdict::Dropped;
+                }
+                if event_kind == EventKind::Compositionend {
+                    return self.composition_end(id, request, value, writes);
                 }
                 #[cfg(exact_selection_events)]
                 self.session.as_mut().unwrap().forget_selection_frame();
