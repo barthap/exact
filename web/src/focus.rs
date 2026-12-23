@@ -24,7 +24,7 @@ fn enclosing<'a>(
         .map(|arm| (plan.arm(arm).region, arm))
 }
 
-pub(crate) fn arm_value(plan: &Plan, id: RegionsId) -> Option<Value> {
+fn arm_value(plan: &Plan, id: RegionsId) -> Option<Value> {
     let region = plan.region(id);
     let scope = crate::expr::Scope::at_arm(plan, region.arm);
     expr::constant(plan, region.subject, &scope)

@@ -254,6 +254,34 @@ ${column}      if events != "removed":
     }
   }, 20000);
 
+  test(`${mode} a reply removing a loading message preserves the selected text below it`, async () => {
+    const source = `source answer() -> number:
+  url "https://focus.example/answer"
+component App:
+  resource value = answer() as shape number else empty()
+  view:
+    column:
+      if pending(value):
+        text "Loading" testId="loading"
+      input aria-label="Draft"
+      text \`\${value}\` testId="result"
+`;
+    const seed = patch('<head>', `<head><script>
+      window.fetch = () => new Promise(resolve => window.reply = () => resolve(Response.json(7)));
+    </script>`);
+    await page(mode, source, async p => {
+      await fixtureReady(p, 'pending reply', 'window.reply && document.querySelector("[data-testid=loading]") !== null');
+      await p.evaluate("window.draft = document.querySelector('input'); draft.focus()");
+      await p.send('Input.insertText', {text:'abcd'});
+      await p.evaluate("draft.setSelectionRange(1, 3, 'backward'); reply()");
+      await fixtureReady(p, 'accepted reply', "document.querySelector('[data-testid=result]').textContent === '7'");
+      expect(await p.evaluate(`[document.querySelector('[data-testid=loading]'), document.activeElement === draft,
+        draft.selectionStart, draft.selectionEnd, draft.selectionDirection]`)).toEqual([null, true, 1, 3, 'backward']);
+      await key(p, 'x', 'KeyX', 88);
+      expect(await p.evaluate('draft.value')).toBe('axd');
+    }, {seed});
+  });
+
   test(`${mode} a focused row keeps focus when the rows around it move or leave`, async () => {
     const viewport = '  resource viewport = exactViewport() as shape Window\n';
     const field = item => `input keydown=pressed aria-label=${item} testId=${item}`;
@@ -275,9 +303,10 @@ ${column}      if events != "removed":
       },
       removal: {row: field('item'), change: 'items = ["b"]', fields: ['b']},
       'removal above': {row: 'text item', change: 'items = ["b"]', fields: ['after'], after: field('"after"')},
+      'key change above': {row: 'text item', loop: '["a"] key=`${item}${n}`', fields: ['after'], after: field('"after"')},
     };
     for (const [name, {
-      row, resource = '', routes = '', items = 'state items = ["a", "b"]',
+      row, resource = '', routes = '', items = 'state items = ["a", "b"]', loop = 'items key=item',
       change = 'items = (n % 2 == 0 ? ["b", "a"] : ["a", "b"])', fields = ['a', 'b'], after,
     }] of Object.entries(cases)) {
       const source = `${routes}${resource && 'type Window = {\n  width: number,\n}\n'}component App:
@@ -291,7 +320,7 @@ ${resource}  action write(value: string):
     n = n + 1
   view:
     column:
-      for item in items key=item:
+      for item in ${loop}:
         ${row}
 ${after ? `      ${after}\n` : ''}      text \`\${n}\` testId="n"
 ${resource && '      text `${viewport.width}`\n'}`;

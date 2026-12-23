@@ -1100,7 +1100,7 @@ fn a_lowered_input_hands_over_the_value_of_its_control() {
 fn only_a_changing_list_pays_to_keep_focus_in_place() {
     let publish = |rows: &str| {
         let (_temp, request) = crate::regressions_tests::fixture(&format!(
-            "component App:\n  state n = 0\n  state rows = [\"a\", \"b\"]\n  action press(key: string):\n    n = n + 1\n    rows = rows.concat([key])\n  view:\n    column:\n      input keydown=press aria-label=\"Name\"\n      for row in {rows} key=row:\n        text row\n      text `${{n}}`\n      text `${{rows.length}}`\n"
+            "component App:\n  state n = 0\n  state rows = [\"a\", \"b\"]\n  action press(key: string):\n    n = n + 1\n    rows = rows.concat([key])\n  view:\n    column:\n      input keydown=press aria-label=\"Name\"\n      for row in {rows} key=row:\n        text `${{row}}`\n      text `${{n}}`\n      text `${{rows.length}}`\n"
         ));
         let result = crate::build(&request);
         assert_eq!(result.exit_code, 0, "{:?}", result.findings);
@@ -1109,4 +1109,5 @@ fn only_a_changing_list_pays_to_keep_focus_in_place() {
     let keeps = crate::control_emission::FOCUSED_PLACEMENT;
     assert!(publish("rows").contains(keeps));
     assert!(!publish("[\"a\", \"b\"]").contains(keeps));
+    assert!(!publish("range(3)").contains(keeps));
 }

@@ -781,7 +781,7 @@ test('development a retaining pointer press has one turn and zero focus moves', 
     });
   }
 });
-const rowLoop = 'let cursor=parent.firstElementChild,focus;for(const row of rows){';
+const rowLoop = 'let cursor=parent.firstElementChild;for(const row of rows){';
 const rowWork = patch(rowLoop, rowLoop + 'editorWork.rows++;');
 async function editorWork(kind, siblings, seed = rowWork, exact) {
   return page('development', editorSource(kind, false, {siblings}), async p => {

@@ -1367,10 +1367,26 @@ pub(crate) fn reads_state(plan: &Plan, code: Code) -> bool {
         .any(|id| plan.router != Some(exact_plan::SlotsId(id)))
 }
 
-/// Whether any region of the page can add, remove or reorder siblings after the bake.
+/// A new key can replace a row even when the list itself is constant.
 pub(crate) fn regroups(plan: &Plan) -> bool {
-    (0..plan.regions.len())
-        .any(|id| crate::focus::arm_value(plan, exact_plan::RegionsId(id as u32)).is_none())
+    let inputs = plan
+        .regions
+        .iter()
+        .filter(|r| crate::regions::included(plan, r.parent, r.arm))
+        .flat_map(|r| [r.subject, r.key])
+        .collect();
+    walk(plan, inputs).iter().any(|op| {
+        let id = op.args[0] as u32;
+        match op.op {
+            Opcode::LoadSlot => !crate::bindings::fixed_slot(plan, id),
+            // A component receives its props from the caller on each turn.
+            Opcode::LoadDerive => plan
+                .component_defs
+                .iter()
+                .any(|def| (def.props.start..def.props.start + def.props.len).contains(&id)),
+            op => reads_request_state(op),
+        }
+    })
 }
 
 // A static document settles its own route. Live navigation has a separate runtime.

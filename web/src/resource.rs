@@ -1395,7 +1395,13 @@ pub(crate) fn script(plan: &Plan, page: &mut Page, census: &mut Census) -> Check
     js.push_str(&view_body);
     js.push_str(if turned { ";" } else { ")} " });
     js.push_str(&view_fns);
-    let template = runtime(simple_get, dependent, turned || sources::can_reask(plan));
+    let mut template = runtime(simple_get, dependent, turned || sources::can_reask(plan));
+    if active::regroups(plan) {
+        use crate::control_emission::{FOCUSED_CURSOR, FOCUSED_PLACEMENT, ROW_PLACEMENT};
+        template.patch("let cursor=parent.firstElementChild;", FOCUSED_CURSOR)?;
+        template.after("let node=old.get(row.key);", "const fresh=!node;")?;
+        template.patch(ROW_PLACEMENT, FOCUSED_PLACEMENT)?;
+    }
     let template = request_mount(&template, plan)?;
     let runtime = crate::bindings::data_resource_patch(plan, &template)?;
     let template = crate::head::simple_patch(plan, &runtime, census)?;
