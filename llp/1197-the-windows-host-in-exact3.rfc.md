@@ -214,8 +214,10 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
   selection, reveal the exact name at its new position. Start at
   the first name if the entry is missing or the filter changes.
   Escape keeps the page selection after moving through the names.
-  On selection, find the exact name in a fresh listing
-  before paging. Reveal it by its new key without opening it. Show
+  Include the highlighted name in the accessible label and
+  identity of **Show on page**. Moving the highlight cancels
+  a held press. On selection, find the exact name in a fresh
+  listing before paging. Reveal it by its new key without opening it. Show
   an empty selection if the name disappeared. A name identifies
   the current entry only. [Check cancellation, insertion, removal,
   filtering and both bounds](../host/windows/tests/files/folder.rs).
@@ -564,6 +566,15 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
   failure and late replies against the displayed pixels.
   Reject unsupported content before displaying the thread. Keep
   selection, full-message search and reply filtering in Contract.
+  **Star** or Ctrl+D in message details toggles a mark for the
+  original message number in this window. A held press cannot follow
+  a change of message. Keep the numbers in conversation order.
+  **Starred** selects these messages before applying search and the
+  other filters. Return from context by message number so changing
+  the marks before a result preserves its passage. When a result
+  disappears, choose its successor, then its predecessor. If neither
+  remains, focus the filter. [Check](../host/windows/tests/chat/app.rs)
+  passage selection, removal and keyboard focus.
   Intersect these filters with **With images** by counting attachments.
   Include messages with no caption. Decode only on request. Keep the
   search field in place when showing the surrounding messages.
@@ -826,6 +837,13 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
     path, picker default or URL. [Check](../host/windows/tests/player/app.rs)
     replacement during review, unselected siblings, Unicode, extra
     entries and the track limit.
+  - With the queue visible, Home and End focus its first and last
+    titles. Up and Down move one track from the focused title or
+    the current track. Reveal the target by ID. Enter on the title
+    starts playback. Escape on a title returns to the current track.
+    Leaving full screen and closing move controls take priority.
+    [Check](../host/windows/tests/player/commands.rs) both ends,
+    duplicate titles, a stale Enter and uninterrupted playback.
   - **Play next** moves an existing queue entry immediately after the
     current track. Key the list by track ID. Keep the same media load,
     clock and pause state when the current position changes. Restore
@@ -1254,6 +1272,14 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
     after undo](../host/windows/tests/sheet/history.rs). Undo and redo
     move through the applied prefix. After undo, a new edit replaces
     the remaining history. The input owns its editing keys while focused.
+  - **Set** repeats one literal value in a selection of two or more
+    cells. Name the range on the button. Require a new press after
+    a change of range or value. Leave Apply and Ctrl+Enter limited
+    to matching shapes. Exclude formulas, blank drafts and unchanged
+    ranges. Enforce the cell limit on entry and replay. Record the
+    value once and replace earlier fills inside the range. Keep the
+    selection and draft. [Check](../host/windows/tests/sheet/history.rs)
+    a reverse selection, short rows, totals, undo and redo.
   - For a rectangular paste starting at one cell and crossing a table
     edge, offer **Expand and apply** beside the destination. Check
     both axes and the padded cell count in Contract and TypeScript.
@@ -1429,8 +1455,8 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
   [Check](../host/windows/tests/files/folder.rs) photo order, focus
   transfer, a competing listener, an immediate read failure, a reversal
   and a stale Enter.
-  - With `ROOT_ARROWS`, `BUTTON_KEYS` permits additional bindings
-    of the same action on buttons below that root. A pressable row
+  - With `ROOT_ARROWS` or `ROOT_HORIZONTAL`, `BUTTON_KEYS` permits
+    bindings of the same action on buttons below that root. A pressable row
     can bind its own index. Reject other key actions and keep the
     grid and horizontal policies separate. Before each sampled step,
     walk from the focused node toward the root. A key listener below
@@ -1449,7 +1475,7 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
     to D2, scrolling and reversal against separate frames, End then
     Left to K512, remount, focus transfer, requests and stale edits.
   - A permanent root that handles synchronous horizontal steps can
-    opt into `Sources::ROOT_HORIZONTAL` alone. Share the grid limit
+    opt into `Sources::ROOT_HORIZONTAL`. Share the grid limit
     and checks for up to four Left or Right presses in either order.
     Preserve the session, root and focus generations. With no focus,
     require focus to stay absent. Leave both sliders and fields to
@@ -6906,8 +6932,11 @@ Cancel it if focus, selection or text changes before dispatch. Use
 the existing undo and save paths for the edit.
 
 The optional [format bar](../host/windows/form/src/desktop/toolbar.rs)
-puts Bold, Italic and Code above the Markdown editor. Keep the single
-document writer. These native buttons invoke field commands on the
+puts Bold, Italic, Code, Strike, Tasks, Check and Link above the
+Markdown editor. Take each short caption and its menu command from
+the [same table](../host/windows/src/field/control/menu.rs). [Check
+the command IDs](../host/windows/form/tests/desktop/actions.rs) against
+the menu labels. Keep the single document writer. These native buttons invoke field commands on the
 window thread. Capture the mounted field and its edit target before
 focus leaves for a button. Discard the target on deactivation. Restore
 focus and check the target again before editing. An accessibility
