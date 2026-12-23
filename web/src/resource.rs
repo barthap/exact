@@ -216,6 +216,7 @@ pub(crate) fn row_suffix<'a>(
                 row
             }
         }
+        SsrOccurrence::Fill(_) => k,
     })
 }
 

@@ -195,6 +195,8 @@ impl<'a> Builder<'a> {
                     };
                     let (mut saved_frames, caller_use) =
                         (self.slot_links[pos].2.clone(), self.slot_links[pos].3);
+                    let shown = Rc::from(&self.frames[saved_frames.len()..]);
+                    saved_frames.push(Rc::new(DevFrame::new(FrameKind::Fill { shown })));
                     let saved_cached = self.frames_cached.take();
                     let tail = self.slot_links.split_off(pos);
                     std::mem::swap(&mut self.frames, &mut saved_frames);

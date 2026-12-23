@@ -247,12 +247,13 @@ fn emit_action_prop_arg(
 
 /// The value of `k` for a published node where keys are qualified.
 pub(crate) fn qualified_path<'a>(steps: impl IntoIterator<Item = SsrOccurrence<'a>>) -> String {
-    let steps = steps.into_iter().map(|step| match step {
-        SsrOccurrence::Component(id) => format!(r#"["u",{}]"#, id.0),
+    let steps = steps.into_iter().filter_map(|step| match step {
+        SsrOccurrence::Component(id) => Some(format!(r#"["u",{}]"#, id.0)),
         SsrOccurrence::Row(region, key, ordinal) => {
             let key = crate::resource::row_key(key);
-            serde_json::to_string(&(region.0, format!("{key}:{ordinal}"))).unwrap()
+            Some(serde_json::to_string(&(region.0, format!("{key}:{ordinal}"))).unwrap())
         }
+        SsrOccurrence::Fill(_) => None,
     });
     format!("[{}]", crate::resource::comma(steps))
 }
