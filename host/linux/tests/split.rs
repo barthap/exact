@@ -11,6 +11,8 @@ struct Driver {
 impl Driver {
     fn launch(source: &str, url: &str, width: u32) -> Self {
         let plan = contract::compile(source).unwrap();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        exact_linux_api::describe(root, &plan, true).unwrap();
         let mut d = Self {
             host: Host::boot(plan, url, (), (), (width, 200)).unwrap(),
         };
@@ -62,5 +64,22 @@ impl Driver {
 fn unsplit_hello_keeps_its_storage() {
     let d = Driver::launch(include_str!("../../../apps/hello/app.contract"), "/", 667);
     assert!(std::mem::size_of_val(d.host.companion()) <= 104);
-    assert!(std::mem::size_of_val(&d.host) <= 7064);
+    let fits = |size| size <= 7064;
+    let bytes = std::mem::size_of_val(&d.host);
+    assert!(fits(bytes));
+    assert!(!fits(bytes + 384));
+}
+
+#[test]
+fn installed_split_checks_the_same_reader_as_source() {
+    let mut plan = contract::compile(include_str!("split.contract")).unwrap();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let app = exact_linux_api::describe(root, &plan, true).unwrap();
+    let load = |p: &exact_plan::Plan| {
+        let bytes = exact_linux_api::encode(&app, p).unwrap();
+        exact_linux_api::decode_desktop::<false, false>(&bytes)
+    };
+    load(&plan).unwrap();
+    panes::break_split_index(&mut plan);
+    assert!(load(&plan).unwrap_err().contains("viewport-fields"));
 }

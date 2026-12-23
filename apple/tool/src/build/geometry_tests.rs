@@ -878,6 +878,14 @@ component App:
         }
     }
     assert_eq!(emit_android(&plan).unwrap_err(), Plan::SPLIT_REMEDY);
+    for host in contract::MODULE_TARGETS {
+        let result =
+            contract::check_plan_target(&plan, host, None, std::path::Path::new("app.contract"));
+        match *host {
+            "ios" | "macos" | "linux" | "windows" => result.unwrap(),
+            _ => assert_eq!(result.unwrap_err()[0].message, Plan::SPLIT_REMEDY),
+        }
+    }
     let load = |p: &Plan, links| Admitted::<true, { u32::MAX }>::new(p, links).is_ok();
     let links = dynamic(StyleColumn::Ios);
     assert!(load(&plain, links));

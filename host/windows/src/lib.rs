@@ -538,13 +538,12 @@ impl Program {
                 _ => reads::admit(&plan)?,
             }
         }
-        let links = if C::NAMES.is_empty() && offline {
-            LINKS
-        } else if pictures {
-            exact_core_link::dynamic_images(StyleColumn::Neutral)
-        } else {
-            exact_core_link::dynamic(StyleColumn::Neutral)
-        };
+        let mut links = LINKS;
+        if !C::NAMES.is_empty() || !offline {
+            links = exact_core_link::desktop(pictures);
+        } else if plan.reads_split() {
+            links.data = Some(&const { exact_core_plan::READS.with_split_reads() });
+        }
         #[cfg(feature = "copy-text")]
         let output_manifest = _calls.output_manifest();
         #[cfg(feature = "copy-text")]
@@ -632,7 +631,7 @@ impl Program {
         } else {
             links
         };
-        let admission = if C::NAMES.is_empty() && offline {
+        let admission = if links.data.is_none() {
             links.admit_selected::<false>(&plan)?
         } else {
             links.admit_selected::<true>(&plan)?

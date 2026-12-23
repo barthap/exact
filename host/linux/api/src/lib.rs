@@ -153,14 +153,6 @@ pub fn reads_page(plan: &Plan) -> bool {
     plan.sources.iter().any(|s| plan.str(s.name) == "exactPage")
 }
 
-fn viewport_only(plan: &Plan) -> bool {
-    plan.fetches.is_empty()
-        && plan
-            .sources
-            .iter()
-            .all(|s| plan.str(s.name) == "exactViewport")
-}
-
 #[derive(Default, PartialEq)]
 struct Interactions {
     motion: bool,
@@ -212,8 +204,8 @@ fn interactions(plan: &Plan, drawing: bool) -> Interactions {
     }
 }
 
-use presenter::package_protocol;
 pub use presenter::{field_groups, DataWindow, MotionWindow};
+use presenter::{package_protocol, viewport_only};
 mod presenter;
 
 #[derive(Deserialize)]
@@ -460,7 +452,7 @@ fn network(app: &App, plan: &Plan) -> Result<(), String> {
 pub fn desktop_links() -> exact_core_plan::Links {
     exact_core_plan::Links {
         native: Some(&exact_core_plan::native_tables::NativeTables::GTK),
-        ..exact_core_link::dynamic_images(exact_core_plan::StyleColumn::Neutral)
+        ..exact_core_link::desktop(true)
     }
 }
 
@@ -1105,6 +1097,9 @@ fn admit<const MOTION: bool, const DATA: bool>(app: &mut App, p: &Plan) -> Resul
                 }
                 #[cfg(feature = "wall-clock")]
                 if timed && matches!(prop, Datetime | TimeFormat) {
+                    continue;
+                }
+                if prop == NavigationSplit && !p.route_splits.is_empty() {
                     continue;
                 }
                 if linked && matches!(prop, NativeViewModuleName | NativeViewProps) {

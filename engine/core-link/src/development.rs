@@ -34,6 +34,18 @@ pub(super) const fn dynamic_theme(
     theme
 }
 
+/// The desktop window presents split routes and can load a different plan on each launch.
+pub const fn desktop(images: bool) -> Links {
+    Links {
+        data: Some(&const { DATA.with_split_reads() }),
+        ..if images {
+            crate::dynamic_images(StyleColumn::Neutral)
+        } else {
+            dynamic(StyleColumn::Neutral)
+        }
+    }
+}
+
 /// Select the synchronous readers for a dynamic host that presents split routes.
 pub fn split_readers(mut links: Links, plan: &Plan, accounts: bool) -> Links {
     links.data = Some(match (plan.reads_split(), accounts) {

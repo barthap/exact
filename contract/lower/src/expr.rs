@@ -584,7 +584,16 @@ fn compile_call(
         };
         // Share a synchronous source across components and visits. The reader is
         // qualified by its record shape even when a host loads a plan directly.
-        let index = l.types.shapes.route_splits[route];
+        let Some(&index) = l.types.shapes.route_splits.get(route) else {
+            return err(
+                "type-argument",
+                "splitCollapsed needs a declared split",
+                span,
+            );
+        };
+        if let Some(sites) = &mut l.sites {
+            sites.split_read.get_or_insert(span);
+        }
         let name = format!("{}:{index}", exact_plan::Plan::SPLIT_READ);
         let plan = l.b.plan();
         let existing = plan.resources.iter().position(|r| plan.str(r.name) == name);

@@ -651,7 +651,7 @@ On the web, use `replace` to change a filter in the current visit. If the visit 
 
 `path("recipe", name)` builds a location from a route's name and its parameters. To read the current screen, use `top(nav)` (its `name`, `url`, `id` and `params`), `stack(nav)`, `depth(nav)`, `searchParam(entry, "q")` for a query value, and `fragment(entry)` for the text after `#`. `tab name "/path"` lines declare tabs, each with its own stack of screens. Run `contract vocab screen` and `contract vocab tabs` for the layouts that the hosts expect.
 
-On iOS and macOS, a route declared as `home "/" split Shortcuts width=320 empty=Inbox:` can show different content in one column. Use `derive collapsed = splitCollapsed(nav, "home")` and show the list when `collapsed` is true. The second argument must be the literal name of a split route. The value follows the window's layout, including changes in width and display segments. Hiding the sidebar leaves it unchanged. Use `empty=Inbox` for the detail before selection.
+On iOS, macOS, Linux and Windows, a route declared as `home "/" split Shortcuts width=320 empty=Inbox:` can show different content in one column. Use `derive collapsed = splitCollapsed(nav, "home")` and show the list when `collapsed` is true. The second argument must be the literal name of a split route. The value follows the window's layout, including changes in width and display segments. Hiding the sidebar leaves it unchanged. Use `empty=Inbox` for the detail before selection.
 
 ### Sheets, alerts and menus
 

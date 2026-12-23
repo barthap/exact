@@ -190,6 +190,16 @@ impl SourceMap {
             self.sources
                 .resolve(contract_lower::LowerError { id, message, span }.into())
         };
+        if let Some(span) = sites
+            .split_read
+            .filter(|_| !crate::module_targets::can_read_split(target))
+        {
+            return Err(vec![refusal(
+                "route-split-target",
+                span,
+                exact_plan::Plan::SPLIT_REMEDY.into(),
+            )]);
+        }
         if matches!(target, "ios" | "macos") && !sites.share_paths.is_empty() {
             let message = format!(
                 "`{target}` cannot share files yet. `exactPage().canShareFiles` is false even with `fs.read`. \

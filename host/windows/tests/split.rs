@@ -21,7 +21,8 @@ impl std::ops::DerefMut for Driver {
 
 impl Driver {
     fn launch(source: &str, url: &str, width: u32) -> Self {
-        let program = Program::admit(contract::compile(source).unwrap(), url).unwrap();
+        let bytes = contract::compile(source).unwrap().encode();
+        let program = Program::decode(&bytes, url).unwrap();
         let mut d = Self(Display::open(&program, (width, 200), 96, || {}).unwrap());
         d.show();
         d
@@ -68,4 +69,12 @@ fn split_placeholder_at_double_scale() {
         d.key(key);
     }
     assert_eq!(d.host.url(), "/item");
+}
+
+#[test]
+fn embedded_split_checks_the_index_before_opening_a_window() {
+    let mut plan = contract::compile(include_str!("../../linux/tests/split.contract")).unwrap();
+    panes::break_split_index(&mut plan);
+    let error = Program::decode(&plan.encode(), "/").err().unwrap();
+    assert!(error.contains("viewport-fields"), "{error}");
 }
