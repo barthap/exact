@@ -8,9 +8,9 @@ use exact_core_route::{RouteTables, Routes};
 use exact_kernel_style::{PropId, StyleId};
 use exact_location::url::web_path_key;
 use exact_plan::{
-    bytecode::Instruction, ActionsId, ArmsId, BindingKind, BindingsRow, Code, HandlersId,
-    HandlersRow, NodesId, NodesRow, Opcode, Plan as RawPlan, RegionKind, RegionsId, StrId,
-    TimersRow, TypesId, Value,
+    bytecode::Instruction, ActionsId, ArmsId, BindingKind, BindingsRow, Code, ComponentUsesId,
+    HandlersId, HandlersRow, NodesId, NodesRow, Opcode, Plan as RawPlan, RegionKind, RegionsId,
+    StrId, TimersRow, TypesId, Value,
 };
 use std::{
     cell::{Cell, OnceCell, RefCell},
@@ -211,7 +211,7 @@ pub(crate) struct ViewIndex {
     route_table: OnceLock<exact_route::Table>,
     route_index: OnceLock<exact_route::PatternIndex>,
     children: OnceLock<ChildrenIndex>,
-    slot_callers: OnceLock<HashMap<ArmsId, Option<ArmsId>>>,
+    slot_callers: OnceLock<HashMap<ArmsId, ComponentUsesId>>,
     pub(crate) constant_guards: OnceLock<Vec<(u32, usize)>>,
     pub(crate) dialog_rows: OnceLock<crate::commands::DialogRows>,
     baked_arms: OnceLock<BTreeMap<exact_plan::RegionsId, usize>>,
@@ -940,20 +940,22 @@ impl<'p> Plan<'p> {
         if arms.is_empty() || self.component_use_frames.is_empty() {
             return arms;
         }
+        while let Some(call) = arms.last().and_then(|(arm, _)| self.fill_call(*arm)) {
+            arms.pop();
+            arms.extend(self.arm_path(self.caller_arm(call)));
+        }
+        arms
+    }
+
+    /// The call whose children `arm` holds.
+    fn fill_call(&self, arm: ArmsId) -> Option<&exact_plan::ComponentUsesRow> {
         let callers = self.facts.view.slot_callers.get_or_init(|| {
             self.component_use_frames
                 .iter()
-                .filter_map(|frame| {
-                    let slot = frame.slot_arm?;
-                    Some((slot, self.caller_arm(self.component_use(frame.use_id))))
-                })
+                .filter_map(|frame| Some((frame.slot_arm?, frame.use_id)))
                 .collect()
         });
-        while let Some(&caller) = arms.last().and_then(|(arm, _)| callers.get(arm)) {
-            arms.pop();
-            arms.extend(self.arm_path(caller));
-        }
-        arms
+        callers.get(&arm).map(|id| self.component_use(*id))
     }
 
     pub(crate) fn repeat_regions(

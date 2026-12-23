@@ -19,6 +19,7 @@ use crate::{
     projection::styles::{css_name, disposition, Disposition, Printer},
     resource::quote,
 };
+use exact_core_engine::style_snapshot::SsrOccurrence;
 use exact_kernel_style::StyleId;
 use exact_plan::{BindingsRow, Code, ComponentUsesId, DerivesId, Opcode, TypeKind};
 
@@ -242,6 +243,18 @@ fn emit_action_prop_arg(
         inner = format!("((p{ci})=>{{{inner}}})({val});");
     }
     format!("({})=>{{{inner}}}", rem_params.join(","))
+}
+
+/// The value of `k` for a published node where keys are qualified.
+pub(crate) fn qualified_path<'a>(steps: impl IntoIterator<Item = SsrOccurrence<'a>>) -> String {
+    let steps = steps.into_iter().map(|step| match step {
+        SsrOccurrence::Component(id) => format!(r#"["u",{}]"#, id.0),
+        SsrOccurrence::Row(region, key, ordinal) => {
+            let key = crate::resource::row_key(key);
+            serde_json::to_string(&(region.0, format!("{key}:{ordinal}"))).unwrap()
+        }
+    });
+    format!("[{}]", crate::resource::comma(steps))
 }
 
 /// Emit one `component_uses` call site (`<= 96 B` for typical pure-display uses) with
