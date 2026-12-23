@@ -1,8 +1,8 @@
-name: Time the tap as each row appears
+name: Read the last row after one tap
 'on':
   push:
     branches:
-    - checks/where-the-first-tap-waits-056e3a
+    - checks/the-first-and-last-row-056e3a
     paths:
     - .github/workflows/tap-a-route.yml
     - .github/open-a-route/**
@@ -14,21 +14,12 @@ env:
   VISIT: 6611029b232b051532fdb49b6049a1881df96e1d
 jobs:
   open:
-    name: ${{ matrix.stage }} on iPhone 17 Pro
+    name: Press each link on an iPhone 17 Pro
     if: ${{ github.repository == 'expo/exact' }}
     runs-on: macos-26
     timeout-minutes: 300
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        stage:
-        - reach
-        - plain
-        - windowed
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
-      PRESS_STAGE: ${{ matrix.stage }}
     steps:
     - name: Read the pinned tests
       shell: bash
@@ -50,20 +41,20 @@ jobs:
         cp "$d/Observe.swift" "$d/Submitted.swift"
         xcrun swift-format format --in-place "$d/Observe.swift"
         xcrun swift-format lint --strict "$d/Observe.swift"
-    - name: Read the release builds
+    - name: Read both lists from the clean SDK
       uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
       with:
-        artifact-ids: 17584303216
-        run-id: 51114492548
+        artifact-ids: 17623301788
+        run-id: 51222476374
         path: ${{ runner.temp }}/press/clean
         merge-multiple: true
         github-token: ${{ github.token }}
-    - name: Read the builds with timers
+    - name: Read both lists from the fit patch
       uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
       with:
-        artifact-ids: 17586535248
-        run-id: 51114492548
-        path: ${{ runner.temp }}/press/marked
+        artifact-ids: 17622492391
+        run-id: 51222476374
+        path: ${{ runner.temp }}/press/fit
         merge-multiple: true
         github-token: ${{ github.token }}
     - name: Follow links in the signed apps
@@ -73,7 +64,7 @@ jobs:
       if: ${{ !cancelled() }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
-        name: ${{ matrix.stage }}-setup
+        name: setup
         path: ${{ runner.temp }}/first-opens/setup
         retention-days: 5
         if-no-files-found: error
@@ -81,7 +72,7 @@ jobs:
       if: ${{ !cancelled() }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
-        name: ${{ matrix.stage }}-first
+        name: first
         path: ${{ runner.temp }}/first-opens/first
         retention-days: 5
         if-no-files-found: error
@@ -89,7 +80,7 @@ jobs:
       if: ${{ !cancelled() }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
-        name: ${{ matrix.stage }}-second
+        name: second
         path: ${{ runner.temp }}/first-opens/second
         retention-days: 5
         if-no-files-found: error
@@ -97,7 +88,7 @@ jobs:
       if: ${{ !cancelled() }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
-        name: ${{ matrix.stage }}-third
+        name: third
         path: ${{ runner.temp }}/first-opens/third
         retention-days: 5
         if-no-files-found: error
@@ -105,7 +96,7 @@ jobs:
       if: ${{ !cancelled() }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
-        name: ${{ matrix.stage }}-fourth
+        name: fourth
         path: ${{ runner.temp }}/first-opens/fourth
         retention-days: 5
         if-no-files-found: error

@@ -2,101 +2,33 @@
   "packages": {
     "clean": {
       "product": [
-        "ffc44440c89ebacf74e3819dd66293ab37df2bf6",
-        "b3552e4332bf74944a1221d1a71adbb94e7af4da"
+        "bf1a71194e9bfdcd069b4e03ec7ff7bd74f2bd5e",
+        "af0d0fb068cb40918fccd0b26a9a7b23e81dcf59"
       ],
-      "id": 17584303216,
-      "run": 51114492548,
-      "sha": "33c7e19d4f2bfeff4bcb2c86343169827dbff74d0c9d2957ae193752d78956ea"
+      "id": 17623301788,
+      "run": 51222476374,
+      "sha": "8ec49713735a942b286b7ac155d22473a057948c5bb8cf6745b9b1bcbdb465bd"
     },
-    "marked": {
+    "fit": {
       "product": [
-        "867fa6014858adc1594d482d02a158a0dc9aa179",
-        "bd431a4ac81a4459ccc2543b83857d6de3d186db"
+        "638edf22034e66955acdf79f33f1e522d8da8f85",
+        "6f50480c825abe7ffcb341e124c5aada52338411"
       ],
-      "id": 17586535248,
-      "run": 51114492548,
-      "sha": "86a426807dbeb0e44a82989cdc44c57ff30cf756f6c96afb178bf3999cd9e4ad"
+      "id": 17622492391,
+      "run": 51222476374,
+      "sha": "3dd92b8cfa74b630dd84c12298a8e139f3acc8b115638cf4a717facaaa959a2c"
     }
   },
-  "routes": {
-    "all": [
-      "page-0",
-      "page-100",
-      "page-300",
-      "page-600",
-      "sheet-0",
-      "sheet-100",
-      "sheet-300"
-    ],
-    "ends": [
-      "page-600",
-      "sheet-300"
-    ],
-    "first": [
-      "page-0"
-    ]
-  },
-  "reach": {
-    "first": [
-      "clean-plain",
-      "ends"
-    ],
-    "second": [
-      "marked-plain",
-      "ends"
-    ],
-    "third": [
-      "marked-windowed",
-      "ends"
-    ],
-    "fourth": [
-      "clean-windowed",
-      "ends"
-    ]
-  },
-  "plain": {
-    "calibration": [
-      "clean-plain",
-      "first"
-    ],
-    "first": [
-      "clean-plain",
-      "all"
-    ],
-    "second": [
-      "marked-plain",
-      "all"
-    ],
-    "third": [
-      "marked-plain",
-      "all"
-    ],
-    "fourth": [
-      "clean-plain",
-      "all"
-    ]
-  },
-  "windowed": {
-    "calibration": [
-      "marked-windowed",
-      "first"
-    ],
-    "first": [
-      "marked-windowed",
-      "all"
-    ],
-    "second": [
-      "clean-windowed",
-      "all"
-    ],
-    "third": [
-      "clean-windowed",
-      "all"
-    ],
-    "fourth": [
-      "marked-windowed",
-      "all"
-    ]
+  "links": [
+    "page-0",
+    "page-600",
+    "sheet-0",
+    "sheet-300"
+  ],
+  "order": {
+    "first": "clean-plain",
+    "second": "fit-plain",
+    "third": "fit-windowed",
+    "fourth": "clean-windowed"
   }
 }
