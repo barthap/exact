@@ -1135,7 +1135,8 @@ fn length_template<'a>(
         let other = suffix.strip_prefix("px,")?.strip_suffix(')')?.trim();
         (combine, other.to_owned())
     };
-    // The evaluator reads a percentage only in a sum that depends on the containing block. `0%` does not.
+    // A sum with `0%` does not depend on the containing block, and the evaluator refuses
+    // a percentage there. Keep only its length.
     let linear = |share: i32, px: i32| {
         let px = px as f32 / 64.;
         math::intern(match share {
@@ -1146,6 +1147,9 @@ fn length_template<'a>(
     let id = match parse(&fixed)? {
         Declaration::Set(StyleValue::Math(id)) => id,
         Declaration::Set(StyleValue::Length(px)) => linear(0, px),
+        Declaration::Set(StyleValue::Points(bits)) => {
+            math::intern(Dimension::Points(f32::from_bits(bits)))
+        }
         Declaration::Set(StyleValue::Percent(share)) => linear(share, 0),
         Declaration::Set(StyleValue::Calc(c)) => linear(c.basis_points, c.length),
         Declaration::Set(StyleValue::Inset(inset)) => math::intern(Dimension::Env(
