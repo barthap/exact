@@ -78,7 +78,7 @@ private func remapImageSelection(_ selection: inout NSRange, _ old: NSRange, _ l
   selection = NSRange(location: start, length: move(NSMaxRange(selection)) - start)
 }
 
-final class MacMarkdownArea: SceneTextAreaView {
+class MacMarkdownArea: SceneTextAreaView {
   // AppKit may finish composing before it sends insertNewline for the same key.
   private(set) var editingKey: (marked: Bool, shifted: Bool)?
   override func keyDown(with event: NSEvent) {

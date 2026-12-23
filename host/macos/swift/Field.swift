@@ -189,7 +189,7 @@ extension MacInsetCell {
 }
 
 /// Snap the baseline to backing pixels to keep the text in place on focus.
-final class SceneTextFieldCell: NSTextFieldCell, MacInsetCell {
+class SceneTextFieldCell: NSTextFieldCell, MacInsetCell {
   var edges = NSEdgeInsets()
   var pendingAlignment: NSTextAlignment?
   var placeholderCache: MacPlaceholderCache?
@@ -281,7 +281,7 @@ final class SceneTextField: NSTextField, NSTextFieldDelegate, MacBorderSurface, 
   init(nodeId: UInt32, frame: NSRect = .zero) {
     self.nodeId = nodeId
     super.init(frame: frame)
-    installLineCell(SceneTextFieldCell(textCell: ""))
+    installLineCell(MacLineCell(textCell: ""))
     lineBreakMode = .byTruncatingTail
     focusRingType = .default
     delegate = self

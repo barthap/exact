@@ -150,15 +150,26 @@ func deliverySessionRefusal(_ plan: Data) -> String? {
         );
         swift.push_str(include_str!("../swift/MarkdownImages.swift"));
         swift.push_str(include_str!("../swift/MarkdownPaste.swift"));
-        swift.push_str("typealias MacAreaView = MacMarkdownArea\n");
     } else {
-        swift_sources!(swift; selected.field => ["typealias MacAreaView = SceneTextAreaView\n"]);
         swift.push_str(
             "@inline(__always) func macMarkdownCommand(_ key: String) -> String? { nil }\n\
              @inline(__always) func macEditsMarkdown(_ editor: NSTextView?) -> Bool { false }\n",
         );
     }
     if selected.field {
+        let area = if selected.markdown_editor {
+            "MacMarkdownArea"
+        } else {
+            "SceneTextAreaView"
+        };
+        if selected.field_paste {
+            swift.push_str(&format!("typealias MacPasteBase = {area}\n"));
+            swift.push_str(include_str!("../swift/FieldPaste.swift"));
+        } else {
+            swift.push_str(&format!(
+                "typealias MacAreaView = {area}\ntypealias MacLineCell = SceneTextFieldCell\n"
+            ));
+        }
         swift_sources!(header; selected.worker_engine => ["bool exact_worker_field_settled(void *, uint32_t, uint32_t);\n"]);
         swift_sources!(swift; selected.worker_engine => [r#"@MainActor func macFieldSettled(_ host: SessionView, _ node: ExactSceneNode) -> Bool {
   guard let session = host.session else { return false }

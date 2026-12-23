@@ -1,0 +1,20 @@
+component App:
+  state note = ""
+  state line = ""
+  state log = ""
+  state paths: string[] = []
+  action pasted(e: ClipboardEvent):
+    log = `${log}[${e.text}|${e.files.length}]`
+    paths = e.files
+  view:
+    column gap=8 padding=20:
+      textarea bind=note paste=pasted aria-label="Message" testId="note" height=80
+      input bind=line paste=pasted aria-label="Title" testId="line"
+      input value="" aria-label="Other" testId="other"
+      text log testId="log"
+      text note testId="noteState"
+      text line testId="lineState"
+      for path in paths key=path:
+        row gap=8:
+          image path aria-label="Preview" width=20 height=20
+          text path testId=`file ${path}`

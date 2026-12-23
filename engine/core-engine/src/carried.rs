@@ -962,16 +962,20 @@ pub(super) fn uses_pointer(uses: &exact_core_plan::Counts) -> bool {
 }
 
 #[cfg(all(exact_native, exact_host_appkit))]
-pub(super) fn keyboard_hints(carried: &dyn Set, node: u32, sides: &mut exact_scene::Sides) {
-    let (rank, explicit) = match carried.get(PropId::TabIndex as u16) {
+pub(super) fn keyboard_hints(
+    plan: &exact_plan::Plan,
+    site: exact_core_plan::Site,
+    carried: Option<&dyn Set>,
+    node: u32,
+    sides: &mut exact_scene::Sides,
+) {
+    let get = |id: PropId| carried?.get(id as u16);
+    let (rank, explicit) = match get(PropId::TabIndex) {
         Some(Value::Int(rank)) => (*rank, 1),
         _ => (0, 0),
     };
-    let retain = matches!(
-        carried.get(PropId::RetainFocus as u16),
-        Some(Value::Bool(true))
-    );
-    let activation = match carried.get(PropId::ReturnPresses as u16) {
+    let retain = matches!(get(PropId::RetainFocus), Some(Value::Bool(true)));
+    let activation = match get(PropId::ReturnPresses) {
         Some(Value::Str(policy)) => policy.with_str(|word| match word {
             "descendants" => 2,
             "none" => 1,
@@ -979,7 +983,13 @@ pub(super) fn keyboard_hints(carried: &dyn Set, node: u32, sides: &mut exact_sce
         }),
         _ => 0,
     };
-    let flags = explicit | (u32::from(retain) << 1) | (activation << 2);
+    let paste = site.node_type == exact_schema::NodeType::TextInput as u8
+        && exact_core_plan::handles(
+            plan,
+            &plan.node(exact_plan::NodesId(site.declaration)),
+            exact_plan::EventKind::Paste,
+        );
+    let flags = explicit | (u32::from(retain) << 1) | (activation << 2) | (u32::from(paste) << 4);
     if flags != 0 {
         crate::publication::side(sides, exact_scene::KeyboardHints::new(node, flags, rank));
     }

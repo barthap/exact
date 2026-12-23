@@ -83,6 +83,7 @@ pub(super) fn native_kind(kind: exact_scene::NativeEvent) -> Option<EventKind> {
         NativeEvent::Message => EventKind::Message,
         NativeEvent::IntrinsicSize => return None,
         NativeEvent::Submit => EventKind::Submit,
+        NativeEvent::Paste => EventKind::Paste,
         NativeEvent::Refresh => EventKind::Refresh,
         NativeEvent::ScrollDragStart => EventKind::Scrolldragstart,
         #[cfg(exact_geometry_observers)]
@@ -217,7 +218,7 @@ where
             Event::Shown { input, .. } => return self.secure(input),
             Event::Native {
                 target,
-                kind: E::Key | E::SelectionChange | E::RangeReplacement,
+                kind: E::Key | E::SelectionChange | E::RangeReplacement | E::Paste,
                 ..
             } => target.node,
             Event::Observed { record, .. }
@@ -805,6 +806,16 @@ where
             }
             #[cfg(exact_host_appkit)]
             NativeEvent::HistorySwipe => self.history_swipe(target, request, value, writes),
+            #[cfg(exact_host_appkit)]
+            NativeEvent::Paste => {
+                let Some(record) = controls::clipboard_event(value).filter(|_| request == 0) else {
+                    return Verdict::AppRefused;
+                };
+                match listener() {
+                    Some(id) => self.deliver_action(id, event_kind, Some(record), writes),
+                    None => Verdict::Dropped,
+                }
+            }
             NativeEvent::Key => {
                 let Some(id) = self.live_native_slot(target, true) else {
                     return Verdict::Dropped;

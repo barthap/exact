@@ -568,6 +568,7 @@ impl Links {
                 .or_else(|| {
                     (appkit && (matches!(key,
                         "handlers.event.pointerdown" | "handlers.event.pointermove" | "handlers.event.pointerup"
+                        | "handlers.event.paste"
                         | "timers.wait.2")
                         || (support::WHEEL_ROWS && support::APPKIT_WHEEL_EVENTS.contains(&key))))
                         .then_some(Lower::Metadata)

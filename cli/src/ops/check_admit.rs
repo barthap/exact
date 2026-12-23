@@ -192,6 +192,9 @@ fn push_percentage_repair(
     }
 }
 
+const PASTED_TEXT: &str =
+    "Use `input` or `change` to read the updated field value, including pasted text.";
+
 /// Emit ranged per-construct diagnostics for a `core-plan` admission refusal.
 pub(super) fn push_admission_missing(
     ctx: &AdmissionContext<'_>,
@@ -233,11 +236,13 @@ pub(super) fn push_admission_missing(
         };
         let uses = occurrences(count);
         let (msg, hint) = if host == "ios" && key == "handlers.event.paste" {
-            let repair = r#"Use `input` or `change` to read the updated field value, including pasted text. For attachments from Files, use a separate image picker (`input type="file" accept="image/*" change=picked`)."#;
+            let repair = format!("{PASTED_TEXT} For attachments from Files, use a separate image picker (`input type=\"file\" accept=\"image/*\" change=picked`).");
             let message = format!("iOS does not support `paste=` handlers ({uses}). {repair}");
-            (message, Some(repair.into()))
+            (message, Some(repair))
         } else {
-            let hint = if key == "regions.container"
+            let hint = if key == "handlers.event.paste" {
+                Some(PASTED_TEXT.into())
+            } else if key == "regions.container"
                 && !ranges.is_empty()
                 && !admission_sites.contains_key(key)
             {

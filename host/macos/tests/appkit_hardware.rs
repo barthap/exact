@@ -1405,4 +1405,5 @@ mod cold_boot;
 mod floor;
 mod geometry;
 mod images;
+mod paste;
 mod reorder;

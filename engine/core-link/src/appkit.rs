@@ -20,6 +20,20 @@ fn admitted_keyframes(plan: &Plan, binding: &BindingsRow) -> bool {
         .is_some_and(|forms| forms.iter().all(|(_, d)| supported(d)))
 }
 
+/// Password, search and address-list inputs have editors of their own.
+fn pastes(plan: &Plan, node: &exact_plan::NodesRow) -> bool {
+    use exact_core_plan::{vocab::PropId, BindingKey};
+    node.node_type == NodeType::TextInput as u8
+        && exact_core_plan::node_bindings(plan, node).all(|b| {
+            let mut plain = !b.is_prop(PropId::Multiple);
+            let closed = !b.is_prop(PropId::Type)
+                || exact_core_plan::closed_string_words(plan, &b, |word| {
+                    plain &= !matches!(word, "password" | "search");
+                });
+            closed && plain
+        })
+}
+
 /// Check AppKit presenters against the plan. A refused motion still needs native
 /// hints during link inspection so the same binding gets only one diagnostic.
 pub fn appkit_presenter_refusals(plan: &Plan, is_origin: bool) -> (Vec<PresenterRefusal>, bool) {
@@ -47,6 +61,15 @@ pub fn appkit_presenter_refusals(plan: &Plan, is_origin: bool) -> (Vec<Presenter
         "handlers.event.selectionchange",
         "selectionchange needs a text field or a selectable paragraph on macOS",
         "Set user-select to text on a passive paragraph.",
+    );
+    report(
+        exact_core_plan::native_tables::listeners(plan, EventKind::Paste)
+            .filter(|(_, node)| !pastes(plan, node))
+            .map(|(id, _)| AdmissionSite::Node(id))
+            .collect(),
+        "handlers.event.paste",
+        "`paste=` needs a `textarea` or a one-line text `input` on macOS",
+        "Move `paste=` to the `textarea` or `input` that takes the keyboard. Password, search and `multiple` inputs keep AppKit's paste.",
     );
     if is_origin {
         report(
