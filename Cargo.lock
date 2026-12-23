@@ -3473,6 +3473,7 @@ dependencies = [
 name = "exact-pkg-in-app-browser"
 version = "0.1.0"
 dependencies = [
+ "exact-module-door",
  "exact-module-schema",
 ]
 

@@ -115,3 +115,6 @@ pub fn schema() -> ModuleSchema {
         activation_roots: vec![],
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -5,9 +5,8 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
-[lib]
-test = false
-bench = false
-
 [dependencies]
 exact-module-schema = { path = "../../schema" }
+
+[dev-dependencies]
+exact-module-door = { path = "../../door" }
