@@ -22,6 +22,7 @@ struct Fixture {
     reader: String,
     routed: bool,
     siblings: usize,
+    change_result: Option<String>,
     source: String,
     base_app: Option<String>,
 }
@@ -293,10 +294,10 @@ impl<'a> Model<'a> {
             // The runner validates and sanitizes the payload before dispatch.
             // An invalid choice never enters an action.
             let result = self.runner.dispatch(id, event);
-            if !result
-                .as_ref()
-                .is_err_and(|e| e.starts_with("InvalidValue"))
-            {
+            let invalid = matches!(&result, Err(e) if e.starts_with("InvalidValue"));
+            if !invalid {
+                let refuses = f.change_result.as_deref() == Some("refuse");
+                assert_eq!(result.is_err(), refuses, "{} {}: {result:?}", f.id, e.kind);
                 self.turns += 1;
             }
             self.native = None;
