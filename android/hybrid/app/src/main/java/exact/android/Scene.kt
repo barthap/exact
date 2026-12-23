@@ -105,12 +105,6 @@ const val ROLE_SWITCH = 77
 const val ROLE_TAB = 78
 const val ROLE_TABLIST = 80
 
-const val FIT_FILL = 0
-const val FIT_CONTAIN = 1
-const val FIT_COVER = 2
-const val FIT_NONE = 3
-const val FIT_SCALE_DOWN = 4
-
 const val MASK_GEOM = 1 shl 0
 const val MASK_PAINT = 1 shl 1
 const val MASK_TEXT_STYLE = 1 shl 2
@@ -845,7 +839,23 @@ class SceneState : PlacementOwner() {
                 }
             }
 
-            if (mask and MASK_PAINT != 0) node.readPaint(buf, stamp)
+            if ((mask and MASK_PAINT) != 0) {
+                if (MATERIAL_BACKDROPS) node.resetBackdrop(stamp)
+                node.bgColor = buf.int
+                node.borderTop = buf.float
+                node.borderRight = buf.float
+                node.borderBottom = buf.float
+                node.borderLeft = buf.float
+                node.borderColorTop = buf.int
+                node.borderColorRight = buf.int
+                node.borderColorBottom = buf.int
+                node.borderColorLeft = buf.int
+                node.radiusTL = buf.float
+                node.radiusTR = buf.float
+                node.radiusBR = buf.float
+                node.radiusBL = buf.float
+            }
+
             if (mask and MASK_TEXT_STYLE != 0) node.readTextStyle(buf)
 
             if ((mask and MASK_CLIP) != 0) {

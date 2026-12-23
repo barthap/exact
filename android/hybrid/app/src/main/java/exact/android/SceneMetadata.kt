@@ -42,22 +42,11 @@ data class SceneEntry(
     val isBackIncoming: Boolean = false,
 )
 
-internal fun SceneNode.readPaint(buf: ByteBuffer, stamp: Long) {
-    if (MATERIAL_BACKDROPS) resetBackdrop(stamp)
-    bgColor = buf.int
-    borderTop = buf.float
-    borderRight = buf.float
-    borderBottom = buf.float
-    borderLeft = buf.float
-    borderColorTop = buf.int
-    borderColorRight = buf.int
-    borderColorBottom = buf.int
-    borderColorLeft = buf.int
-    radiusTL = buf.float
-    radiusTR = buf.float
-    radiusBR = buf.float
-    radiusBL = buf.float
-}
+const val FIT_FILL = 0
+const val FIT_CONTAIN = 1
+const val FIT_COVER = 2
+const val FIT_NONE = 3
+const val FIT_SCALE_DOWN = 4
 
 internal fun SceneNode.readTextStyle(buf: ByteBuffer) {
     textColor = buf.int

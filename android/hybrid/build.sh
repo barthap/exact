@@ -419,6 +419,9 @@ if [ "$force_tier2" = "1" ]; then
     has_tier2="1"
 fi
 rustflags="--cfg exact_android_canvas --cfg exact_native -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,--pack-dyn-relocs=android+relr -C link-arg=-Wl,--use-android-relr-tags -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,-z,max-page-size=16384"
+if [ "$material_backdrop" = 1 ]; then
+    rustflags="--cfg exact_material_backdrop $rustflags"
+fi
 if [ "$material_sp" != 0 ]; then
     rustflags="--cfg exact_material_type $rustflags"
 fi
@@ -502,9 +505,6 @@ if [ "$has_wakelock" = "1" ]; then
 fi
 if [ "$has_transforms" = "1" ]; then
     rustflags="--cfg exact_transforms $rustflags"
-fi
-if [ "$material_backdrop" = 1 ]; then
-    rustflags="--cfg exact_material_backdrop $rustflags"
 fi
 if [ "$has_gradients" = "1" ]; then
     rustflags="--cfg exact_gradients $rustflags"

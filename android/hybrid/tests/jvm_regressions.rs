@@ -399,6 +399,7 @@ object PlainStubParityTest {
                 "ExactGradientsStubKt",
                 "FieldCommandsStubKt",
                 "ListRevealsStubKt",
+                "MaterialBackdropStubKt",
                 "RoundedClipsStubKt",
                 "outsideRoundedClip",
                 "clipRadii",
@@ -428,6 +429,7 @@ object PlainStubParityTest {
         for name in [
             "GestureController$ScaleSlot.class",
             "ChildOrder.class",
+            "MaterialBackdrop.class",
             "GrowingEditText.class",
             "OpenUrlNative.class",
             "PageNative.class",
