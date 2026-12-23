@@ -32,13 +32,15 @@ function publicSend(request, options) {
         const start = Date.now();
         timer = setInterval(() => {
           if (popup.closed || Date.now() - start > 300000) return cancel();
-          // Cross-origin while the provider is showing its sign-in page.
-          let callback;
-          try { callback = new URL(popup.location.href); } catch { return; }
-          if (callback.origin + callback.pathname !== location.origin + '/exact-oauth.html') return;
+          let url;
+          try {
+            url = new URL(popup.location.href);
+            if (url.origin !== location.origin || url.pathname !== '/exact-oauth.html') return;
+            // Keep the popup on our origin for WebKit.
+            popup.history.replaceState(null, '', url.origin);
+          } catch { return; } // Cross-origin at the provider.
           clearInterval(timer);
-          popup.location.replace("about:blank");
-          port1.postMessage({href: callback.href});
+          port1.postMessage({href: url.href});
         }, 100);
         return;
       }

@@ -59,8 +59,13 @@ export async function withPublicationHost(out, check, options) {
   }
 }
 
-export async function withStaticHandler(out, check) {
-  const server = createServer((req, res) => serveStatic(out, req, res, null, null, target => staticPublication(out)(target)));
+export function withStaticHandler(out, check) {
+  const read = target => staticPublication(out)(target);
+  return withLoopbackServer((req, res) => serveStatic(out, req, res, null, null, read), check);
+}
+
+export async function withLoopbackServer(handle, check) {
+  const server = createServer(handle);
   server.listen(0, '127.0.0.1');
   await eventOnce(server, 'listening');
   try {

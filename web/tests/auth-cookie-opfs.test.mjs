@@ -3,8 +3,7 @@ import {READING, LEAVING, publishFixture, accountRefusals} from './auth-cookie/f
 import {sourceCases} from './auth-cookie/sources.mjs';
 import {typescriptCases} from './auth-cookie/typescript.mjs';
 import {signOutCases} from './auth-cookie/sign-out.mjs';
-import {publicClient} from "./auth-cookie/public.mjs";
-import {staticSite} from './auth-cookie/static.mjs';
+import {staticCases} from './auth-cookie/static.mjs';
 import {login, session, withLogin} from './auth-cookie/login.mjs';
 import assert from 'node:assert/strict';
 import {afterAll, beforeAll, test} from 'bun:test';
@@ -251,8 +250,6 @@ const text = (tab, id) => tab.getByTestId(id).textContent();
 const until = (tab, expected, id = 'state') => tab.waitForFunction(
   ([id, text]) => document.querySelector(`[data-testid="${id}"]`)?.textContent === text, [id, expected], {timeout: patience});
 accountRefusals(test, () => ({root, work, publisher, origin: server.url.origin}), MANIFEST);
-test("static public client uses a worker without an account server", () => publicClient({publish, served, MANIFEST, until}), 60000);
-test('static routed page uses a separate cookie backend', () => staticSite({publish, served, MANIFEST, until}), 60000);
 const HANDLE = "[...document.querySelectorAll('*')].find(n => n.exactAccount)?.exactAccount";
 const account = (tab, call, ...args) => tab.evaluate(`${HANDLE}.${call}(...${JSON.stringify(args)})`);
 // A call that settles to its value, or to the message it was refused with.
@@ -1285,7 +1282,8 @@ test('login comparison precedes the handler and preserves application conflicts'
 const routedCases = new Set([changing, routed, ...Object.values(generationCases)]);
 routedCases.delete(plainRedirect);
 routedCases.delete(plainSignOut);
-const cases = {
+const cases = engine => ({
+  ...staticCases(engine, {openTab, publish, MANIFEST, until}),
   ...sourceCases({channel: CHANNEL, backend, install, openTab, pressed, text, until, held,
     site: (mode, name, source, app) => {
       const manifest = {...MANIFEST};
@@ -1307,10 +1305,10 @@ const cases = {
   'fences pages that only read the account or only sign out, keyed by the configured issuer': variants,
   'continues a sign-in only on the page origin or the configured issuer': continuing,
   'reports a partition that cannot open as storage unavailable': unavailable,
-};
+});
 
 for (const engine of ['chromium', 'firefox', 'webkit']) {
-  for (const [name, body] of Object.entries(cases)) {
+  for (const [name, body] of Object.entries(cases(engine))) {
     for (const development of routedCases.has(body) || body === plainRedirect || body === plainSignOut ? [false, true] : [false]) {
       test(`${engine} ${development ? 'development ' : ''}${name}`,
         () => withBrowser(engine, html => html, [], 10000, body, development), 90000);
