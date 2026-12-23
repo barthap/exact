@@ -21,16 +21,16 @@ fn reference(text: &str, limit: Option<u32>, space: WhiteSpace) -> Vec<(String, 
             let trial = format!("{line}{gap}{piece}");
             if !line.is_empty()
                 && !matches!(space, WhiteSpace::Pre | WhiteSpace::Nowrap)
-                && limit.is_some_and(|w| width(trial.trim_end()) > w)
+                && limit.is_some_and(|w| width(trial.trim_end_matches(' ')) > w)
             {
-                let ink = width(line.trim_end());
+                let ink = width(line.trim_end_matches(' '));
                 out.push((line, ink));
                 line = piece.to_owned();
             } else {
                 line = trial;
             }
         }
-        let ink = width(line.trim_end());
+        let ink = width(line.trim_end_matches(' '));
         out.push((line, ink));
     }
     out
@@ -87,7 +87,8 @@ fn overwide_words_split_only_at_grapheme_boundaries() {
         ),
         ("👋🏻 🏁", "", vec!["👋🏻", "🏁"]),
         ("a \u{301}w", "", vec!["a", " \u{301}", "w"]),
-        ("\u{a0}a", "", vec!["", "a"]),
+        ("\u{a0}a", "", vec!["\u{a0}", "a"]),
+        ("x \u{a0}w", "?", vec!["x", "\u{a0}", "w"]),
         ("a", "w", vec!["a"]),
     ];
     for (text, capacity, want) in cases {
@@ -95,8 +96,8 @@ fn overwide_words_split_only_at_grapheme_boundaries() {
             let mut lines = Vec::new();
             let lim = Some(width(capacity));
             assert!(each_line(text, lim, ws, true, |line, ink| {
-                lines.push(line.trim_end().to_owned());
-                assert_eq!(width(line.trim_end()), ink);
+                lines.push(line.trim_end_matches(' ').to_owned());
+                assert_eq!(width(line.trim_end_matches(' ')), ink);
                 true
             }));
             if matches!(ws, Pre | Nowrap) {
@@ -140,5 +141,25 @@ fn seeded_intrinsic_width_keeps_words_except_under_anywhere() {
         assert_eq!(measure(policy, MaxContent).width, word);
         let minimum = if policy == Anywhere { cluster } else { word };
         assert_eq!(measure(policy, MinContent).width, minimum, "{policy:?}");
+    }
+}
+
+#[test]
+fn seeded_bitmap_without_graphemes_requires_the_wrap_feature() {
+    for policy in ["normal", "anywhere", "break-word"] {
+        let plan = contract::compile(&format!(
+            r#"component App:
+  view:
+    text "filename" overflow-wrap="{policy}"
+"#
+        ))
+        .unwrap();
+        let result = check_whole_words(&plan);
+        if policy == "normal" {
+            result.unwrap();
+        } else {
+            let reason = result.unwrap_err();
+            assert!(reason.contains("overflow-wrap") && reason.contains("bitmap-wrap"));
+        }
     }
 }

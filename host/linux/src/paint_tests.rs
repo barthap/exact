@@ -54,7 +54,11 @@ fn seeded_distant_text_skips_wrap_but_keeps_visible_overflow() {
     let height = font::LINE as i32 * 2;
     for space in [Normal, Nowrap, Pre, PreLine, PreWrap] {
         for text in ["a b c", "\n\nA", " \n\n x  ", "ä 文 x", ""] {
-            let lines = font::wrap(text, Some(1), space);
+            let mut lines = Vec::new();
+            font::each_line(text, Some(1), space, false, |line, _| {
+                lines.push(line.to_owned());
+                true
+            });
             let last = lines.len() as i32 * height;
             assert_eq!(collect(text, space, 2, -last, -1, 1), lines);
             assert!(collect(text, space, 2, -400_000, 0, 1).is_empty());

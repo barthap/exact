@@ -54,6 +54,48 @@ fn seeded_physical_clicks_hit_the_painted_cell() {
     }
 }
 
+#[test]
+fn seeded_intrinsic_minimum_uses_the_whole_word_across_runs_except_for_anywhere() {
+    use exact_scene::text::{
+        AxisOffer::*, Measurement, Paragraph, ResolvedStyle, StyledPlatform, TextRun, WhiteSpace,
+    };
+    use exact_schema::OverflowWrap::*;
+
+    #[cfg(all(windows, feature = "directwrite"))]
+    let platform = exact_windows::LabelMeasurer::new().unwrap();
+    #[cfg(not(all(windows, feature = "directwrite")))]
+    let platform = display::font::Measurer;
+    let style = ResolvedStyle::initial();
+    let bold = ResolvedStyle {
+        font_weight: 700,
+        ..style
+    };
+    let runs = [TextRun::new("WW", style), TextRun::new("WW", bold)];
+    let measure = |overflow_wrap, width| {
+        platform.measure(&Measurement {
+            runs: &runs,
+            paragraph: Paragraph {
+                overflow_wrap,
+                white_space: WhiteSpace::PreWrap,
+                ..Paragraph::initial(style)
+            },
+            width,
+            height: MaxContent,
+            exclusions: &[],
+            atoms: Default::default(),
+        })
+    };
+    let word = measure(Normal, MaxContent);
+    for policy in [Normal, BreakWord] {
+        let min = measure(policy, MinContent);
+        assert_eq!((min.width, min.height), (word.width, word.height));
+    }
+    let min = measure(Anywhere, MinContent);
+    assert!(min.width > 0. && min.width < word.width && min.height > word.height);
+    #[cfg(all(windows, feature = "directwrite"))]
+    platform.check().unwrap();
+}
+
 #[cfg(all(windows, feature = "directwrite"))]
 mod native {
     use super::{compile, program, BLOCKS};
@@ -255,9 +297,10 @@ mod native {
             (next, ink)
         };
         let single = lines("normal", "normal");
-        let wrapped = lines("normal", "break-word");
-        assert!(wrapped.0 > single.0 && wrapped.1 > single.0);
-        assert_eq!(lines("pre-wrap", "anywhere"), wrapped);
+        for (space, wrap) in [("normal", "break-word"), ("pre-wrap", "anywhere")] {
+            let (next, ink) = lines(space, wrap);
+            assert!(next > single.0 && ink > single.0, "{space} {wrap}");
+        }
         assert_eq!(lines("nowrap", "break-word"), single);
         assert_eq!(lines("pre", "anywhere"), single);
     }

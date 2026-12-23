@@ -356,7 +356,7 @@ where
             size,
             links,
             wake,
-            Box::new(font::Measurer),
+            font::platform(app.plan())?,
         )
     }
 

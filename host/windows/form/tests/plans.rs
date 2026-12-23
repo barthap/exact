@@ -27,16 +27,26 @@ fn seeded_markdown_is_scoped_to_editable_textareas() {
 
 #[test]
 fn seeded_form_paragraph_keeps_the_measured_break_policy() {
-    let src = LETTER.replace(
-        r#"white-space="pre-wrap""#,
-        r#"white-space="pre-wrap" overflow-wrap="anywhere""#,
-    );
-    let page = load(&src).unwrap().stage().unwrap();
-    let paragraph = page.labels.last().unwrap();
-    assert!(paragraph.wrap && paragraph.break_words);
-    assert!(!page.labels[1].wrap);
-    #[cfg(windows)]
-    assert!(paragraph.style().break_words);
+    let src = LETTER
+        .replace("Draft only. Nothing is saved or sent.", &"W".repeat(96))
+        .replace("text subject", r#"text subject overflow-wrap="anywhere""#);
+    let plain = load(&src).unwrap().stage().unwrap();
+    let word = plain.labels.last().unwrap();
+    assert!(word.wrap && !word.break_words);
+    let summary = &plain.labels[1];
+    assert!(!summary.wrap && !summary.break_words);
+    for policy in ["break-word", "anywhere"] {
+        let wrapped = src.replace(
+            r#"white-space="pre-wrap""#,
+            &format!(r#"white-space="pre-wrap" overflow-wrap="{policy}""#),
+        );
+        let page = load(&wrapped).unwrap().stage().unwrap();
+        let paragraph = page.labels.last().unwrap();
+        assert!(paragraph.area.h > word.area.h, "{policy}");
+        assert!(paragraph.wrap && paragraph.break_words);
+        #[cfg(windows)]
+        assert!(paragraph.style().break_words);
+    }
 }
 
 #[test]

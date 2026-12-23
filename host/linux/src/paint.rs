@@ -8,7 +8,7 @@
 use crate::font;
 use crate::frame::{faded, inner, pixel, Clip, Frame, Grid, Picture, Radii, Rect, SQUARE};
 use crate::navigation::Navigation;
-use exact_core_engine::{TerminalCompanion, TerminalNodeMeta};
+use exact_core_engine::TerminalCompanion;
 use exact_scene::scroll_rows::ScrollRows;
 use exact_scene::text::WhiteSpace::{self, Nowrap, Pre};
 use exact_scene::{flag, state, Authored, ClipRect, Font, Heading, Kind, Paint, PaintOrder};
@@ -1294,10 +1294,6 @@ fn text_scale(snapshot: &Snapshot, id: u32) -> u32 {
     let size = snapshot.row::<Font>(id).map(|(font, _)| font.size);
     let size = size.or(snapshot.row::<Heading>(id).map(|(heading, _)| heading.size));
     font::scale(size.unwrap_or(font::SIZE))
-}
-
-pub fn white_space(meta: Option<&TerminalNodeMeta>) -> WhiteSpace {
-    font::ParagraphFacts::wrapping(meta).0
 }
 
 /// A text node's lines, broken as layout measured them.

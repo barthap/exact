@@ -7,7 +7,6 @@
 pub use exact_core_engine::ParagraphFacts;
 use exact_engine_api::Metrics;
 use exact_scene::text::{AxisOffer, Measurement, StyledPlatform, WhiteSpace};
-use exact_text::grapheme::GraphemeState;
 
 mod table {
     include!(concat!(env!("OUT_DIR"), "/glyphs.rs"));
@@ -34,11 +33,7 @@ pub(crate) fn xalign(alignment: u32, rtl: bool) -> f32 {
 
 /// The whole multiple of the strike that shows text of `size` CSS pixels.
 pub fn scale(size: f32) -> u32 {
-    if size.is_finite() {
-        ((size / SIZE).round() as u32).max(1)
-    } else {
-        1
-    }
+    pixels(size / SIZE).max(1)
 }
 
 /// Index into the shared strike, including the missing character fallback.
@@ -63,17 +58,6 @@ pub fn width(text: &str) -> u32 {
     advances.saturating_sub(1)
 }
 
-/// The lines of `text` within `limit` pixels at scale one; no limit breaks only where the
-/// text forces a break. A word wider than the limit keeps its own line and overflows it.
-pub fn wrap(text: &str, limit: Option<u32>, white_space: WhiteSpace) -> Vec<String> {
-    let mut lines = Vec::new();
-    each_line(text, limit, white_space, false, |line, _| {
-        lines.push(line.to_owned());
-        true
-    });
-    lines
-}
-
 /// Send the painter and measurer the same line and its trimmed width.
 /// A following word makes any trailing spaces part of the interior.
 /// Stop at the first line for which the caller returns false.
@@ -85,11 +69,13 @@ pub(crate) fn each_line(
     mut emit: impl FnMut(&str, u32) -> bool,
 ) -> bool {
     let limit = limit.filter(|_| !matches!(white_space, WhiteSpace::Nowrap | WhiteSpace::Pre));
+    let break_words = break_words && cfg!(feature = "bitmap-wrap");
     ParagraphFacts::lines(text, white_space).all(|part| {
         let Some(cap) = limit else {
-            return emit(&part, width(part.trim_end()));
+            return emit(&part, width(part.trim_end_matches(' ')));
         };
-        let mut clusters = GraphemeState::default();
+        #[cfg(feature = "bitmap-wrap")]
+        let mut clusters = exact_text::grapheme::GraphemeState::default();
         let (mut start, mut origin) = (0, 0);
         let (mut pen, mut ink) = (0u32, 0u32);
         let mut after_space = false;
@@ -98,7 +84,10 @@ pub(crate) fn each_line(
         let mut cluster = word;
         let span = |end: u32, from| end.saturating_sub(from).saturating_sub(1);
         for (i, c) in part.char_indices() {
+            #[cfg(feature = "bitmap-wrap")]
             let boundary = !break_words || clusters.advance(c);
+            #[cfg(not(feature = "bitmap-wrap"))]
+            let boundary = true;
             if boundary && after_space {
                 word = (i, pen, ink);
             }
@@ -107,7 +96,7 @@ pub(crate) fn each_line(
             }
             after_space = boundary && c == ' ';
             pen += glyph(c).0;
-            if !c.is_whitespace() {
+            if c != ' ' {
                 ink = pen;
             } else if break_words {
                 continue;
@@ -136,6 +125,24 @@ pub(crate) fn each_line(
 
 /// The measurement layout asks for, answered from the same breaker the painter uses.
 pub struct Measurer;
+
+/// A bitmap build without grapheme tables admits only whole-word wrapping.
+pub fn platform(plan: &exact_plan::Plan) -> Result<Box<dyn StyledPlatform>, String> {
+    if !cfg!(feature = "bitmap-wrap") {
+        check_whole_words(plan)?;
+    }
+    Ok(Box::new(Measurer))
+}
+
+fn check_whole_words(plan: &exact_plan::Plan) -> Result<(), String> {
+    use exact_core_plan::{vocab::StyleId, BindingKey};
+    for b in plan.bindings.iter() {
+        if b.is_style(StyleId::OverflowWrap) && b.direct_text(plan) != Some("normal") {
+            return Err("Rebuild with --features bitmap-wrap to use overflow-wrap.".into());
+        }
+    }
+    Ok(())
+}
 
 impl StyledPlatform for Measurer {
     fn measure(&self, request: &Measurement<'_>) -> Metrics {
