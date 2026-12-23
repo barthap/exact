@@ -89,6 +89,35 @@ ${item}`;
     }
   }, 60000);
 
+  test(`${mode} rows in rows keep their fields on a page with routes`, async () => {
+    const source = `routes nav:
+  home "/" render=build
+  entry "/entries/:id" render=request
+
+component App:
+  state flip = false
+  action change:
+    flip = !flip
+  view:
+    column:
+      if top(nav).name == "home":
+        for name in (flip ? ["c", "a", "b"] : ["a", "b", "c"]) key=name:
+          for part in ["1", "2"] key=part:
+            input aria-label=part testId=\`\${name}\${part}\`
+      else:
+        text "Entry"
+      button "Change" press=change
+      link "Next" href=path("entry", "next")
+`;
+    await page(mode, source, async p => {
+      const fields = () => p.evaluate(`[...document.querySelectorAll('input')].map(node => [node.dataset.testid, node.value].join('=')).join()`);
+      await p.evaluate(`document.querySelectorAll('input').forEach(node => node.value = node.dataset.testid)`);
+      await p.evaluate(`document.querySelector('button').click()`);
+      await fixtureReady(p, 'reordered rows', "document.querySelector('input').dataset.testid === 'c1'");
+      expect(await fields()).toBe('c1=c1,c2=c2,a1=a1,a2=a2,b1=b1,b2=b2');
+    });
+  }, 60000);
+
   if (mode === 'release') test('a flat list keeps the fields of a shared component', async () => {
     const source = `component App:
   view:
