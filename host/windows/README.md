@@ -851,9 +851,11 @@ and the thread view always show the original text.
 Markdown. Switching messages or searching returns to source, so a
 search can find a link destination even when Format hides it.
 
-Choose **View image** or press Right
-outside the search field. Use Left and Right to move between images.
-Escape returns to the text. Open still PNG, JPEG or WebP images up to
+Choose **View image** or press Right outside the search field.
+Choose **Expand** or press Ctrl+E to give the picture more room.
+Left and Right move between images. Press Escape to bring back
+the message list and again to read the text. **Back to text**
+returns in one step. Open still PNG, JPEG or WebP images up to
 4 megapixels. The reader never follows a path or URL from the file.
 Copy and Save note take only the message text.
 
@@ -1233,7 +1235,8 @@ Ctrl+Shift+S in the grid. Choose a new `.tsv` name. The copy keeps
 formulas even when the grid shows their values. It includes empty
 cells through the last column of every row. That padding counts
 towards the 64 KiB limit. The original stays unchanged. Sheet still
-asks before discarding changes when you close the window. Choose
+asks before discarding changes when you close the window. The
+prompt appears below Find, keeping both inputs in place. Choose
 **Keep editing** or press Escape to return to the table. To discard
 the changes, tab from **Keep editing** to **Discard and close** and
 press Enter.
@@ -1242,6 +1245,11 @@ Use the arrows, Home and End to move. In the grid, Ctrl+Arrow moves
 to the end of a block of values. Across a gap it finds the next
 filled cell, or the table edge if the rest is empty. A formula
 counts as filled even when it reports an error.
+Press Page Down or Page Up to move through long columns. Sheet
+leaves one row in common between full pages. In a table with at least
+13 rows, start at B3 in the original window size. Page Down takes
+you to B8. Shift+Page Down selects B8 through B13.
+
 Hold Shift while moving to select a rectangle. Press Ctrl+A or choose
 **All** to select the table. Escape returns to the active cell.
 Click a column letter or press Ctrl+Space in the grid to select the
@@ -1446,8 +1454,10 @@ Next, Previous and Refresh keep the search. If the last page disappears,
 Files shows the last page still available.
 
 In a folder with 129 to 8,192 items, choose **All names** or press
-Ctrl+G. In a name search choose **All matches**. Filter the list
-with Ctrl+F. In the list, use Home, End or the up and down arrows.
+Ctrl+G. In a name search choose **All matches**. If you selected
+one item, the list starts at that name when it is still present.
+Otherwise it starts at the top. Filter the list with Ctrl+F.
+In the list, use Home, End or the up and down arrows.
 Click a name or choose **Show on page** to reveal it without opening
 it. Escape returns to the page. If you typed a filter it still applies.
 

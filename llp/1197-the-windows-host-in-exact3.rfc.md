@@ -75,6 +75,10 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
   applied changes or a nonempty draft that differs from its loaded
   value. Focus **Keep editing**. Withdraw confirmation on an edit.
   Saving a copy leaves the original and the warning unchanged.
+  Put both the discard prompt and the sort preview below the draft
+  and Find. Native fields move separately from the rendered page.
+  [Keep both rectangles fixed](../host/windows/tests/sheet/sort.rs)
+  while opening or dismissing a prompt.
 - **Application functions.** A packaged display can bind a trusted
   Contract to a window's [source provider](../host/windows/src/lib.rs).
   Reject a reference outside its declared names before opening the
@@ -206,8 +210,11 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
   search. Limit the UTF-8 payload plus four bytes per name to 1 MiB.
   Keep pages available beyond either limit. Issue no entry keys,
   retire none and read no metadata or contents for this list.
-  Virtualize and filter the result in Contract. Escape keeps the
-  page usable. On selection, find the exact name in a fresh listing
+  Virtualize and filter the result in Contract. For a single
+  selection, reveal the exact name at its new position. Start at
+  the first name if the entry is missing or the filter changes.
+  Escape keeps the page selection after moving through the names.
+  On selection, find the exact name in a fresh listing
   before paging. Reveal it by its new key without opening it. Show
   an empty selection if the name disappeared. A name identifies
   the current entry only. [Check cancellation, insertion, removal,
@@ -547,6 +554,11 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
   per message within the file limit. On explicit selection, decode
   standard base64 on the document worker and publish one picture
   through the same preview as Files. Never resolve a path or URL.
+  Let the reader expand a picture in place with Ctrl+E. Keep the
+  search field steady and the message selected while the list is
+  hidden. Restore the selected row on Escape, then the text on a
+  second Escape. [Check](../host/windows/tests/chat/app.rs) the
+  painted area and row after expanding from the end of a long list.
   A failed decode leaves the text available. Retire the picture on
   message navigation, filtering or dismissal. Check replacement,
   failure and late replies against the displayed pixels.
@@ -1071,6 +1083,14 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
     the original labels. [Check the headings](../host/windows/tests/sheet/find.rs)
     after scrolling past row 1, changing width, editing and undoing.
     Both views keep row 1 in the grid and in range operations.
+  - Page Down and Page Up move in the active column by one fewer
+    than the number of complete rows, with a minimum of one.
+    Reserve 270 logical units above and below the grid in total.
+    The expansion prompt takes ten more. Count each row and its
+    separator as 35 units. Align the top of the page to a row
+    boundary and keep the destination near the middle where possible.
+    Shift keeps the original anchor. [Check](../host/windows/tests/sheet/find.rs)
+    a resize in mid-selection, both ends and four scales.
   - In the grid, Ctrl+Arrow follows the current row or column.
     When both the active and adjacent cells have a source, stop
     at the last contiguous source. Otherwise find the next source
