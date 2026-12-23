@@ -240,6 +240,7 @@ pub(crate) struct Facts {
     dialog_arguments: Cell<Option<Box<Facts>>>,
     pub(crate) dialog_copies: OnceCell<Arc<[crate::projection::props::idref::ComponentCopy]>>,
     pub(crate) part_rules: RefCell<BTreeSet<String>>,
+    pub(crate) materials: RefCell<BTreeSet<String>>,
     pub(crate) dialog_row_ids: RefCell<BTreeMap<usize, String>>,
     pub(crate) dialog_row_handlers: RefCell<BTreeSet<u32>>,
     pub(crate) scoped_dialog: Cell<bool>,
@@ -258,10 +259,14 @@ pub(crate) struct Facts {
     pub(crate) expr_helpers: Cell<crate::expr::Helpers>,
     pub(crate) expr_finite: Cell<bool>,
     pub(crate) list_maximum: Cell<bool>,
+    pub(crate) scalar_decoder: Cell<bool>,
+    pub(crate) array_decoder: Cell<bool>,
     pub(crate) flat_view: Cell<bool>,
     pub(crate) outer_item_reads: RefCell<BTreeSet<(exact_plan::RegionsId, exact_plan::RegionsId)>>,
     pub(crate) route_inputs: BTreeSet<usize>,
     pub(crate) view_each: Cell<bool>,
+    /// Whether `each` takes the start of the row key as its first argument, in every call of a view.
+    pub(crate) each_prefix: Cell<bool>,
     pub(crate) compared_rows: RefCell<BTreeMap<usize, Vec<usize>>>,
     pub(crate) display_rows: RefCell<BTreeSet<usize>>,
     pub(crate) filtered_rows: Cell<bool>,
@@ -949,7 +954,7 @@ impl<'p> Plan<'p> {
     }
 
     /// The call whose children `arm` holds.
-    fn fill_call(&self, arm: ArmsId) -> Option<&exact_plan::ComponentUsesRow> {
+    pub(crate) fn fill_call(&self, arm: ArmsId) -> Option<&exact_plan::ComponentUsesRow> {
         let callers = self.facts.view.slot_callers.get_or_init(|| {
             self.component_use_frames
                 .iter()
@@ -962,7 +967,17 @@ impl<'p> Plan<'p> {
     /// Whether a component shows its caller's children in a list row, directly or through
     /// another component. Such children need the key of the row that shows them.
     pub(crate) fn fills_rows(&self, def: ComponentDefsId) -> bool {
-        let defs = self.facts.view.row_fills.get_or_init(|| {
+        self.row_fills().contains(&def)
+    }
+
+    /// Whether the key of a row directly in another row names its list. Nodes of one row share an
+    /// element and differ by site, but children have the same site in every list that shows them.
+    pub(crate) fn numbers_nested_rows(&self) -> bool {
+        !self.row_fills().is_empty()
+    }
+
+    fn row_fills(&self) -> &BTreeSet<ComponentDefsId> {
+        self.facts.view.row_fills.get_or_init(|| {
             let mut defs = BTreeSet::new();
             loop {
                 let before = defs.len();
@@ -984,8 +999,7 @@ impl<'p> Plan<'p> {
                     return defs;
                 }
             }
-        });
-        defs.contains(&def)
+        })
     }
 
     pub(crate) fn repeat_regions(
@@ -1001,19 +1015,15 @@ impl<'p> Plan<'p> {
         self.repeat_regions(arm).next().is_some()
     }
 
-    /// Whether a list's rows sit in a row of another list with no element between them. A list
-    /// at the top of a call's children counts when the component shows them in a row.
-    pub(crate) fn row_in_row(&self, id: RegionsId) -> bool {
-        let outer =
-            |region: &exact_plan::RegionsRow| region.arm.filter(|_| region.parent.is_none());
-        std::iter::successors(outer(self.region(id)), |arm| {
-            outer(self.region(self.arm(*arm).region))
-        })
-        .any(|arm| {
-            self.region(self.arm(arm).region).kind == RegionKind::Each
-                || self
-                    .fill_call(arm)
-                    .is_some_and(|call| self.fills_rows(call.def))
+    /// Whether the view emits a list whose rows extend an outer key. It must count every such list
+    /// that `view_arms::regions` emits, or that list's rows lose the outer key.
+    pub(crate) fn has_nested_rows(&self) -> bool {
+        self.regions.iter().enumerate().any(|(id, region)| {
+            crate::viewport_list::nested_each(self, id)
+                && crate::regions::included(self, region.parent, region.arm)
+                && self
+                    .arm_path(region.arm)
+                    .all(|(arm, _)| !crate::bindings::dead_length_arms(self).contains(&arm))
         })
     }
 

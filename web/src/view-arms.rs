@@ -380,20 +380,6 @@ pub(super) fn regions(
                     .map(|(body, _)| body.unwrap_or_else(|| "[]".into()))
                     .collect::<Vec<_>>();
                 let key = || key(&scope.with(Some(v.clone()), index.clone(), false));
-                // A row directly in another row shares its element, so its key extends that row's.
-                let nested = plan.row_in_row(RegionsId(id as u32));
-                let row_body = |names: &str, values: &str, a: &str| {
-                    let comma = optional(!names.is_empty(), || ",".into());
-                    if nested {
-                        return format!("(({names}{comma}k)=>{a})({values}{comma}k+':r{id}:'+key)");
-                    }
-                    let block = format!("{{const k='r{id}:'+key;return {a}}}");
-                    if names.is_empty() {
-                        block
-                    } else {
-                        format!("(({names})=>{block})({values})")
-                    }
-                };
                 Ok(match (region.kind, arms.as_slice()) {
                     (RegionKind::When, [a]) if indexed => format!(
                         "...({subject}?((items,indices)=>{a})([undefined,...items],[undefined,...indices]):[])"
@@ -409,47 +395,42 @@ pub(super) fn regions(
                         "...({subject}?((items)=>{a})([undefined,...items]):((items)=>{b})([undefined,...items]))"
                     ),
                     (RegionKind::When, [a, b]) => format!("...({subject}?{a}:{b})"),
-                    (RegionKind::Each, [a]) if indexed && scope.qualified_keys => {
-                        format!(
-                            "...each({subject},([v,x])=>((items,indices)=>{})([v,...items],[x,...indices]),([v,x],key)=>((items,indices,parentKey)=>{{const k=JSON.stringify([...JSON.parse(parentKey||'[]'),[{id},key]]);return {a}}})([v,...items],[x,...indices],k))",
-                            key()?
-                        )
-                    }
-                    (RegionKind::Each, [a]) if indexed => format!(
-                        "...each({subject},([v,x])=>((items,indices)=>{})([v,...items],[x,...indices]),([v,x],key)=>{})",
-                        key()?,
-                        row_body("items,indices", "[v,...items],[x,...indices]", a)
-                    ),
-                    (RegionKind::Each, [a]) if joined && scope.qualified_keys => format!(
-                        "...each({subject},v=>((items)=>{})([v,...items]),(v,key)=>((items,parentKey)=>{{const k=JSON.stringify([...JSON.parse(parentKey||'[]'),[{id},key]]);return {a}}})([v,...items],k))",
-                        key()?
-                    ),
-                    (RegionKind::Each, [a]) if joined => format!(
-                        "...each({subject},v=>((items)=>{})([v,...items]),(v,key)=>{})",
-                        key()?,
-                        row_body("items", "[v,...items]", a)
-                    ),
-                    (RegionKind::Each, [a]) if scope.qualified_keys => {
-                        format!(
-                            "...each({subject},{}=>{},({row},key)=>((parentKey)=>{{const k=JSON.stringify([...JSON.parse(parentKey||'[]'),[{id},key]]);return {a}}})(k))",
-                            if index.is_some() {
-                                format!("({row})")
-                            } else {
-                                row.clone()
-                            },
-                            key()?
-                        )
-                    }
-                    (RegionKind::Each, [a]) => format!(
-                        "...each({subject},{}=>{},({row},key)=>{})",
-                        if index.is_some() {
+                    (RegionKind::Each, [a]) => {
+                        let (names, values) = if indexed {
+                            ("items,indices", "[v,...items],[x,...indices]")
+                        } else if joined {
+                            ("items", "[v,...items]")
+                        } else {
+                            ("", "")
+                        };
+                        let (open, close) = if joined {
+                            (format!("(({names})=>"), format!(")({values})"))
+                        } else {
+                            (String::new(), String::new())
+                        };
+                        let param = if index.is_some() {
                             format!("({row})")
                         } else {
                             row.clone()
-                        },
-                        key()?,
-                        row_body("", "", a)
-                    ),
+                        };
+                        let key = format!("{param}=>{open}{}{close}", key()?);
+                        if scope.qualified_keys {
+                            let comma = choose(joined, ",", "");
+                            format!(
+                                "...each({subject},{key},({row},key)=>(({names}{comma}parentKey)=>{{const k=JSON.stringify([...JSON.parse(parentKey||'[]'),[{id},key]]);return {a}}})({values}{comma}k))"
+                            )
+                        } else if plan.facts.each_prefix.get() {
+                            let prefix = if crate::viewport_list::nested_each(plan, id) {
+                                let list = optional(plan.numbers_nested_rows(), || format!("r{id}:"));
+                                format!("k+':{list}'")
+                            } else {
+                                format!("'r{id}:'")
+                            };
+                            format!("...each({prefix},{subject},{key},({row},k)=>{open}{a}{close})")
+                        } else {
+                            format!("...each({subject},{key},({row},key)=>{open}{{const k='r{id}:'+key;return {a}}}{close})")
+                        }
+                    }
                     (RegionKind::Match, [a, b]) if indexed => format!(
                         "...(({v})=>((items,indices)=>{v}===null?{b}:{a})([{v},...items],[undefined,...indices]))({subject})"
                     ),

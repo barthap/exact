@@ -295,16 +295,13 @@ component App:
     let html = build(source);
     let mut expected = vec!["n0".to_owned()];
     for outer in ["r0:&quot;a&quot;:0", "r0:&quot;a&quot;:1"] {
-        for part in ["r1:1:0", "r1:2:0"] {
+        for part in ["1:0", "2:0"] {
             expected.push(format!("n1{outer}:{part}"));
-            expected.push(format!("n2{outer}:{part}:r3:&quot;!&quot;:0"));
+            expected.push(format!("n2{outer}:{part}:&quot;!&quot;:0"));
         }
     }
     expected.push("n3".into());
     assert_eq!(published_keys(&html), expected);
-    for key in ["const k='r0:'+key", "(k+':r1:'+key)", "(k+':r3:'+key)"] {
-        assert!(html.contains(key), "{key}");
-    }
 }
 
 fn published_keys(html: &str) -> Vec<&str> {
@@ -312,6 +309,58 @@ fn published_keys(html: &str) -> Vec<&str> {
         .skip(1)
         .map(|part| part.split('"').next().unwrap())
         .collect()
+}
+
+#[test]
+fn a_list_in_an_omitted_arm_adds_no_key_code() {
+    // A width bound to a fixed slot makes the publisher prune constant branches.
+    let source = r#"source names() -> string[]:
+  url "https://feed.example/names"
+
+component App:
+  resource reply = names() as shape string[] else empty()
+  state size = 12
+  view:
+    column:
+      text `${reply.length}` width=size
+      if false:
+        for name in ["a", "b"] key=name:
+          text name
+"#;
+    let nested = source.replace(
+        "text name",
+        "for part in [1, 2] key=part:\n            text `${name}${part}`",
+    );
+    let plain = build(source);
+    assert!(!plain.contains("...each("));
+    assert_eq!(build(&nested), plain);
+}
+
+#[test]
+fn a_cold_route_ignores_nested_lists_on_other_routes() {
+    let html = build(
+        r#"routes nav:
+  home "/" render=build
+  entry "/entries/:id" render=request
+
+component App:
+  state flip = false
+  action change:
+    flip = !flip
+  view:
+    column:
+      link "Next" href=path("entry", "abc")
+      if top(nav).name == "entry":
+        for name in ["a", "b"] key=name:
+          for part in [1, 2] key=part:
+            text `${name}${part}`
+      else:
+        for n in (flip ? [2, 1] : [1, 2]) key=n:
+          text `${n}`
+      button "Change" press=change
+"#,
+    );
+    assert!(html.contains("function each(rows,key,emit)"));
 }
 
 #[test]
