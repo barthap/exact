@@ -12,7 +12,11 @@ use display::{Host, Painted, Rect};
 pub use document::SelectedNote;
 #[cfg(feature = "documents")]
 pub use document::LIMIT as DOCUMENT_BYTES;
-use exact_scene::{flag, Font, Kind, Text};
+use exact_scene::{
+    flag,
+    text::{Measurement, StyledPlatform, WhiteSpace},
+    Font, Kind, Metrics, Text,
+};
 use exact_windows_editor::{Edit, Field};
 use std::sync::Arc;
 
@@ -34,6 +38,8 @@ pub struct Button {
 
 pub struct Label {
     pub area: Rect,
+    /// Break lines at the width layout measured. `area` has snapped edges.
+    pub width: u32,
     pub text: String,
     pub size: f32,
     pub weight: u16,
@@ -82,6 +88,23 @@ struct Mount {
     initial: Arc<str>,
 }
 
+/// Only a `pre-wrap` label is painted as a paragraph. The others keep one line, so do not
+/// reserve space for the lines that emergency breaks would add.
+struct Breaks(Box<dyn StyledPlatform>);
+
+impl StyledPlatform for Breaks {
+    fn measure(&self, request: &Measurement<'_>) -> Metrics {
+        let mut paragraph = request.paragraph;
+        if paragraph.white_space != WhiteSpace::PreWrap {
+            paragraph.overflow_wrap = Default::default();
+        }
+        self.0.measure(&Measurement {
+            paragraph,
+            ..*request
+        })
+    }
+}
+
 type FormHost = Host<(), (), false, false, { cfg!(feature = "apps") }>;
 
 pub struct Form {
@@ -106,17 +129,11 @@ impl FormPlan {
         #[cfg(windows)]
         let measure = exact_windows::LabelMeasurer::new().map_err(|e| e.to_string())?;
         #[cfg(windows)]
-        let host = FormHost::boot_measured(
-            self.plan,
-            url,
-            (),
-            (),
-            size,
-            admit::LINKS,
-            Box::new(measure.clone()),
-        )?;
+        let labels = Box::new(measure.clone());
         #[cfg(not(windows))]
-        let host = FormHost::boot_product(self.plan, url, (), (), size, admit::LINKS)?;
+        let labels = display::font::platform(&self.plan)?;
+        let labels = Box::new(Breaks(labels));
+        let host = FormHost::boot_measured(self.plan, url, (), (), size, admit::LINKS, labels)?;
         // The engine has evaluated every root slot, even for fields in hidden branches.
         for name in self.computed_inputs {
             admit::check_input(host.root_string(&name).ok_or("expected a string state")?)?;
@@ -415,7 +432,9 @@ impl Form {
                         let meta = self.host.companion().node(node);
                         // Only pre-wrap opts into paragraphs. Live summaries keep one line.
                         let (space, split) = display::font::ParagraphFacts::wrapping(meta);
-                        let wrap = space == exact_scene::text::WhiteSpace::PreWrap;
+                        let wrap = space == WhiteSpace::PreWrap;
+                        let insets = self.host.companion().insets.get(&node);
+                        let insets = insets.copied().unwrap_or_default();
                         let weight = if wrap {
                             meta.and_then(|m| m.paragraph)
                                 .map(|p| p.weight)
@@ -430,7 +449,11 @@ impl Form {
                             weight,
                             wrap,
                             break_words: wrap && split,
-                            area,
+                            area: area.inset(insets.map(|v| v.round() as i32)),
+                            width: display::paint::content_width(
+                                snap.item(node).unwrap().node.width,
+                                insets,
+                            ),
                             text: text.clone(),
                             size,
                             color,

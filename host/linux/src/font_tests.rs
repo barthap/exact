@@ -146,6 +146,29 @@ fn seeded_intrinsic_width_keeps_words_except_under_anywhere() {
 }
 
 #[test]
+fn seeded_extreme_sizes_report_their_whole_height() {
+    use exact_scene::text::{Paragraph, ResolvedStyle, TextRun};
+    let style = ResolvedStyle {
+        font_size: 256_000.,
+        ..ResolvedStyle::initial()
+    };
+    let text = vec!["w".repeat(150); 100].join("\n");
+    let mut paragraph = Paragraph::initial(style);
+    paragraph.white_space = WhiteSpace::PreWrap;
+    paragraph.overflow_wrap = exact_schema::OverflowWrap::Anywhere;
+    let metrics = Measurer.measure(&Measurement {
+        runs: &[TextRun::new(&text, style)],
+        paragraph,
+        width: AxisOffer::Definite(1.),
+        height: AxisOffer::MaxContent,
+        exclusions: &[],
+        atoms: Default::default(),
+    });
+    // 15,000 lines of one letter, each 18 pixels at 16,000 times the strike.
+    assert_eq!(metrics.height, 4_320_000_000.);
+}
+
+#[test]
 fn seeded_bitmap_without_graphemes_requires_the_wrap_feature() {
     for policy in ["normal", "anywhere", "break-word"] {
         let plan = contract::compile(&format!(

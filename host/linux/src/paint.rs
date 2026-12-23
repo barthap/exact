@@ -83,15 +83,16 @@ struct RowRun {
 
 // Bitmap labels can wrap beyond their layout box. Use the same width,
 // whitespace rules and line breaker as the paint walk.
-fn label_bounds(view: &View<'_>, node: &exact_scene::Node, x: f32) -> Option<std::ops::Range<i32>> {
+fn label_bounds(view: &View<'_>, node: &exact_scene::Node) -> Option<std::ops::Range<i32>> {
     let id = node.node;
     let (_, text) = view.snapshot.row::<Text>(id)?;
-    let [t, r, _, l] = view.companion.insets.get(&id).copied().unwrap_or_default();
+    let insets = view.companion.insets.get(&id).copied().unwrap_or_default();
+    let t = insets[0];
     if t.fract() != 0. || t.abs() > (1 << 21) as f32 {
         return None;
     }
     let scale = text_scale(view.snapshot, id);
-    let width = Rect::snap(x + l, 0., node.width - l - r, 0.).w.max(0) as u32 / scale;
+    let width = content_width(node.width, insets) / scale;
     let (space, split) = font::ParagraphFacts::wrapping(view.companion.node(id));
     let mut lines = 0u32;
     font::each_line(text, Some(width), space, split, &mut |_, _| {
@@ -162,7 +163,7 @@ pub(crate) fn paint_static<const HARDWARE: bool>(
     );
     if eligible && painted.rows.is_none() && painted.scrollers.len() == 1 {
         let port = painted.scrollers[0].node;
-        let bounds = |n: &exact_scene::Node, x| label_bounds(view, n, x);
+        let bounds = |n: &exact_scene::Node, _| label_bounds(view, n);
         painted.rows = ScrollRows::read(view.snapshot, port, bounds).map(|rows| {
             Arc::new(RowRun {
                 revision: view.companion.revision,
@@ -252,6 +253,12 @@ fn paint_surface(view: &View<'_>, surface: Option<Surface>, native: &mut impl Na
     )
 }
 
+/// The whole pixels in which layout measured a label of `width`. Its snapped edges can be a pixel
+/// nearer or farther apart, depending on where the label starts.
+pub fn content_width(width: f32, [_, right, _, left]: [f32; 4]) -> u32 {
+    font::pixels(width - left - right)
+}
+
 /// The current label in paint order. Button titles follow their background
 /// and precede the focus indicator.
 #[derive(Clone, Copy)]
@@ -259,6 +266,8 @@ pub struct Label<'a> {
     pub id: u32,
     pub text: &'a str,
     pub rect: Rect,
+    /// Break lines at this width. Align and clip them to `rect`.
+    pub width: u32,
     pub clip: Clip,
     pub ink: u32,
     pub button: bool,
@@ -721,12 +730,14 @@ fn node<'scene, const HARDWARE: bool>(
         );
     } else if kind == Kind::Text && !delegated {
         if let Some((_, text)) = snapshot.row::<Text>(id) {
-            let content = |&[t, r, b, l]: &[f32; 4]| Rect::snap(x + l, y + t, w - l - r, h - t - b);
+            let insets = view.companion.insets.get(&id).copied().unwrap_or_default();
+            let [t, r, b, l] = insets;
             let (white_space, break_words) = font::ParagraphFacts::wrapping(meta);
             let label = Label {
                 id,
                 text,
-                rect: view.companion.insets.get(&id).map_or(rect, content),
+                rect: Rect::snap(x + l, y + t, w - l - r, h - t - b),
+                width: content_width(w, insets),
                 clip: content_clip(radii).unwrap_or(from.clip),
                 ink: faded(label_ink(), alpha),
                 button: false,
@@ -1143,6 +1154,7 @@ fn face<const HARDWARE: bool>(
         id,
         text,
         rect,
+        width: rect.w as u32,
         clip: layout_clip.within(rect),
         ink,
         button: kind != Kind::Field,
@@ -1344,7 +1356,7 @@ fn wrapped_for_paint(label: Label<'_>, scale: u32, mut emit: impl FnMut(&str, u3
     if bound <= i64::from(clip.y) - top {
         return;
     }
-    let limit = Some(label.rect.w.max(0) as u32 / scale);
+    let limit = Some(label.width / scale);
     let paint = &mut |line: &str, width| {
         emit(line, width, top as i32);
         top += height;

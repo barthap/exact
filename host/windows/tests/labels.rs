@@ -327,6 +327,29 @@ mod native {
     }
 
     #[test]
+    fn seeded_fractional_boxes_paint_the_lines_layout_measured() {
+        // One of these widths rounds up to fit a letter that its snapped edges do not.
+        for width in (56..96).map(|w| w as f32 + 0.5) {
+            let frame = render(&format!(
+                r##"component App:
+  view:
+    column width=200 height=300 box-sizing="border-box" padding="0px 0px 0px 0.5px" background-color="#ffffff":
+      text "WWWWWWWWWWWW" width={width} font-size=20 overflow-wrap="break-word"
+      box width=64 height=4 background-color="#0000ff"
+"##
+            ));
+            let rows = frame.pixels.chunks_exact(frame.width as usize).take(300);
+            let bar = rows.clone().filter(|row| row[32] == 0xff0000ff).count();
+            assert_eq!(bar, 4, "text covers the next row at {width}");
+            let mut below = rows.skip_while(|row| row[32] != 0xff0000ff).skip(4);
+            assert!(
+                below.all(|row| row[..200].iter().all(|&px| px == 0xffffffff)),
+                "a line of {width} was painted below the box layout gave it"
+            );
+        }
+    }
+
+    #[test]
     fn seeded_ellipsis_is_distinct_from_clipping_in_the_same_cache() {
         let source = r##"component App:
   view:

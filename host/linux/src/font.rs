@@ -124,7 +124,7 @@ pub(crate) fn each_line(
 /// The measurement layout asks for, answered from the same breaker the painter uses.
 pub struct Measurer;
 
-/// A bitmap build without grapheme tables admits only whole-word wrapping.
+/// A bitmap build without grapheme tables admits only labels that keep their words whole.
 pub fn platform(plan: &exact_plan::Plan) -> Result<Box<dyn StyledPlatform>, String> {
     if !cfg!(feature = "bitmap-wrap") {
         check_whole_words(plan)?;
@@ -133,11 +133,14 @@ pub fn platform(plan: &exact_plan::Plan) -> Result<Box<dyn StyledPlatform>, Stri
 }
 
 fn check_whole_words(plan: &exact_plan::Plan) -> Result<(), String> {
-    use exact_core_plan::{vocab::StyleId, BindingKey};
-    for b in plan.bindings.iter() {
-        if b.is_style(StyleId::OverflowWrap) && b.direct_text(plan) != Some("normal") {
-            return Err("Rebuild with --features bitmap-wrap to use overflow-wrap.".into());
-        }
+    use exact_core_plan::{node_bindings, vocab::*, BindingKey};
+    // Contract gives every textarea `break-word`, and a field draws its own text.
+    let labels = plan.nodes.iter();
+    let mut styles = labels
+        .filter(|n| n.node_type != NodeType::TextInput as u8)
+        .flat_map(|n| node_bindings(plan, &n));
+    if styles.any(|b| b.is_style(StyleId::OverflowWrap) && b.direct_text(plan) != Some("normal")) {
+        return Err("Rebuild with --features bitmap-wrap to use overflow-wrap.".into());
     }
     Ok(())
 }
@@ -159,11 +162,10 @@ impl StyledPlatform for Measurer {
             count += 1;
             true
         });
-        Metrics::new(
-            (widest * scale) as f32,
-            (count * LINE * scale) as f32,
-            (ASCENT * scale) as f32,
-        )
+        // A long text at an extreme font size is taller than u32 can hold.
+        let px = |units: f64| (units * f64::from(scale)) as f32;
+        let height = f64::from(count) * f64::from(LINE);
+        Metrics::new(px(widest.into()), px(height), px(ASCENT.into()))
     }
 }
 

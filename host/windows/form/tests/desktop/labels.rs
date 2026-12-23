@@ -24,6 +24,7 @@ fn seeded_color_label_keeps_the_card_and_clips_to_one_line() -> Result<()> {
                 w: 108,
                 h: 48,
             },
+            width: 108,
             text: "🟩".into(),
             size: 28.,
             weight: 600,
@@ -81,7 +82,7 @@ fn seeded_color_label_keeps_the_card_and_clips_to_one_line() -> Result<()> {
             assert_eq!(GetPixel(dc, area.right, y), paper);
         }
         item.area.x = -15;
-        item.area.w = 512;
+        (item.area.w, item.width) = (512, 512);
         let _ = compare(&item)?;
         let size = target.GetPixelSize();
         assert_eq!(size.width, 200);

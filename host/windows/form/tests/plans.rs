@@ -50,6 +50,36 @@ fn seeded_form_paragraph_keeps_the_measured_break_policy() {
 }
 
 #[test]
+fn seeded_form_labels_reserve_the_lines_they_paint() {
+    let long = LETTER
+        .replace("Weekend plans", &"W".repeat(78))
+        .replace(r#" height="2rem""#, "");
+    let summary = |styles: &str| {
+        let src = long.replace("text subject", &format!("text subject {styles}"));
+        let mut page = load(&src).unwrap().stage().unwrap();
+        page.labels.swap_remove(1)
+    };
+    let one = summary("");
+    for space in ["normal", "pre-line", "nowrap"] {
+        for policy in ["break-word", "anywhere"] {
+            let label = summary(&format!(
+                r#"white-space="{space}" overflow-wrap="{policy}""#
+            ));
+            assert!(!label.wrap && !label.break_words);
+            assert_eq!(label.area, one.area, "{space} {policy}");
+        }
+    }
+    let paragraph = |inset: &str| {
+        summary(&format!(
+            r#"white-space="pre-wrap" overflow-wrap="break-word" {inset}="0px 60px""#
+        ))
+    };
+    let (padded, narrow) = (paragraph("padding"), paragraph("margin"));
+    assert!(narrow.area.h > one.area.h && narrow.area.x == one.area.x + 60);
+    assert_eq!((padded.area, padded.width), (narrow.area, narrow.width));
+}
+
+#[test]
 fn seeded_root_scroll_keeps_the_review_button_reachable() {
     let src = include_str!("../contact.contract");
     let plan = contract::compile(src).unwrap();

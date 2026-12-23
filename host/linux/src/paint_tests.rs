@@ -40,6 +40,7 @@ fn seeded_distant_text_skips_wrap_but_keeps_visible_overflow() {
             id: 0,
             text,
             rect: Rect::new(0, top, 2, 1),
+            width: 2,
             clip: Clip::to(Rect::new(0, y, 2, h)),
             ink: INK,
             button: false,

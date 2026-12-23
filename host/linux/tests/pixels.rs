@@ -90,6 +90,34 @@ fn seeded_emergency_wrap_matches_line_breaks_and_the_following_row() {
     }
 }
 
+#[test]
+fn seeded_fractional_boxes_break_where_layout_measured() {
+    let five = exact_linux::font::width("wwwww") as f32;
+    // Between snapped edges, the first box is a pixel narrower than the width layout
+    // offers and the second a pixel wider.
+    for (left, width, lines) in [
+        (0.5, five - 0.5, "wwwww\\nwwwww"),
+        (0.4, five - 0.6, "wwww\\nwwww\\nww"),
+    ] {
+        let render = |text, space, policy| {
+            let source = format!(
+                r#"component App:
+  view:
+    column padding="0px 0px 0px {left}px":
+      text "{text}" width={width} white-space="{space}" overflow-wrap="{policy}"
+      text "Next"
+"#
+            );
+            painted(&source, (160, 96))
+        };
+        let explicit = render(lines, "pre-wrap", "normal");
+        for policy in ["break-word", "anywhere"] {
+            let broken = render("wwwwwwwwww", "normal", policy);
+            assert!(broken == explicit, "{policy} from {left}");
+        }
+    }
+}
+
 fn close(a: u32, b: u32) -> bool {
     (0..3).all(|c| ((a >> (8 * c) & 0xff) as i32 - (b >> (8 * c) & 0xff) as i32).abs() <= ROUNDING)
 }

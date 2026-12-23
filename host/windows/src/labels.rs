@@ -247,7 +247,10 @@ impl Labels {
         let wire = snapshot
             .row::<exact_scene::MarkdownRuns>(id)
             .map(|r| r.1.as_str());
-        let rect = label.rect;
+        let rect = Rect {
+            w: label.width as i32,
+            ..label.rect
+        };
         let alignment = if label.button {
             2
         } else {
