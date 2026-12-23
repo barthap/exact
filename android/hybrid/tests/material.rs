@@ -88,6 +88,44 @@ component App
     }
 
     #[test]
+    fn glass_composites_literal_tints_again_when_the_parent_changes() {
+        let plan = compile_plan(
+            r##"
+component App:
+  state flip = false
+  action swap:
+    flip = !flip
+  view:
+    column background-color=(flip ? "#ffffff" : "#000000"):
+      box backgroundMaterial="glass" -exact-glass-tint="#ffffff40" testId="white" width=120 height=44
+      box backgroundMaterial="glass-clear" -exact-glass-tint="#00000040" testId="black" width=120 height=44
+      button press=swap:
+        text "Swap"
+"##,
+        );
+        let mut session = Session::boot(
+            &plan,
+            1,
+            viewport(),
+            SafeAreaInsets::default(),
+            FixedMeasure,
+        )
+        .unwrap();
+        let mut scene = Mirror::default();
+        scene.apply(&session.take_and_acknowledge_delta().unwrap());
+        let white = scene.by_test_id("white").unwrap();
+        let black = scene.by_test_id("black").unwrap();
+        assert_eq!(scene.nodes[&white].solid, 0xff40_4040);
+        assert_eq!(scene.nodes[&black].solid, 0xff00_0000);
+
+        let (id, generation) = find_by_text(&session, "Swap");
+        assert!(session.press(session.snapshot().header.revision, id, generation, 10));
+        scene.apply(&session.take_and_acknowledge_delta().unwrap());
+        assert_eq!(scene.nodes[&white].solid, 0xffff_ffff);
+        assert_eq!(scene.nodes[&black].solid, 0xffbf_bfbf);
+    }
+
+    #[test]
     fn liquid_glass_materials_groups_tints_and_button_styles_project_and_update_dynamically() {
         let plan_bytes = compile_plan(GLASS_APP);
         let decoded = exact_plan::Plan::decode(&plan_bytes).unwrap();

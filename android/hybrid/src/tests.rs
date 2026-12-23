@@ -1334,7 +1334,7 @@ fn reparented_subtree_between_unchanged_scopes_invalidates_inherited_colours_and
     assert!(crate::dynamic_colours::collect_role_invalidations(
         &snap,
         &empty,
-        &[],
+        [],
         &[],
         &mut tracked
     )
@@ -1385,7 +1385,7 @@ fn reparented_subtree_between_unchanged_scopes_invalidates_inherited_colours_and
     let role_inv = crate::dynamic_colours::collect_role_invalidations(
         &snap,
         &move_rev,
-        &inv.scheme,
+        inv.scheme,
         &[4],
         &mut tracked,
     );
