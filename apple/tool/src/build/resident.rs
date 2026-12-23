@@ -1,5 +1,6 @@
 //! Stamp one cached host from a private copy of the app.
 use super::*;
+use exact_apple_stamp::classify::{self, ClassifyRequest, DevelopmentHost, Target};
 use publication::Output;
 pub use publication::Publication;
 pub struct Resident;
@@ -176,7 +177,6 @@ fn copy_entries(from: &Path, to: &Path, skip_exact: bool) -> Result<()> {
 }
 
 pub(super) fn admit_manifest(app: &Path) -> Result<contract::Manifest> {
-    use exact_apple_stamp::classify::{classify, ClassifyRequest, DevelopmentHost, Target};
     use exact_apple_stamp::{
         host_manifest::HostPackManifest, plist::associated_domains, SdkTarget,
     };
@@ -184,7 +184,7 @@ pub(super) fn admit_manifest(app: &Path) -> Result<contract::Manifest> {
     let manifest = contract::Manifest::read(app)?;
     return_if!(associated_domains(&manifest).next().is_none() => Ok(manifest));
     let sdk = SdkTarget::Simulator;
-    let plan = classify(&ClassifyRequest {
+    let plan = classify::classify(&ClassifyRequest {
         app_dir: app,
         sdk,
         overrides: Default::default(),
@@ -237,7 +237,7 @@ pub(super) fn check_swift(
             });
         }
     }
-    let unused = exact_apple_stamp::classify::unused_local_packages(app, manifest, &packages);
+    let unused = classify::unused_local_packages(app, manifest, &packages);
     reject_loose_swift(app, app, unused)
 }
 
@@ -328,7 +328,6 @@ fn inspect(
             admission.push(error, located(node.0 as usize, &message));
         }
     }
-    use exact_apple_stamp::classify;
     let checks = [
         sharing::command_refusal(plan, !canvas.drawers.is_empty(), false),
         classify::unlinked_list_placement(plan),
