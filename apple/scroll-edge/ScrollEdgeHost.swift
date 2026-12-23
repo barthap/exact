@@ -56,27 +56,22 @@ final class ScrollEdgeHost {
 
   static func detach(from view: SessionView) {
     guard let host = attached(to: view) else { return }
-    for id in host.active.keys { resetEffects(on: view.views[id]) }
+    for id in host.active.keys { host.resetEffects(on: view.views[id]) }
     host.active.removeAll()
     objc_setAssociatedObject(view, key, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
   }
-  private static func scrollView(for view: UIView?) -> UIScrollView? {
-    guard let scroll = view as? UIScrollView, !(scroll is UITextView) else { return nil }
-    return scroll
-  }
-
-  private static func resetEffects(on view: UIView?) {
-    guard let scroll = scrollView(for: view) else { return }
+  private func resetEffects(on view: UIView?) {
+    guard let scroll = view as? UIScrollView, automatic != 0 || !(scroll is UITextView) else { return }
     Applied(scroll).apply(to: scroll)
   }
   func isTracking(_ id: UInt32) -> Bool { active[id] != nil }
 
   static func sync(_ id: UInt32, on session: SessionView) {
-    guard let scroll = scrollView(for: session.views[id]) else {
+    guard let scroll = session.views[id] as? UIScrollView else {
       attached(to: session)?.retire(id, nil, keepingDisplay: true)
       return
     }
-    let row: ExactSceneScrollEdge? = session.snapshot?.row(id, .scrolledge)
+    let row: ExactSceneScrollEdge? = scroll is UITextView ? nil : session.snapshot?.row(id, .scrolledge)
     guard let host = row == nil ? attached(to: session) : ensure(on: session) else { return }
     guard row != nil || host.automatic != 0 else {
       host.retire(id, scroll, keepingDisplay: false)
@@ -88,10 +83,10 @@ final class ScrollEdgeHost {
     next.apply(to: scroll)
   }
   func retire(_ id: UInt32, _ view: UIView?, keepingDisplay: Bool) {
-    if !active.isEmpty, active.removeValue(forKey: id) != nil, !keepingDisplay { Self.resetEffects(on: view) }
+    if !active.isEmpty, active.removeValue(forKey: id) != nil, !keepingDisplay { resetEffects(on: view) }
   }
   func resetRecycled(_ id: UInt32, _ view: UIView) {
     active.removeValue(forKey: id)
-    Self.resetEffects(on: view)
+    resetEffects(on: view)
   }
 }
