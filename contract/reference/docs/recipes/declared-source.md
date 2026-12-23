@@ -60,8 +60,9 @@ component App
 ```
 
 If a reply has GraphQL errors, the first one supplies the failure message.
-`failure(r).reason` takes the first nonempty string from `extensions.code`
-and `extensions.errorCode`, in that order. It is empty if neither qualifies.
+In `case some(f)` of `match failure(r)`, both `f.reason` and `f.code` take the
+first nonempty string from `extensions.code` and `extensions.errorCode`,
+in that order. Without one, `f.reason` is empty and `f.code` is `"error"`.
 
 Grant `secret.keep github.token` in `app.ts`. A missing secret stops the request
 before it is sent (`refused`). A `send` takes `method "POST"` and `body json`.

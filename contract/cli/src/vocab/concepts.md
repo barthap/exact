@@ -684,9 +684,10 @@ component App
     text `${now.temperature_2m}°` testId="temp"
 ```
 
-- `failure(now)` reports `offline`, `timeout` or `refused` for network failures, `error` for a status
-  outside 200–299 or GraphQL errors, and `shape` for an answer outside the shape. The first GraphQL error
-  supplies `reason` from the first nonempty string in `extensions.code` or `extensions.errorCode`.
+- A failure from `failure(now)` has code `offline`, `timeout` or `refused` for network failures and `shape`
+  for an answer outside the shape. HTTP and GraphQL failures use their `reason` as the code,
+  or `error` if it is empty. The first GraphQL error supplies the first nonempty string from
+  `extensions.code` or `extensions.errorCode`, in that order.
 - Custom transforms, token refresh, pagination, and offline queues use named exports in `app.ts`,
   or Rust when TypeScript cannot express the work well.
 - A `send` may use one with `method "POST"` and `body json`; rename a field in a `derive`.

@@ -581,10 +581,10 @@ pub(crate) fn wire(
         // GraphQL can report errors with status 200. The runner uses the first one.
         let decode = "try{return {value:row.decode(";
         let codes = exact_data_seam::fetch_template::GRAPHQL_REASON_KEYS
-            .map(|key| format!("ext?.{key}"))
+            .map(|key| format!("ext?.[{}]", quote(key)))
             .join(",");
         let envelope = format!(
-            "if([{}].includes(source)&&Array.isArray(parsed?.errors)&&parsed.errors.length){{const first=parsed.errors[0],ext=first?.extensions,code=[{codes}].find(c=>typeof c==='string'&&c);return {{failure:['error',source+': '+(typeof first?.message==='string'?first.message:'the GraphQL operation failed'),code||'']}};}}",
+            "if([{}].includes(source)&&Array.isArray(parsed?.errors)&&parsed.errors.length){{const first=parsed.errors[0],ext=first?.extensions,reason=[{codes}].find(c=>typeof c==='string'&&c)||'';return {{failure:[reason||'error',source+': '+(typeof first?.message==='string'?first.message:'the GraphQL operation failed'),reason]}};}}",
             operations.join(",")
         );
         runtime = replace_once(&runtime, decode, &format!("{envelope}{decode}"))?;
