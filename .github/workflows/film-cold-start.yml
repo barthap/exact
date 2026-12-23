@@ -16,7 +16,7 @@ jobs:
       SDK: fae0b3fa7ee3ef97916768f8443680a9a2d02e48
       HOME_TEST: d3f5d662b06e4cad8af0c3dc09935a70693e61db
       RECEIPTS: f6a11d03933b9a5a8fd6ba29d1057a4c210ce11f
-      PHONE: 2c37e797e69304a0d2c7bd81f804e4adb3a3e95a
+      PHONE: ae11ea73e32e513034598c848ac74e8da108f256
     steps:
       - name: Read the Swift host, scene tables and Duo test helpers
         shell: bash
@@ -36,7 +36,7 @@ jobs:
           git show "$PHONE:.github/cold-visit/visit.py" >"$d/duo.py"
           git show "$HOME_TEST:.github/cold-visit/visit.py" >"$d/home.py"
           git show "$RECEIPTS:.github/date-face/capture.py" >"$d/receipts.py"
-          git archive "$DUO" scripts/duo/hinge_helper.m | tar -x
+          git archive "$DUO" scripts/duo/hinge_helper.m host/apple/touches.swift | tar -x
       - name: Check hits during each drag and film the button, layer and thumb
         run: python3 -I -B -u "$RUNNER_TEMP/visit/visit.py"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

@@ -53,7 +53,7 @@ private final class List: UIViewController, UIScrollViewDelegate {
   let scroll = SceneScroll()
   let contentView = ContentView()
   let note = Readout()
-  let poses = UILabel()
+  var lifts = 0
   let toggle = UIButton(type: .system)
   let focus = Focus()
   let button = SceneControl()
@@ -84,7 +84,7 @@ private final class List: UIViewController, UIScrollViewDelegate {
     host.addSubview(scroll)
     if mode == "content" { scroll.insertSubview(contentView, at: 0) }
 
-    for i in 0..<40 {
+    rows = (0..<40).map { i in
       let row = SceneBox()
       let id = UInt32(3 + i)
       row.tag = Int(id)
@@ -98,7 +98,7 @@ private final class List: UIViewController, UIScrollViewDelegate {
       rowParent.addSubview(row)
       host.snapshot?.parents[id] = 1
       host.views[id] = row
-      rows.append(row)
+      return row
     }
     button.addAction(UIAction { [weak self] _ in self?.presses += 1 }, for: .touchUpInside)
     button.backgroundColor = .red
@@ -114,9 +114,6 @@ private final class List: UIViewController, UIScrollViewDelegate {
     note.backgroundColor = .white
     note.textColor = .black
     host.addSubview(note)
-    poses.isAccessibilityElement = true
-    poses.textColor = .darkGray
-    host.addSubview(poses)
     toggle.setTitle("Toggle inset", for: .normal)
     toggle.addAction(
       UIAction { [weak self] _ in
@@ -124,12 +121,7 @@ private final class List: UIViewController, UIScrollViewDelegate {
         self?.host.setNeedsLayout()
       }, for: .touchUpInside)
     host.addSubview(toggle)
-    NotificationCenter.default.addObserver(
-      self, selector: #selector(turn),
-      name: UIDevice.orientationDidChangeNotification, object: nil)
   }
-
-  @objc private func turn() { host.setNeedsLayout() }
 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
@@ -157,17 +149,13 @@ private final class List: UIViewController, UIScrollViewDelegate {
     host.clip(1, scroll)
     placeContentView()
     if mode == "content" { host.clip(2, contentView) }
-    note.text = "\(mode) · \(Int(w)) pt list · \(Int(reach)) pt inset"
-    note.frame = CGRect(x: 144, y: margin.top, width: 340, height: 28)
-    if let pose = host.window?.windowScene?.effectiveGeometry.interfaceOrientation {
-      let size = "\(Int(b.width))-\(Int(b.height))"
-      let right = pose.isLandscape ? "-right-\(Int(margin.right))" : ""
-      poses.accessibilityIdentifier =
-        "\(pose.rawValue)-\(size)\(right)-held-\(UIDevice.current.orientation.rawValue)"
-      poses.text = size
-    }
-    poses.frame = note.frame.offsetBy(dx: 0, dy: 30)
+    note.frame = CGRect(x: 144, y: margin.top, width: 360, height: 28)
+    caption()
     toggle.frame = CGRect(x: 144, y: margin.top + 64, width: 140, height: 48)
+  }
+
+  private func caption() {
+    note.text = "\(mode) · \(Int(scroll.frame.width)) pt · inset \(Int(reach)) · \(lifts)"
   }
 
   private func placeContentView() {
@@ -195,6 +183,10 @@ private final class List: UIViewController, UIScrollViewDelegate {
       onList = touch.view?.isDescendant(of: scroll) == true
       nextSweep = 0
     }
+    if touch.phase == .ended || touch.phase == .cancelled {
+      lifts += 1
+      caption()
+    }
     for t in event.coalescedTouches(for: touch) ?? [touch] {
       samples.append((t.location(in: host), t.timestamp))
     }
@@ -220,9 +212,16 @@ private final class List: UIViewController, UIScrollViewDelegate {
   func reading() -> String? {
     func xy(_ p: CGPoint) -> [Double] { [Double(p.x), Double(p.y)] }
     func rect(_ r: CGRect) -> [Double] { xy(r.origin) + [Double(r.width), Double(r.height)] }
+    guard let scene = host.window?.windowScene else { return nil }
+    let screen = scene.screen.fixedCoordinateSpace
+    let b = host.bounds
+    let points = [CGPoint.zero, CGPoint(x: 1, y: 0), CGPoint(x: 0, y: 1), CGPoint(x: b.maxX, y: b.maxY)]
     var result: [String: Any] = [
       "mode": mode, "focused": focus.isFirstResponder, "presses": presses, "onList": onList,
-      "onButton": onButton, "frame": rect(scroll.frame), "poses": poses.accessibilityIdentifier ?? "",
+      "onButton": onButton, "frame": rect(scroll.frame), "lifts": lifts,
+      "pose": [scene.effectiveGeometry.interfaceOrientation.rawValue, UIDevice.current.orientation.rawValue],
+      "points": points.map { xy(host.convert($0, to: screen)) },
+      "panel": rect(b), "toggle": xy(toggle.center),
       "content": rect(CGRect(origin: .zero, size: scroll.contentSize)),
       "widths": rows.map { Double($0.bounds.width) }, "offset": xy(scroll.contentOffset),
       "button": rect(host.convert(button.bounds, from: button)),
