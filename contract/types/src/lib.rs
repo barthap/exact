@@ -1223,15 +1223,9 @@ pub fn check_declarations(
     shapes.refused = collections::unheld_fields(file, &shapes);
     static_data::declare(file, &mut shapes)?;
     declared::record(file, &mut shapes);
-    // `fn`s (LLP 1017 P5): signatures first, then each body in a scope of
-    // its parameters only — pure by construction — against the declared
-    // result; a cycle through calls is refused, since a body is expanded
-    // where it is called.
-    //
-    // A `fn` named like a roster entry shadows it, in every expression of
-    // the program, as a JavaScript function declared over a global does:
-    // a later roster that gains the name never breaks an app that had it
-    // first.
+    // Declare all signatures first so a file `fn` shadows even a later
+    // addition to the roster. Each body sees only its parameters. Expansion
+    // at the call site requires an acyclic call graph (LLP 1017 P5).
     for f in &file.fns {
         // @ref LLP 1035.005.000 D3 — `Name(…)` builds a declared shape.
         if shapes.declared.contains(&f.name) || records::COMPILER_RECORDS.contains(&f.name.as_str())
