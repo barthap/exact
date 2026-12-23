@@ -312,6 +312,58 @@ fn published_keys(html: &str) -> Vec<&str> {
 }
 
 #[test]
+fn a_list_in_an_omitted_arm_adds_no_key_code() {
+    // A width bound to a fixed slot makes the publisher prune constant branches.
+    let source = r#"source names() -> string[]:
+  url "https://feed.example/names"
+
+component App:
+  resource reply = names() as shape string[] else empty()
+  state size = 12
+  view:
+    column:
+      text `${reply.length}` width=size
+      if false:
+        for name in ["a", "b"] key=name:
+          text name
+"#;
+    let nested = source.replace(
+        "text name",
+        "for part in [1, 2] key=part:\n            text `${name}${part}`",
+    );
+    let plain = build(source);
+    assert!(!plain.contains("...each("));
+    assert_eq!(build(&nested), plain);
+}
+
+#[test]
+fn a_cold_route_ignores_nested_lists_on_other_routes() {
+    let html = build(
+        r#"routes nav:
+  home "/" render=build
+  entry "/entries/:id" render=request
+
+component App:
+  state flip = false
+  action change:
+    flip = !flip
+  view:
+    column:
+      link "Next" href=path("entry", "abc")
+      if top(nav).name == "entry":
+        for name in ["a", "b"] key=name:
+          for part in [1, 2] key=part:
+            text `${name}${part}`
+      else:
+        for n in (flip ? [2, 1] : [1, 2]) key=n:
+          text `${n}`
+      button "Change" press=change
+"#,
+    );
+    assert!(html.contains("function each(rows,key,emit)"));
+}
+
+#[test]
 fn decoded_count_renders_outer_and_inner_scalar_items() {
     let source = r#"source fetched() -> number:
   url "https://typed.example/count"
