@@ -25,7 +25,8 @@ The generated text editors use the admitted plain and list placements. The
 publisher refuses the generated repeated-view and mutable conditional editor
 shapes.
 For authored buttons and routes, the replay dispatches the operation from the
-schedule. A missing DOM handler can therefore disagree with the oracle.
+schedule at the point where the browser delivered its click. A missing DOM
+handler can therefore disagree with the oracle.
 The accepted slot on the web is read through its authored text projection.
 The windowed fixtures record whether their first keyed slot intersects its
 port before scrolling or focusing it. The synthetic input step records a
@@ -66,11 +67,7 @@ to the untriaged merged run.
 
 | Class | Cause | Shortest prefix | Fixtures × modes | Prefixes | Rule and likely repair |
 | --- | --- | --- | --- | --- | --- |
-| PRODUCT | An authored write leaves a native text draft in an unwindowed list | g, write | 4 release, 1 development | 15 | The runner's bound text value is `Write`. Release can leave `gBeta` visible. Development also leaves a draft on some repeated equal writes. LLP 1172.011 E16 governs text drafts. |
-| PRODUCT | An unrelated accepted action leaves an unread text draft visible | input, bump | 3 × 1 | 9 | The runner commits the count and keeps the bound value. The release flat editor keeps the offered value. Track the edited controlled field for reconciliation after the accepted action. LLP 1172.011 E16. |
-| PRODUCT | Retiring a range reads the same observation twice | down, toggle | 1 × 2 | 2 | Chromium emits a change during removal after the input was read. The runtime clears the observation before DOM removal and reads again. Keep the observation through synchronous removal and clear it at retirement. LLP 1172.011 E16 counts one read for the pair. |
-| UNDECIDED | Bare change follows a cancelled observation | input, cancel, change | 15 × 2 | 136 | A fresh external change could be accepted without a preceding input. A late notification from the cancelled gesture should be suppressed. The identical payload carries no identity. Specify the boundary for a fresh change after cancellation. |
-| UNDECIDED | Synthetic text input reaches a closed gate | input | 5 × 2 | 20 | Exact could apply the discrete control gate to text. It could also accept text notifications explicitly dispatched by script. HTML gates user interaction. Specify the synthetic text policy, then share the door if required. [HTML disabled controls](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#enabling-and-disabling-form-controls:-the-disabled-attribute) |
+| UNDECIDED | Synthetic text input reaches a closed gate | input | 1 × 2 | 4 | A text page drops the notification where the source can disable the field or make an ancestor inert. The test adds its fieldset after publication, so this page carries no gate. HTML gates user interaction. Specify whether a text page must also honor a fieldset that its source cannot author. [HTML disabled controls](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#enabling-and-disabling-form-controls:-the-disabled-attribute) |
 | ORACLE | The driver invents a property edit on an unread change | change, bump | 30 × 2 | 150 | Use the notification alone when there is no change reader. The input leg still makes the edit. [HTML input events](https://html.spec.whatwg.org/multipage/input.html#common-input-element-events) |
 | ORACLE | Native range property is compared to the runner number | Initial document | 8 × 2 | 16 | Use native range sanitization for the displayed property and retain exact runner equality for the accepted slot. [HTML range state](https://html.spec.whatwg.org/dev/input.html#range-state-(type=range)) |
 | ORACLE | Repeated navigation attempt counts as a runner control turn | away, away | 5 × 2 | 10 | Compare the accepted URL and state. Leave navigation attempt counts to the history matrix. [HTML history](https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-history-interface) |

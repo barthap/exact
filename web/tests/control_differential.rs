@@ -195,6 +195,7 @@ impl<'a> Model<'a> {
     }
 
     fn step(&mut self, step: &Step) {
+        let mut pressed = false;
         for e in &step.events {
             match e.kind.as_str() {
                 "blur" => self.observation = None,
@@ -205,13 +206,18 @@ impl<'a> Model<'a> {
                 }
                 "abort" => {}
                 "input" | "change" => self.observe(e),
-                "write" | "bump" | "refuse" | "toggle" if e.kind != step.op => self.press(&e.kind),
-                "write" | "bump" | "refuse" | "toggle" | "away" => {}
+                // Chromium can send a change while the press removes the control, so the
+                // press keeps its place among the events.
+                "write" | "bump" | "refuse" | "toggle" => {
+                    self.press(&e.kind);
+                    pressed |= e.kind == step.op;
+                }
+                "away" => {}
                 other => panic!("unknown observation {other}"),
             }
         }
         match step.op.as_str() {
-            "write" | "bump" | "refuse" | "toggle" => self.press(&step.op),
+            "write" | "bump" | "refuse" | "toggle" if !pressed => self.press(&step.op),
             "away" if self.fixture.routed && self.url == "/" => {
                 self.runner.host_go("/away").unwrap().unwrap();
                 self.route_commit();
