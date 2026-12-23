@@ -166,25 +166,18 @@ where
     }
 
     /// An absolutely positioned tab list or wrapper takes no height from the outlet.
+    #[cfg(exact_native)]
     pub fn tab_bar_in_flow(&self, bar: &exact_scene::TabBar) -> bool {
-        let Some(session) = self.session.as_ref() else {
-            return false;
-        };
-        let reader = session.reader();
-        let scene = self.view.scene.snapshot();
         let mut node = bar.node;
         while node != bar.outlet {
-            let Some(slot) = self.view.numbers.resolve(&reader, node) else {
+            let Some((session, slot)) = self.mounted_node(node) else {
                 return false;
             };
-            if session
-                .core()
-                .computed_style(slot)
-                .is_none_or(|s| s.position == 2)
-            {
+            let style = session.core().computed_style(slot);
+            if style.is_none_or(|s| s.position == 2) {
                 return false;
             }
-            let Some(parent) = scene.parent(node) else {
+            let Some(parent) = self.view.scene.snapshot().parent(node) else {
                 return false;
             };
             node = parent;

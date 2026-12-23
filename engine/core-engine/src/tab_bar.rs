@@ -122,30 +122,19 @@ fn publish(
 
     // Collect every route entry node and find the currently presented non-modal outlet
     // (`presented_stack != 0` when tabbed, falling back to the first non-modal outlet).
-    let mut route_nodes = BTreeSet::new();
-    let mut presented_outlet = 0u32;
-    let mut fallback_outlet = 0u32;
-    for (entry, _) in tables.sides.entries.values() {
-        if entry.node != 0 {
-            route_nodes.insert(entry.node);
-        }
-        if entry.modal_group == 0 && entry.outlet != 0 {
-            if entry.presented_stack != 0 && presented_outlet == 0 {
-                presented_outlet = entry.outlet;
-            }
-            if fallback_outlet == 0 {
-                fallback_outlet = entry.outlet;
-            }
-        }
-    }
-    let primary_outlet = if presented_outlet != 0 {
-        presented_outlet
-    } else {
-        fallback_outlet
-    };
-    if primary_outlet == 0 {
+    let entries = tables.sides.entries.values().map(|(entry, _)| entry);
+    let Some(primary) = entries
+        .clone()
+        .filter(|e| e.modal_group == 0 && e.outlet != 0)
+        .min_by_key(|e| e.presented_stack == 0)
+    else {
         return;
-    }
+    };
+    let primary_outlet = primary.outlet;
+    let route_nodes = entries
+        .map(|e| e.node)
+        .filter(|&node| node != 0)
+        .collect::<BTreeSet<_>>();
 
     let item_index: BTreeMap<u32, usize> = tables
         .items
@@ -180,15 +169,7 @@ fn publish(
         };
         let self_hidden = row.layout.is_some_and(|l| l.display == Display::None);
         let hidden = ancestor_hidden || self_hidden;
-        let role = row
-            .properties
-            .owned(StringProperty::RoleTokens)
-            .ok()
-            .flatten();
-        if role.as_deref().is_some_and(|r| {
-            r.split_ascii_whitespace()
-                .any(|t| t.eq_ignore_ascii_case("tablist"))
-        }) {
+        if has_role(&row.properties, "tablist") {
             let authored_none = row.layout.is_some_and(|l| l.appearance & 0x0b == 10);
             let carried = row.properties.carried();
             let vertical = carried.as_ref().is_some_and(|c| {
@@ -302,6 +283,17 @@ struct TabSpec {
     untitled: bool,
 }
 
+fn has_role(props: &exact_core::scene_delta::Properties, role: &str) -> bool {
+    props
+        .string(StringProperty::RoleTokens)
+        .is_some_and(|tokens| {
+            tokens.with_str(|s| {
+                s.split_ascii_whitespace()
+                    .any(|t| t.eq_ignore_ascii_case(role))
+            })
+        })
+}
+
 /// Collect visible `role="tab"` children. Returns `None` if any visible child is not a
 /// `role="tab"`, refusing partial projection that would drop authored non-tab controls (`LLP 1059`).
 fn collect_tabs(
@@ -317,15 +309,7 @@ fn collect_tabs(
         if row.layout.is_some_and(|l| l.display == Display::None) {
             continue;
         }
-        let role = row
-            .properties
-            .owned(StringProperty::RoleTokens)
-            .ok()
-            .flatten();
-        if !role.as_deref().is_some_and(|r| {
-            r.split_ascii_whitespace()
-                .any(|t| t.eq_ignore_ascii_case("tab"))
-        }) {
+        if !has_role(&row.properties, "tab") {
             return None;
         }
         let carried = row.properties.carried();
@@ -474,19 +458,17 @@ fn find_accessory(
     };
 
     if !tablist_ancestor_hidden {
-        if let Some(pid) = tablist_parent {
-            if let Some(&pidx) = item_index.get(&pid) {
-                for &sib in &tables.items[pidx].children {
-                    if is_accessory(sib) {
-                        return sib;
-                    }
-                }
+        if let Some(&idx) = tablist_parent.and_then(|parent| item_index.get(&parent)) {
+            let siblings = &tables.items[idx].children;
+            if let Some(sibling) = siblings.iter().copied().find(|&id| is_accessory(id)) {
+                return sibling;
             }
         }
     }
 
-    let mut stack: Vec<(u32, bool)> = tables.roots.iter().rev().map(|&r| (r, false)).collect();
-    while let Some((node_id, ancestor_hidden)) = stack.pop() {
+    // Hidden parents never enqueue their children.
+    let mut stack: Vec<_> = tables.roots.iter().rev().copied().collect();
+    while let Some(node_id) = stack.pop() {
         if route_nodes.contains(&node_id) {
             continue;
         }
@@ -494,16 +476,14 @@ fn find_accessory(
             .resolve(reader, node_id)
             .and_then(|slot| reader.get(slot))
             .is_some_and(|row| row.layout.is_some_and(|l| l.display == Display::None));
-        if ancestor_hidden || self_hidden {
+        if self_hidden {
             continue;
         }
         if is_accessory(node_id) {
             return node_id;
         }
         if let Some(&idx) = item_index.get(&node_id) {
-            for &cid in tables.items[idx].children.iter().rev() {
-                stack.push((cid, false));
-            }
+            stack.extend(tables.items[idx].children.iter().rev().copied());
         }
     }
     0
