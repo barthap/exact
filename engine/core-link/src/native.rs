@@ -1,4 +1,6 @@
-use super::{link_product, Admission, AdmissionHost, StyleColumn, DYNAMIC_LITERAL_COLOURS};
+use super::{
+    link_product, style::is_length, Admission, AdmissionHost, StyleColumn, DYNAMIC_LITERAL_COLOURS,
+};
 use exact_core_plan::{AdmissionSite, BindingKey};
 use exact_kernel_style::StyleId;
 use exact_plan::{BindingsId, BindingsRow, EventKind::Scrolldragstart, Plan};
@@ -393,7 +395,7 @@ pub(super) fn supports_open_paint(
 pub const UIKIT_PAINT_REPAIR: &str = r#"Choose supported literal values in every branch. For example, use color-scheme=(scheme == "dark" ? "dark" : "light")."#;
 pub const UIKIT_FILTER_REPAIR: &str = r#"Choose none or a literal blur between 0px and 64px. Use a string in scope, as in filter=(query.trim().isEmpty() ? "none" : "blur(4px)")."#;
 
-fn paint_binding(p: &Plan, site: AdmissionSite) -> Option<BindingsRow> {
+fn style_binding(p: &Plan, site: AdmissionSite) -> Option<BindingsRow> {
     use AdmissionSite::{Binding, NodeBinding};
     match site {
         Binding(id) | NodeBinding(_, id) => Some(p.binding(id)),
@@ -410,29 +412,39 @@ pub fn uikit_filter_repair<'a>(
     let mut sites = sites.into_iter();
     (count > 0
         && sites.len() == count
-        && sites.all(|&site| paint_binding(p, site).is_some_and(|b| b.is_style(StyleId::Filter))))
+        && sites.all(|&site| style_binding(p, site).is_some_and(|b| b.is_style(StyleId::Filter))))
     .then(|| UIKIT_FILTER_REPAIR.into())
 }
 
-pub fn uikit_paint_repair(binding: &BindingsRow) -> &'static str {
+const LENGTH_REPAIR: &str =
+    "Use a numeric pixel value or choose between supported literal lengths.";
+
+pub fn uikit_style_repair(binding: &BindingsRow) -> &'static str {
     match binding.style_id() {
         Some(StyleId::Filter) => UIKIT_FILTER_REPAIR,
+        Some(id) if is_length(id) => LENGTH_REPAIR,
         _ => UIKIT_PAINT_REPAIR,
     }
 }
 
-pub(super) fn paint_refusal(p: &Plan, gaps: &[AdmissionSite]) -> String {
-    let mut bindings = gaps.iter().filter_map(|&site| paint_binding(p, site));
-    let fields: BTreeSet<_> = bindings
+pub(super) fn style_refusal(p: &Plan, gaps: &[AdmissionSite]) -> String {
+    let mut bindings = gaps.iter().filter_map(|&site| style_binding(p, site));
+    let mut styles = bindings.clone().filter_map(|b| b.style_id());
+    let names: BTreeSet<_> = styles
         .clone()
-        .filter_map(|binding| binding.style_id())
-        .map(|style| style.name().replace('_', "-"))
+        .map(|id| id.name().replace('_', "-"))
         .collect();
     let repair = match bindings.next() {
-        Some(first) if fields.len() == 1 => uikit_paint_repair(&first),
+        Some(first) if names.len() == 1 => uikit_style_repair(&first),
+        _ if styles.clone().all(is_length) => LENGTH_REPAIR,
         _ => "Choose supported literal values in every branch.",
     };
-    paint_message(&fields.into_iter().collect::<Vec<_>>().join(", "), repair)
+    let fields = names.into_iter().collect::<Vec<_>>().join(", ");
+    if styles.any(is_length) {
+        format!("The product cannot link the computed style for {fields}. {repair}")
+    } else {
+        paint_message(&fields, repair)
+    }
 }
 
 fn paint_message(fields: &str, repair: &str) -> String {

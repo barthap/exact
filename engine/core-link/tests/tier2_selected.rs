@@ -744,6 +744,85 @@ component App
 }
 
 #[test]
+fn every_returned_length_template_needs_a_product_reader() {
+    use exact_core_plan::{vocab::StyleId, BindingKey};
+    use exact_core_plan::{AdmissionHost, AdmissionSite};
+    for (field, other, unit, expected) in [
+        (
+            "gap",
+            r#""24px""#,
+            "px",
+            &[StyleId::RowGap, StyleId::ColumnGap][..],
+        ),
+        (
+            "padding-top",
+            "`calc(10vw + ${n}px)`",
+            "rem",
+            &[StyleId::PaddingTop][..],
+        ),
+    ] {
+        let bad = format!("`calc(10vw + ${{n}}{unit})`");
+        let source = format!(
+            r#"component App:
+  state n = 0
+  view:
+    column {field}=(n == 0 ? {other} : {bad})
+"#
+        );
+        let plan = contract::compile(&source).unwrap();
+        let mut sites = Vec::new();
+        let error = exact_core_link::emit_apple_with_sites(
+            &plan,
+            false,
+            false,
+            AdmissionHost::UIKit,
+            Some(true),
+            false,
+            &mut sites,
+        )
+        .unwrap_err();
+        assert!(error.contains(field) && error.contains("pixel"), "{error}");
+        let refused = sites
+            .iter()
+            .map(|&site| match site {
+                AdmissionSite::Binding(id) => plan.binding(id).style_id().unwrap(),
+                _ => panic!("{site:?}"),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(refused, expected);
+        let repaired = contract::compile(&source.replace(&bad, r#""16px""#)).unwrap();
+        exact_core_link::emit_uikit(&repaired, false, false, true, true).unwrap();
+    }
+}
+
+#[test]
+fn a_derived_calculation_preserves_the_choice_inside_its_pixel_term() {
+    let source = r#"component App:
+  state n = 0
+  derive pad = `calc(10vw + ${n == 0 ? 2 : n}px)`
+  view:
+    column padding-top=pad
+"#;
+    let links = exact_core_link::emit(&contract::compile(source).unwrap()).unwrap();
+    assert!(links.contains("Op::InputPx"));
+}
+
+#[test]
+fn a_derived_length_inside_a_calculation_links_its_complete_alternatives() {
+    let source = r#"component App:
+  state wide = false
+  derive inset = wide ? "0px" : "max(0px, 10vw)"
+  view:
+    column padding-right=`calc(20vw - ${inset})`
+"#;
+    let links = exact_core_link::emit(&contract::compile(source).unwrap()).unwrap();
+    for text in ["calc(20vw - 0px)", "calc(20vw - max(0px, 10vw))"] {
+        assert!(links.contains(text), "{text}");
+    }
+    assert!(!links.contains("Op::InputPx"));
+}
+
+#[test]
 fn only_a_returned_font_calculation_links_the_pixel_input() {
     for (size, needed) in [
         ("`calc(50% - ${n}px)`", true),
@@ -812,7 +891,7 @@ component App:
 }
 
 #[test]
-fn a_partial_position_calculation_does_not_select_a_reader() {
+fn a_partial_position_calculation_cannot_supply_the_returned_length() {
     let source = r#"
 component App:
   state gap = 12
@@ -820,9 +899,8 @@ component App:
   view:
     view position="absolute" top=`calc(env(safe-area-inset-top) + ${gap}px)${suffix}`
 "#;
-    let links = exact_core_link::emit_tier2(&contract::compile(source).unwrap()).unwrap();
-    assert!(!links.contains("Op::InputPx"));
-    assert!(!links.contains("enable_insets"));
+    let error = exact_core_link::emit_tier2(&contract::compile(source).unwrap()).unwrap_err();
+    assert!(error.contains("top") && error.contains("pixel"), "{error}");
 }
 
 #[test]
@@ -901,17 +979,22 @@ fn item_alignment_shares_center_but_only_align_self_allows_auto() {
 
 #[test]
 fn static_links_keep_constant_box_templates_from_helpers() {
-    let p = contract::compile(r#"fn gapSize(lo: number, hi: number) -> string = `clamp(${lo}px, calc(100vh - 16rem - 160px), ${hi}px)`
+    let source = r#"fn gapSize(lo: number, hi: number) -> string = `clamp(${lo}px, calc(100vh - 16rem - 160px), ${hi}px)`
 component App:
   state width = 12
   view:
     column width="100%" height="100%":
       text "First" margin-top=gapSize(8, 20)
       text "Second" margin-top=gapSize(12, 40)
-      text "Live" margin-top=gapSize(width, 48)
-"#).unwrap();
-    for links in [exact_core_link::emit(&p), exact_core_link::emit_tier2(&p)] {
-        let links = links.unwrap();
+"#;
+    let fixed = contract::compile(source).unwrap();
+    let live = contract::compile(&format!(
+        r#"{source}      text "Live" margin-top=gapSize(width, 48)
+"#
+    ))
+    .unwrap();
+    for emit in [exact_core_link::emit, exact_core_link::emit_tier2] {
+        let links = emit(&fixed).unwrap();
         assert!(
             links.contains("MATH_TABLE"),
             "the scalar parser cannot read a clamp"
@@ -922,7 +1005,11 @@ component App:
         ] {
             assert!(links.contains(expected), "missing {expected}");
         }
-        assert!(!links.contains("clamp(12px, calc(100vh - 16rem - 160px), 48px)"));
+        let error = emit(&live).unwrap_err();
+        assert!(
+            error.contains("margin-top") && error.contains("pixel"),
+            "{error}"
+        );
     }
 }
 

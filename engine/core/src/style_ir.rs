@@ -178,7 +178,7 @@ impl StylePropId {
             && (n >= 0. || self.signed_inset() || self == Self::LETTER_SPACING)
     }
     pub fn accepts_math_input(self) -> bool {
-        self.offset() || matches!(self, Self::WIDTH | Self::HEIGHT | Self::FONT_SIZE)
+        self == Self::FONT_SIZE || (self.inset_length() && !self.scroll_spacing())
     }
     fn accepts(self, v: StyleValue) -> bool {
         use StyleValue::*;
