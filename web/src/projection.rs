@@ -723,8 +723,8 @@ fn open(
             }
         }
     }
-    // Match the qualified paths from component factories and keyed loops.
-    let suffix = crate::control_emission::optional(plan.facts.variable_address, || {
+    let suffix = if plan.facts.variable_address {
+        // Match the qualified paths from component factories and keyed loops.
         let step = |part| match part {
             Component(id) => format!(r#"["u",{}]"#, id.0),
             Row(region, key, ordinal) => {
@@ -734,7 +734,13 @@ fn open(
         };
         let path = crate::resource::comma(runner.view_occurrences(node.id).map(step));
         crate::control_emission::optional(!path.is_empty(), || escape(&format!("[{path}]")))
-    });
+    } else if *live && crate::resource::adopts_by_key(plan, census.development) {
+        escape(&crate::resource::row_suffix(
+            runner.view_occurrences(node.id),
+        ))
+    } else {
+        String::new()
+    };
     let live_key = |prefix: char| {
         live.then(|| format!(" data-k=\"{prefix}{}{suffix}\"", site.0))
             .unwrap_or_default()

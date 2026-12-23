@@ -7,6 +7,7 @@ use crate::mode;
 use crate::projection::props;
 use crate::tx_opt::is_unconditional_static_keep as keep_static;
 use crate::{active, census::Census, plan::Plan, projection::Page, routes::plain_link};
+use exact_core_engine::style_snapshot::SsrOccurrence;
 use exact_kernel_style::{NodeType, PropId, StyleId};
 use exact_plan::{ArmsId, BindingKind, Code, NodesId, Value};
 type Checked<T> = Result<T, String>;
@@ -191,6 +192,23 @@ pub(crate) fn row_key(key: &exact_plan::Value) -> String {
         exact_plan::Value::Bool(b) => b.to_string(),
         _ => serde_json::to_string(&key.as_str()).unwrap(),
     }
+}
+
+/// Whether [`script`] writes its own patcher. That patcher has no adoption pass, so it finds a
+/// published row only by the key in the markup.
+pub(crate) fn adopts_by_key(plan: &Plan, development: bool) -> bool {
+    !(development || crate::routes::enabled(plan) || transactional(plan))
+}
+
+/// The value of `k` for a published row where keys are not qualified. `view_arms` starts it again
+/// in each keyed row, and a component factory adds its use.
+pub(crate) fn row_suffix<'a>(steps: impl Iterator<Item = SsrOccurrence<'a>>) -> String {
+    steps.fold(String::new(), |k, step| match step {
+        SsrOccurrence::Component(id) => format!("{k}:u{}", id.0),
+        SsrOccurrence::Row(region, key, ordinal) => {
+            format!("r{}:{}:{ordinal}", region.0, row_key(key))
+        }
+    })
 }
 
 pub(crate) fn key_expr(plan: &Plan, code: Code, scope: &Scope) -> Checked<String> {
@@ -1302,7 +1320,7 @@ pub(crate) fn script(plan: &Plan, page: &mut Page, census: &mut Census) -> Check
     if crate::routes::enabled(plan) || census.development && plan.router.is_some() {
         return crate::routes::script(plan, page, census);
     }
-    if census.development || transactional(plan) {
+    if !adopts_by_key(plan, census.development) {
         return crate::mutation::script(plan, page, census, census.development, None);
     }
     if plan.router.is_some() || !plan.mutations.is_empty() {
