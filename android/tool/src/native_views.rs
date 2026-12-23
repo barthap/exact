@@ -257,12 +257,17 @@ pub fn stage_hybrid(plan: &exact_plan::Plan, app: &Path, out: &Path) -> Result<(
         .map_err(|(key, message)| format!("{key}: {message}"))?;
     let orientation = crate::activity::orientation(app)?;
     protocol::validate(plan, &routes)?;
-    let has_local = packages.values().any(|id| id.starts_with("local/"));
-    let mut browser = false;
+    let has_local = packages
+        .values()
+        .any(|id| local::provider_interface(id).starts_with("local/"));
+    let browser = packages
+        .values()
+        .any(|id| id.strip_prefix("local/") == Some(local::browser::PACKAGE_ID));
     let has_account = plan.account_call().is_some();
     let folds = needs_window_extensions(plan);
     let needs_activity = orientation.is_some() || open_url.is_some() || folds;
-    if !has_account && !has_views && !has_local && routes.is_empty() && !needs_activity {
+    if !browser && !has_account && !has_views && !has_local && routes.is_empty() && !needs_activity
+    {
         return Ok((0, min_sdk));
     }
     let root = app.canonicalize().map_err(|e| e.to_string())?;
@@ -290,7 +295,6 @@ pub fn stage_hybrid(plan: &exact_plan::Plan, app: &Path, out: &Path) -> Result<(
         }
         let (schema, pkg, approved) = if local::provider_interface(id) == local::browser::PACKAGE_ID
         {
-            browser = true;
             let schema = local::browser_provider(plan, id, exact_pkg_in_app_browser::schema())?;
             write(
                 dir,
