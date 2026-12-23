@@ -12,6 +12,7 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.TextView
 import android.widget.Toolbar
+import java.nio.ByteBuffer
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -153,9 +154,9 @@ class NativeToolbarTest {
                 assertEquals("fresh key $code",listOf(1,5),taps)
                 taps.clear()
             }
-            fun touch(event: Int, x: Float = 28f) {
+            fun touch(event: Int, x: Float = 28f, y: Float = 20f) {
                 val t = SystemClock.uptimeMillis()
-                val e = MotionEvent.obtain(t,t,event,x,20f,0)
+                val e = MotionEvent.obtain(t,t,event,x,y,0)
                 try { page.dispatchTouchEvent(e) } finally { e.recycle() }
             }
             touch(MotionEvent.ACTION_DOWN)
@@ -224,6 +225,59 @@ class NativeToolbarTest {
             parent.contentHeight = parent.height
             sync()
             assertTrue(s.nodes.getValue(1).nativeControl)
+
+            val hits = mutableListOf<Int>()
+            val canvas = View(activity)
+            canvas.setOnTouchListener { _, e ->
+                if (e.action == MotionEvent.ACTION_UP) {
+                    hits.add(hitTestScene(s, 0, { s.transforms.visual(it, null) }, e.x, e.y).pressableId)
+                }
+                true
+            }
+            page.addView(canvas, 0)
+            fun checkCanvasTap(x: Float, y: Float, id: Int) {
+                touch(MotionEvent.ACTION_DOWN, x, y)
+                touch(MotionEvent.ACTION_UP, x, y)
+                shadowOf(Looper.getMainLooper()).idle()
+                assertTrue(taps.isEmpty())
+                assertEquals(listOf(id), hits)
+                hits.clear()
+            }
+
+            parent.flags = 0
+            for (target in listOf(row, parent)) {
+                val rotation = ByteBuffer.allocate(45)
+                    .putInt(0x45585446).put(2).putInt(0).putInt(1).putInt(target.id)
+                    .put(ByteArray(20)).putFloat(180f).flip()
+                assertTrue(s.transforms.applyTail(rotation, s))
+                sync()
+                assertEquals(1, page.childCount)
+                assertFalse(s.nodes.getValue(1).nativeControl)
+                checkCanvasTap(336f, target.height - 28f, 1)
+                s.transforms.removeNode(target.id)
+                sync()
+                assertTrue(s.nodes.getValue(1).nativeControl)
+            }
+
+            val cover = SceneNode(8).apply {
+                parentId = parent.id
+                x = 24f
+                width = 24f
+                height = 52f
+                bgColor = -1
+                flags = FLAG_PRESSABLE
+            }
+            s.nodes[cover.id] = cover
+            parent.children = intArrayOf(row.id, cover.id)
+            sync()
+            assertFalse(s.nodes.getValue(1).nativeControl)
+            assertTrue(s.nodes.getValue(3).nativeControl)
+            checkCanvasTap(12f, 20f, 1)
+            checkCanvasTap(36f, 20f, cover.id)
+            cover.x = 48f
+            sync()
+            assertTrue(s.nodes.getValue(1).nativeControl)
+            page.removeView(canvas)
             row.role = ROLE_NONE
             s.indexToolbar(row)
             sync()

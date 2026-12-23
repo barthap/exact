@@ -4,6 +4,7 @@ import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Bundle
 import android.text.TextUtils
@@ -29,6 +30,7 @@ internal class NativeToolbars(
     private val symbols = ExactSymbolRenderer()
     private val density = page.resources.displayMetrics.density
     private val placement = FieldPlacement()
+    private val overlap = RectF()
 
     private var previewing = false
 
@@ -85,14 +87,19 @@ internal class NativeToolbars(
             !placement.resolve(scene, node, 0, density) ||
             placement.left > 0f || placement.top > 0f ||
             placement.right < node.width || placement.bottom < node.height) return null
-        var ancestor = scene.nodes[placement.port]
+        var ancestor: SceneNode? = node
         while (ancestor != null) {
-            if (ancestor.canScrollX || ancestor.canScrollY) return null
+            if (ancestor.canScrollX || ancestor.canScrollY ||
+                scene.transforms.visual(ancestor.id, null) != null) return null
             ancestor = scene.nodes[ancestor.parentId]
         }
         val x = placement.x
         val y = placement.y
-        if (scene.coveredByLaterSibling(node.id, x, y, x + node.width, y + node.height)) return null
+        if (node.role != ROLE_TOOLBAR && scene.coveredByLaterSibling(
+                node.id, x, y, x + node.width, y + node.height,
+                transformFor = { scene.transforms.visual(it, null) }, overlap = overlap,
+            )
+        ) return null
         fun px(n: Float) = (n * density).roundToInt()
         return Rect(px(x), px(y), px(x + node.width), px(y + node.height)).takeUnless { it.isEmpty }
     }
@@ -157,7 +164,7 @@ internal class NativeToolbars(
                     if (node.children.isNotEmpty() || node.text.isEmpty() || !node.singleLine) return
                 } else if (node.role != ROLE_BUTTON || node.label.isBlank() || node.isPointerNone ||
                     icon?.kind != KIND_IMAGE || !icon.imageUrl.startsWith("exact-vec:") ||
-                    !icon.hasTextColor || icon.width <= 0 || icon.height <= 0) return
+                    !icon.hasTextColor || icon.width <= 0 || icon.height <= 0 || scene.transforms.hasTransform(icon.id)) return
                 val rect = bounds(node)?.takeIf(box::contains) ?: return
                 rect.offset(-box.left, -box.top)
                 val key = Slot(node.id, node.generation, heading)

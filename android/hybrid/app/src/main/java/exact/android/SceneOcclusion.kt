@@ -1,6 +1,7 @@
 package exact.android
 
 import android.graphics.Matrix
+import android.graphics.RectF
 
 internal fun SceneState.hasOpaqueBackground(node: SceneNode, threshold: Int): Boolean =
     (node.bgColor ushr 24) >= threshold || (EXACT_GRADIENTS_ENABLED && gradients.isOpaque(node.id))
@@ -29,6 +30,8 @@ internal fun SceneState.coveredByLaterSibling(
     // while `ExactCanvasView` paints the opaque overlay above the punch-hole.
     requirePointerOpaque: Boolean = false,
     hiddenReorderRowId: Int = 0,
+    // An overlay above the canvas must yield even to a partial overlap. Reuse its scratch bounds.
+    overlap: RectF? = null,
 ): Boolean = coveredByLaterSiblingWithScanner(
     id = id,
     l = l,
@@ -46,6 +49,7 @@ internal fun SceneState.coveredByLaterSibling(
     initialScratchPts = null,
     visitCounter = null,
     scanLater = null,
+    overlap = overlap,
 )
 
 internal fun SceneState.coveredByLaterSiblingWithScanner(
@@ -74,6 +78,7 @@ internal fun SceneState.coveredByLaterSiblingWithScanner(
             onCandidate: (Int) -> Boolean,
         ) -> Boolean
     )?,
+    overlap: RectF? = null,
 ): Boolean {
     val chain = IntArray(MAX_SCENE_DEPTH)
     var depth = 0
@@ -108,82 +113,44 @@ internal fun SceneState.coveredByLaterSiblingWithScanner(
             nodes[parentKey]?.children ?: return false
         }
         val myEntry = entryByNode[childId]
+        fun covers(sib: Int): Boolean {
+            val sibEntry = entryByNode[sib]
+            if (myEntry != null && sibEntry != null &&
+                myEntry.modalGroup == 0 && sibEntry.modalGroup == 0 &&
+                myEntry.outlet != 0 && myEntry.outlet == sibEntry.outlet &&
+                myEntry.column != sibEntry.column
+            ) return false
+            return subtreeCovers(
+                id = sib,
+                matrices = matrices,
+                parentMatrix = parentMatrix,
+                scratchInv = scratchInv ?: Matrix().also { scratchInv = it },
+                scratchPts = scratchPts ?: FloatArray(8).also { scratchPts = it },
+                parentAlpha = if (EXACT_NATIVE_VIEWS_ENABLED && (strictOpaqueUnrounded || forAccessibility)) 1f else parentAlpha,
+                l = l,
+                t = t,
+                r = r,
+                b = b,
+                depth = 0,
+                nonInertDepth = 0,
+                transformFor = transformFor,
+                viewHeightDp = viewHeightDp,
+                hasActiveModal = hasActiveModal,
+                forAccessibility = forAccessibility,
+                strictOpaqueUnrounded = strictOpaqueUnrounded,
+                requirePointerOpaque = requirePointerOpaque,
+                hiddenReorderRowId = hiddenReorderRowId,
+                visitCounter = visitCounter,
+                overlap = overlap,
+            )
+        }
         if (EXACT_NATIVE_VIEWS_ENABLED && scanLater != null) {
-            val hit = scanLater(parentKey, siblings, childId, parentMatrix, hasActiveModal) { sib ->
-                val sibEntry = entryByNode[sib]
-                if (myEntry != null && sibEntry != null &&
-                    myEntry.modalGroup == 0 && sibEntry.modalGroup == 0 &&
-                    myEntry.outlet != 0 && myEntry.outlet == sibEntry.outlet &&
-                    myEntry.column != sibEntry.column
-                ) {
-                    false
-                } else {
-                    subtreeCovers(
-                        id = sib,
-                        matrices = matrices,
-                        parentMatrix = parentMatrix,
-                        scratchInv = scratchInv ?: Matrix().also { scratchInv = it },
-                        scratchPts = scratchPts ?: FloatArray(8).also { scratchPts = it },
-                        parentAlpha = if (EXACT_NATIVE_VIEWS_ENABLED && (strictOpaqueUnrounded || forAccessibility)) 1f else parentAlpha,
-                        l = l,
-                        t = t,
-                        r = r,
-                        b = b,
-                        depth = 0,
-                        nonInertDepth = 0,
-                        transformFor = transformFor,
-                        viewHeightDp = viewHeightDp,
-                        hasActiveModal = hasActiveModal,
-                        forAccessibility = forAccessibility,
-                        strictOpaqueUnrounded = strictOpaqueUnrounded,
-                        requirePointerOpaque = requirePointerOpaque,
-                        hiddenReorderRowId = hiddenReorderRowId,
-                        visitCounter = visitCounter,
-                    )
-                }
-            }
-            if (hit) return true
+            if (scanLater(parentKey, siblings, childId, parentMatrix, hasActiveModal, ::covers)) return true
         } else {
             var seen = false
             for (sib in siblings) {
-                if (sib == childId) {
-                    seen = true
-                    continue
-                }
-                if (!seen) continue
-                val sibEntry = entryByNode[sib]
-                if (myEntry != null && sibEntry != null &&
-                    myEntry.modalGroup == 0 && sibEntry.modalGroup == 0 &&
-                    myEntry.outlet != 0 && myEntry.outlet == sibEntry.outlet &&
-                    myEntry.column != sibEntry.column
-                ) {
-                    continue
-                }
-                if (subtreeCovers(
-                        id = sib,
-                        matrices = matrices,
-                        parentMatrix = parentMatrix,
-                        scratchInv = scratchInv ?: Matrix().also { scratchInv = it },
-                        scratchPts = scratchPts ?: FloatArray(8).also { scratchPts = it },
-                        parentAlpha = if (EXACT_NATIVE_VIEWS_ENABLED && (strictOpaqueUnrounded || forAccessibility)) 1f else parentAlpha,
-                        l = l,
-                        t = t,
-                        r = r,
-                        b = b,
-                        depth = 0,
-                        nonInertDepth = 0,
-                        transformFor = transformFor,
-                        viewHeightDp = viewHeightDp,
-                        hasActiveModal = hasActiveModal,
-                        forAccessibility = forAccessibility,
-                        strictOpaqueUnrounded = strictOpaqueUnrounded,
-                        requirePointerOpaque = requirePointerOpaque,
-                        hiddenReorderRowId = hiddenReorderRowId,
-                        visitCounter = visitCounter,
-                    )
-                ) {
-                    return true
-                }
+                if (sib == childId) seen = true
+                else if (seen && covers(sib)) return true
             }
         }
         val cur = nodes[childId] ?: return false
@@ -211,7 +178,7 @@ internal fun SceneState.coveredByLaterSiblingWithScanner(
     return false
 }
 
-private fun rectInsideLocalBox(
+private fun rectCoveredByBox(
     matrix: Matrix,
     scratchInv: Matrix,
     pts: FloatArray,
@@ -224,7 +191,13 @@ private fun rectInsideLocalBox(
     r: Float,
     b: Float,
     tol: Float,
+    overlap: RectF?,
 ): Boolean {
+    if (overlap != null) {
+        overlap.set(minX, minY, maxX, maxY)
+        matrix.mapRect(overlap)
+        return overlap.intersects(l, t, r, b)
+    }
     if (!matrix.invert(scratchInv)) return false
     pts[0] = l
     pts[1] = t
@@ -266,13 +239,19 @@ private fun SceneState.subtreeCovers(
     requirePointerOpaque: Boolean,
     hiddenReorderRowId: Int,
     visitCounter: IntArray?,
+    overlap: RectF?,
 ): Boolean {
     if (visitCounter != null && visitCounter.isNotEmpty()) visitCounter[0]++
     if (EXACT_NATIVE_VIEWS_ENABLED && hiddenReorderRowId != 0 && id == hiddenReorderRowId) return false
     val n = nodes[id] ?: return false
     val skipInert = (forAccessibility || requirePointerOpaque) && n.inert
     if (skipInert && !hasActiveModal) return false
-    val solid = !skipInert && (!requirePointerOpaque || !n.isPointerNone) && if (strictOpaqueUnrounded) {
+    val solid = if (overlap != null) {
+        n.kind != KIND_BOX || n.isPressable || n.hasGesture || n.isReorderHandle ||
+            n.isScrollable || (n.motion?.touch ?: 0) != 0 ||
+            n.bgColor != 0 || (EXACT_GRADIENTS_ENABLED && gradients.isPainted(id)) ||
+            n.borderLeft > 0f || n.borderRight > 0f || n.borderTop > 0f || n.borderBottom > 0f
+    } else !skipInert && (!requirePointerOpaque || !n.isPointerNone) && if (strictOpaqueUnrounded) {
         n.kind != KIND_VIDEO &&
             hasOpaqueBackground(n, 255) &&
             n.radiusTL <= 0f &&
@@ -282,7 +261,7 @@ private fun SceneState.subtreeCovers(
     } else {
         hasOpaqueBackground(n, OPAQUE_ALPHA_THRESHOLD)
     }
-    val maxNonInertDepth = if (EXACT_NATIVE_VIEWS_ENABLED && (forAccessibility || strictOpaqueUnrounded)) {
+    val maxNonInertDepth = if (overlap != null || EXACT_NATIVE_VIEWS_ENABLED && (forAccessibility || strictOpaqueUnrounded)) {
         MAX_SCENE_DEPTH
     } else {
         matrices.lastIndex
@@ -319,17 +298,18 @@ private fun SceneState.subtreeCovers(
             nodeMatrix.preScale(gt.scale, gt.scale, n.shownWidth * 0.5f, effH * 0.5f)
         }
     }
-    if (column != null && !rectInsideLocalBox(
-            nodeMatrix, scratchInv, scratchPts, 0f, 0f, column.colW, maxOf(effH, viewHeightDp), l, t, r, b, 0f,
+    if (column != null && !rectCoveredByBox(
+            nodeMatrix, scratchInv, scratchPts, 0f, 0f, column.colW, maxOf(effH, viewHeightDp), l, t, r, b, 0f, overlap,
         )
     ) {
         return false
     }
     val opacityThreshold = if (strictOpaqueUnrounded) 1.0f else OPAQUE_OPACITY_THRESHOLD
     val containmentTol = if (strictOpaqueUnrounded) 1e-3f else 1f
-    if (hasArea && solid && effAlpha >= opacityThreshold &&
-        rectInsideLocalBox(nodeMatrix, scratchInv, scratchPts, 0f, 0f, n.shownWidth, effH, l, t, r, b, containmentTol)
+    if (hasArea && solid && (overlap != null || effAlpha >= opacityThreshold) &&
+        rectCoveredByBox(nodeMatrix, scratchInv, scratchPts, 0f, 0f, n.shownWidth, effH, l, t, r, b, containmentTol, overlap)
     ) {
+        if (overlap != null) return true
         var insideRounded = true
         if (EXACT_NATIVE_VIEWS_ENABLED && !strictOpaqueUnrounded) {
             val maxR = minOf(n.shownWidth, effH) * 0.5f
@@ -351,11 +331,11 @@ private fun SceneState.subtreeCovers(
         if (insideRounded) return true
     }
     if (!canDescend) return false
-    if (n.isScrollable && (!hasArea || !rectInsideLocalBox(nodeMatrix, scratchInv, scratchPts, 0f, 0f, n.shownWidth, effH, l, t, r, b, 0f))) {
+    if (n.isScrollable && (!hasArea || !rectCoveredByBox(nodeMatrix, scratchInv, scratchPts, 0f, 0f, n.shownWidth, effH, l, t, r, b, 0f, overlap))) {
         return false
     }
-    if (!n.isScrollable && n.clipEnabled && ((EXACT_NATIVE_VIEWS_ENABLED && (n.clipW <= 0f || n.clipH <= 0f)) || !rectInsideLocalBox(
-            nodeMatrix, scratchInv, scratchPts, n.clipX, n.clipY, n.clipX + n.clipW, n.clipY + n.clipH, l, t, r, b, 0f,
+    if (!n.isScrollable && n.clipEnabled && ((EXACT_NATIVE_VIEWS_ENABLED && (n.clipW <= 0f || n.clipH <= 0f)) || !rectCoveredByBox(
+            nodeMatrix, scratchInv, scratchPts, n.clipX, n.clipY, n.clipX + n.clipW, n.clipY + n.clipH, l, t, r, b, 0f, overlap,
         ))
     ) {
         return false
@@ -387,6 +367,7 @@ private fun SceneState.subtreeCovers(
                 requirePointerOpaque = requirePointerOpaque,
                 hiddenReorderRowId = hiddenReorderRowId,
                 visitCounter = visitCounter,
+                overlap = overlap,
             )
         ) {
             return true
