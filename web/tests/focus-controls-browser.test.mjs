@@ -531,18 +531,27 @@ for (const mode of modes) {
       bound: {row: 'input value=draft input=write keydown=pressed aria-label=item testId=item'},
       viewport: {row: field('item'), resource: viewport},
       'nested ranges': {row: `for part in [item] key=part:\n          ${field('part')}`, resource: viewport},
-      removal: {row: field('item'), next: '["b"]', fields: ['b']},
-      'removal above': {row: 'text item', next: '["b"]', fields: ['after'], after: field('"after"')},
+      route: {
+        row: field('item'), routes: 'routes nav:\n  home "/"\n  notfound render=build\n',
+        items: 'derive items = searchParam(top(nav), "order") == "ba" ? ["b", "a"] : ["a", "b"]',
+        change: 'nav = replace(nav, (n % 2 == 0 ? "/?order=ba" : "/"))',
+      },
+      'many rows': {row: field('item'), after: 'for line in range(60) key=line:\n        text `${line}`'},
+      removal: {row: field('item'), change: 'items = ["b"]', fields: ['b']},
+      'removal above': {row: 'text item', change: 'items = ["b"]', fields: ['after'], after: field('"after"')},
     };
-    for (const [name, {row, resource = '', next, fields = ['a', 'b'], after}] of Object.entries(cases)) {
-      const source = `${resource && 'type Window = {\n  width: number,\n}\n'}component App:
-  state items = ["a", "b"]
+    for (const [name, {
+      row, resource = '', routes = '', items = 'state items = ["a", "b"]',
+      change = 'items = (n % 2 == 0 ? ["b", "a"] : ["a", "b"])', fields = ['a', 'b'], after,
+    }] of Object.entries(cases)) {
+      const source = `${routes}${resource && 'type Window = {\n  width: number,\n}\n'}component App:
+  ${items}
   state n = 0
   state draft = ""
 ${resource}  action write(value: string):
     draft = value
   action pressed(key: string):
-    items = ${next ?? '(n % 2 == 0 ? ["b", "a"] : ["a", "b"])'}
+    ${change}
     n = n + 1
   view:
     column:
@@ -556,12 +565,14 @@ ${resource && '      text `${viewport.width}`\n'}`;
           await key(p, letter, `Key${letter.toUpperCase()}`, letter.toUpperCase().charCodeAt());
           expect(await p.evaluate(`(() => {
             const field = document.activeElement;
-            return [field.dataset.testid, field.value, field.selectionStart, document.querySelector('[data-testid=n]').textContent];
-          })()`), `${name} ${id}`).toEqual([id, 'xyz'.slice(0, index + 1), index + 1, String(index + 1)]);
+            return [field.dataset.testid, field.value, field.selectionStart, document.querySelector('[data-testid=n]').textContent,
+              [...document.querySelectorAll('[data-testid]')].map(node => node.dataset.testid).join()];
+          })()`), `${name} ${id}`).toEqual([id, 'xyz'.slice(0, index + 1), index + 1, String(index + 1),
+            fields.length === 1 ? `${id},n` : index % 2 ? 'a,b,n' : 'b,a,n']);
         }
       });
     }
-  }, 30000);
+  }, 60000);
 
   test(`${mode} cold textarea is a native editor with its complete initial value`, async () => {
     const value = '\nfirst\n<&</textarea>\nlast';
@@ -821,7 +832,7 @@ test('development a retaining pointer press has one turn and zero focus moves', 
     });
   }
 });
-const rowLoop = 'let cursor=parent.firstElementChild;for(const row of rows){';
+const rowLoop = 'let cursor=parent.firstElementChild,focus;for(const row of rows){';
 const rowWork = patch(rowLoop, rowLoop + 'editorWork.rows++;');
 async function editorWork(kind, siblings, seed = rowWork, exact) {
   return page('development', editorSource(kind, false, {siblings}), async p => {
