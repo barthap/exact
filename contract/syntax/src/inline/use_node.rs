@@ -341,13 +341,7 @@ fn prepare_use<'a>(
     }
     // Renaming walks the child's authored tree while the caller's inline
     // frames remain live. Refuse an over-deep expansion before that walk.
-    let Some(rename) = needs_rename(
-        &c.view,
-        ctx.file,
-        &ctx.component_index,
-        ctx.discarded_slots,
-        ctx.site_depth,
-    ) else {
+    let Some(rename) = needs_rename(&c.view, ctx) else {
         ctx.refuse(
             "syntax-inline-depth",
             "inlined views nest more than 256 sites deep",
@@ -889,16 +883,9 @@ fn prepare_use<'a>(
     }
     ctx.extra_actions
         .extend(actions.into_iter().map(|a| (a, instance)));
-    if !children.is_empty() && !c.slot {
-        ctx.refuse(
-            "syntax-no-slot",
-            format!("`{name}` declares no `slot`, so nothing can be indented under it"),
-            children[0].span(),
-        );
-    }
     // The fill is the use site's: inlined in this scope, at each
     // `children` node (or named `@slot` placeholder) of the child's view.
-    let fill = (c.slot && !ctx.discarded_slots.contains(name)).then(|| {
+    let fill = ctx.renders_children(c, children).then(|| {
         let (default_nodes, named) = split_slot_children(children);
         Rc::new(Fill {
             nodes: default_nodes,
@@ -1205,39 +1192,17 @@ fn renders_fill(nodes: &[Node], rendered: &BTreeSet<String>) -> bool {
     while let Some(node) = pending.pop() {
         match node {
             Node::Children { .. } | Node::Slot { .. } => return true,
-            Node::Element { children, .. }
-            | Node::Let { body: children, .. }
-            | Node::WithStyle { body: children, .. }
-            | Node::Section { body: children, .. } => pending.extend(children),
-            Node::When {
-                then, otherwise, ..
-            } => pending.extend(then.iter().chain(otherwise)),
-            Node::Each { body, .. } => pending.extend(body),
-            Node::Match { some, none, .. } => pending.extend(some.1.iter().chain(none)),
-            Node::MatchArms { arms, .. } => {
-                pending.extend(arms.iter().flat_map(|arm| arm.body.iter()))
-            }
-            Node::Use { name, children, .. } => {
-                if !children.is_empty() && rendered.contains(name) {
-                    pending.extend(children);
-                }
-            }
-            Node::Empty(_) | Node::Hole(_) => {}
+            Node::Use { name, .. } if !rendered.contains(name) => {}
+            _ => pending.extend(node.child_lists().flatten()),
         }
     }
     false
 }
 
 /// Return None if the view exceeds the remaining depth budget.
-fn needs_rename(
-    nodes: &[Node],
-    file: &crate::File,
-    component_index: &std::collections::HashMap<&str, usize>,
-    discarded_slots: &BTreeSet<String>,
-    parent_depth: usize,
-) -> Option<bool> {
+fn needs_rename(nodes: &[Node], ctx: &Ctx<'_>) -> Option<bool> {
     let mut rename = false;
-    let mut pending: Vec<_> = nodes.iter().map(|node| (node, parent_depth)).collect();
+    let mut pending: Vec<_> = nodes.iter().map(|node| (node, ctx.site_depth)).collect();
     while let Some((node, parent_depth)) = pending.pop() {
         let depth = parent_depth
             + usize::from(!matches!(
@@ -1248,49 +1213,26 @@ fn needs_rename(
             return None;
         }
         match node {
-            Node::Element { children, .. }
-            | Node::Let { body: children, .. }
-            | Node::WithStyle { body: children, .. }
-            | Node::Section { body: children, .. } => {
-                rename |= !matches!(node, Node::Element { .. });
-                pending.extend(children.iter().map(|child| (child, depth)));
-            }
-            Node::When {
-                then, otherwise, ..
-            } => {
-                pending.extend(then.iter().chain(otherwise).map(|child| (child, depth)));
-            }
-            Node::Each { body, .. } => {
-                rename = true;
-                pending.extend(body.iter().map(|child| (child, depth)));
-            }
-            Node::Match { some, none, .. } => {
-                rename = true;
-                pending.extend(some.1.iter().chain(none).map(|child| (child, depth)));
-            }
-            Node::MatchArms { arms, .. } => {
-                rename = true;
-                pending.extend(
-                    arms.iter()
-                        .flat_map(|arm| arm.body.iter())
-                        .map(|child| (child, depth)),
-                );
-            }
-            // A discarded slot fill is neither renamed nor emitted. Count a
-            // fill only when the callee renders it, including forwarded slots.
             Node::Use { name, children, .. } => {
-                rename |= !children.is_empty() && discarded_slots.contains(name);
-                if let Some(component) = component_index
-                    .get(name.as_str())
-                    .map(|&idx| &file.components[idx])
-                {
-                    if component.slot && !discarded_slots.contains(name) {
-                        pending.extend(children.iter().map(|child| (child, depth)));
-                    }
+                if ctx.discarded_slots.contains(name) {
+                    // Keep just the first span if needed for a missing-slot error.
+                    rename |= !children.is_empty();
+                    continue;
+                }
+                if !ctx.component_index.contains_key(name.as_str()) {
+                    continue;
                 }
             }
-            Node::Children { .. } | Node::Empty(_) | Node::Hole(_) | Node::Slot { .. } => {}
+            Node::Children { .. } | Node::Empty(_) | Node::Hole(_) | Node::Slot { .. } => continue,
+            Node::Element { .. } | Node::When { .. } => {}
+            Node::Each { .. }
+            | Node::Let { .. }
+            | Node::WithStyle { .. }
+            | Node::Section { .. }
+            | Node::Match { .. }
+            | Node::MatchArms { .. } => rename = true,
         }
+        pending.extend(node.child_lists().flatten().map(|child| (child, depth)));
     }
     Some(rename)
 }

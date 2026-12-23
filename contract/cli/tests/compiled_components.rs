@@ -744,6 +744,33 @@ component Pair
 }
 
 #[test]
+fn a_shared_card_can_ignore_its_slot() {
+    let scene = |fill: &str| {
+        let calls = format!("      Card()\n{fill}").repeat(8);
+        let source = format!(
+            r#"component App
+  view
+    column
+{calls}component Card
+  slot
+  view
+    row
+      text "Note"
+"#
+        );
+        let file = contract_syntax::parse(&source).unwrap();
+        let checked = contract_types::check(&file, contract_lower::is_module_tag).unwrap();
+        assert!(checked.expanded.unexpanded.contains("Card"));
+        let analysis = contract_analyze::check(&checked).unwrap();
+        let plan = contract_lower::lower(&checked, &analysis, None).unwrap();
+        let roots = snap_tree(&boot(plan).unwrap());
+        assert_eq!(roots[0].children.len(), 8);
+        roots
+    };
+    assert_eq!(scene("        text \"Unshown\"\n"), scene(""));
+}
+
+#[test]
 fn child_requests_expand_inline() {
     let cases = [
         (

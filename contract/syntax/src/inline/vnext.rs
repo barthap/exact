@@ -206,6 +206,7 @@ pub(super) fn inline_compiled_use(
             written: a.written,
         })
         .collect();
+    let mut fill = children;
     if let Some(&i) = ctx.component_index.get(name) {
         let c = &ctx.file.components[i];
         super::use_node::bind_injects(c, span, ctx, true, |name, value| {
@@ -216,16 +217,18 @@ pub(super) fn inline_compiled_use(
                 written: false,
             });
         });
+        if !children.is_empty() && !ctx.renders_children(c, children) {
+            fill = &[];
+        }
     }
-    let children = if children.is_empty() {
-        Vec::new()
-    } else {
-        inline_nodes(children, subst, ctx)?
-    };
     out.push(Node::Use {
         name: name.to_owned(),
         args,
-        children,
+        children: if fill.is_empty() {
+            Vec::new()
+        } else {
+            inline_nodes(fill, subst, ctx)?
+        },
         span,
     });
     Ok(())

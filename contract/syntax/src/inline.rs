@@ -731,6 +731,25 @@ struct Fill {
 }
 
 impl Ctx<'_> {
+    /// The renamer keeps one span for a discarded fill. Use it to point
+    /// to an unexpected child without trying to expand the placeholder.
+    fn renders_children(&mut self, c: &Component, children: &[Node]) -> bool {
+        if c.slot {
+            return !self.discarded_slots.contains(&c.name);
+        }
+        if let Some(first) = children.first() {
+            self.refuse(
+                "syntax-no-slot",
+                format!(
+                    "`{}` declares no `slot`, so nothing can be indented under it",
+                    c.name
+                ),
+                first.span(),
+            );
+        }
+        false
+    }
+
     fn retained(&self, name: &str, span: crate::Span, popover: bool) -> bool {
         self.compiled.is_some_and(|set| set.contains(name))
             && self
