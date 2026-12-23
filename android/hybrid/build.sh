@@ -462,7 +462,9 @@ add_control_flag "$has_popovers" "--cfg exact_popovers"
 add_control_flag "$has_select" "--cfg exact_select_control"
 add_control_flag "$has_date_picker" "--cfg exact_date_input"
 add_control_flag "$has_inputs" "--cfg exact_single_line_inputs"
-add_control_flag "$has_field_sizing" "--cfg exact_field_sizing"
+if [ "$has_field_sizing" = "1" ]; then
+    rustflags="--cfg exact_field_sizing $rustflags"
+fi
 if [ "$has_routes" = "1" ]; then
     rustflags="--cfg exact_back_fence $rustflags"
 fi
