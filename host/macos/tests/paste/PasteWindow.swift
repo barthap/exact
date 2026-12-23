@@ -3,6 +3,15 @@ extension NSPasteboard {
   @objc class var fixtureBoard: NSPasteboard { fixture }
 }
 
+extension FileManager {
+  @MainActor static var copied = 0
+  @objc func fixtureCopy(at source: URL, to target: URL) throws {
+    if Thread.isMainThread { fatalError("copied a paste on the main thread") }
+    try fixtureCopy(at: source, to: target)
+    DispatchQueue.main.async { Self.copied += 1 }
+  }
+}
+
 extension ExactMacAppDelegate {
   @MainActor func exerciseWindow() {
     // AppKit and the host both read the general board. Give this process its own.
@@ -12,6 +21,11 @@ extension ExactMacAppDelegate {
     let board = NSPasteboard.general
     guard board.name == NSPasteboard.fixture.name else { fatalError("shared clipboard in use") }
     defer { board.releaseGlobally() }
+    method_exchangeImplementations(
+      class_getInstanceMethod(
+        FileManager.self,
+        #selector(FileManager.copyItem(at:to:) as (FileManager) -> (URL, URL) throws -> Void))!,
+      class_getInstanceMethod(FileManager.self, #selector(FileManager.fixtureCopy(at:to:)))!)
 
     applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
     guard let window, let host = sessionView, macCoreOffMain == expectsWorker
@@ -22,7 +36,7 @@ extension ExactMacAppDelegate {
       let deadline = Date().addingTimeInterval(10)
       while !ready() {
         if Date() > deadline { fatalError("\(label), log \(text("log"))") }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
       }
     }
     settle("missing editors") { find("other") != nil }
@@ -151,15 +165,32 @@ extension ExactMacAppDelegate {
       settle("\(label) missing file") { text("log") == log }
 
       if macEditsMarkdown(editor) {
+        let styled = NSAttributedString(string: "Styled")
+        let rtf = styled.rtf(
+          from: NSRange(location: 0, length: styled.length), documentAttributes: [:])!
+        let html = Data("<h2>Heading</h2>".utf8)
+        // AppKit derives a plain string from RTF only. Without one, the handler hears the Markdown.
+        let markdown = NSPasteboard.PasteboardType("net.daringfireball.markdown")
+        let boards: [(added: String, heard: String, [(NSPasteboard.PasteboardType, Data)])] = [
+          ("Styled", "Styled", [(.rtf, rtf), (.tiff, picture.tiffRepresentation!)]),
+          ("## Heading", "Styled", [(.html, html), (.rtf, rtf)]),
+          ("## Heading", "## Heading", [(.html, html)]),
+          ("**bold**", "**bold**", [(markdown, Data("**bold**".utf8))]),
+        ]
+        for (added, heard, contents) in boards {
+          put { for (type, data) in contents { board.setData(data, forType: type) } }
+          _ = paste(editor, heard, files: 0)
+          typed += added
+          settle("\(label) \(added)") { editor.string == typed && text("\(label)State") == typed }
+        }
+        // HTML beside a picture names the picture.
         put {
-          let styled = NSAttributedString(string: " styled")
-          let all = NSRange(location: 0, length: styled.length)
-          board.setData(styled.rtf(from: all, documentAttributes: [:])!, forType: .rtf)
+          board.setData(Data("<img src='cat.png'>".utf8), forType: .html)
           board.setData(picture.tiffRepresentation!, forType: .tiff)
         }
-        _ = paste(editor, " styled", files: 0)
-        typed += " styled"
-        settle("\(label) styled") { editor.string == typed && text("\(label)State") == typed }
+        guard paste(editor, "", files: 1).count == 1, editor.string == typed else {
+          fatalError("\(label) picture with HTML")
+        }
       }
 
       precondition(editor.tryToPerform(Selector(("undo:")), with: nil))
@@ -182,14 +213,11 @@ extension ExactMacAppDelegate {
       func copies() -> Int {
         try! FileManager.default.contentsOfDirectory(atPath: picked.path).count
       }
-      let before = copies()
+      let before = (listed: copies(), copied: FileManager.copied)
       precondition(window.makeFirstResponder(failed))
       perform(window.firstResponder as! NSTextView, #selector(NSText.paste(_:)))
-      let deadline = Date().addingTimeInterval(3)
-      while copies() == before, Date() < deadline {
-        RunLoop.main.run(until: Date().addingTimeInterval(0.001))
-      }
-      settle("the failed copies") { copies() == before }
+      settle("the failed copy") { FileManager.copied > before.copied }
+      settle("the failed copies") { copies() == before.listed }
     }
 
     // A field without a handler keeps the shared editor and AppKit's paste.

@@ -321,11 +321,12 @@ class MacMarkdownArea: SceneTextAreaView {
   }
 }
 
-/// The text a Markdown editor pastes from a board without a plain string. A picture's HTML names the picture.
+/// The text a Markdown editor pastes from a board without a plain string, which AppKit also
+/// derives from RTF. HTML beside a picture only names the picture.
 @MainActor func macMarkdownText(_ editor: NSTextView, _ board: NSPasteboard) -> String? {
-  guard macEditsMarkdown(editor) else { return nil }
+  guard (editor as? MacMarkdownArea)?.formatting != nil else { return nil }
   let picture = board.availableType(from: [.png, .tiff]) != nil
-  let types = [MacMarkdownPaste.markdown, .rtf] + (picture ? [] : [.html])
+  let types = [MacMarkdownPaste.markdown] + (picture ? [] : [.html])
   return board.availableType(from: types).flatMap { MacMarkdownPaste.read(board, type: $0) }
 }
 

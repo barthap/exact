@@ -144,8 +144,9 @@ final class MacAreaView: MacPasteBase {
         switch source {
         case .file(let url):
           // An app path holds no escape, separator or line break.
-          name = String(
-            url.lastPathComponent.map { "%\\".contains($0) || $0.isNewline ? "_" : $0 })
+          name = url.lastPathComponent
+            .components(separatedBy: CharacterSet(charactersIn: "%\\").union(.newlines))
+            .joined(separator: "_")
           try FileManager.default.copyItem(at: url, to: folder.appendingPathComponent(name))
         case .bitmap(let data):
           name = "image.png"
