@@ -343,36 +343,29 @@ pub(crate) enum Sampling {
 /// the edges. Keep 32 fractional bits in the step, then round to eight
 /// for the weights. Clipping only changes the first destination index.
 #[cfg(feature = "smooth-pictures")]
-fn axis(source: usize, dest: i32) -> impl Fn(usize) -> (usize, usize, u32) {
-    let step = ((source as u64) << 32) / dest as u64;
-    move |i| {
-        let centre = step * i as u64 + step / 2;
-        let position = (centre.saturating_sub(1 << 31) + (1 << 23)) >> 24;
-        let left = (position >> 8) as usize;
-        (left, (left + 1).min(source - 1), position as u32 & 255)
-    }
+fn axis(step: u64, size: usize, i: usize) -> (usize, usize, u32) {
+    let centre = step * i as u64 + step / 2;
+    let position = (centre.saturating_sub(1 << 31) + (1 << 23)) >> 24;
+    let left = (position >> 8) as usize;
+    (left, (left + 1).min(size - 1), position as u32 & 255)
 }
 
 #[cfg(feature = "smooth-pictures")]
-fn filtered([a, b, c, d]: [u32; 4], x: u32, y: u32) -> u32 {
-    if a == b && a == c && a == d {
-        return a;
+fn filtered<const N: usize>(pixels: [u32; N], weights: [u32; N]) -> u32 {
+    if N == 4 && pixels == [pixels[0]; N] {
+        return pixels[0];
     }
-    // The four weights add to 65,536. Even with both alpha and
-    // colour at 255 the weighted sum plus rounding fits in u32.
-    let wa = (256 - x) * (256 - y) * (a & 255);
-    let wb = x * (256 - y) * (b & 255);
-    let wc = (256 - x) * y * (c & 255);
-    let wd = x * y * (d & 255);
-    let coverage = wa + wb + wc + wd;
+    // The weights sum to 65536. Even for opaque white, channel sums
+    // including the half-unit for rounding fit into a u32.
+    let weighted = std::array::from_fn::<_, N, _>(|i| weights[i] * (pixels[i] & 255));
+    let coverage = weighted.iter().sum::<u32>();
     if coverage == 0 {
         return 0;
     }
     let channel = |shift: u32| {
-        let sum = wa * ((a >> shift) & 255)
-            + wb * ((b >> shift) & 255)
-            + wc * ((c >> shift) & 255)
-            + wd * ((d >> shift) & 255);
+        let sum = (0..N)
+            .map(|i| weighted[i] * ((pixels[i] >> shift) & 255))
+            .sum::<u32>();
         ((sum + coverage / 2) / coverage) << shift
     };
     channel(24) | channel(16) | channel(8) | ((coverage + 32768) >> 16)
@@ -589,34 +582,42 @@ impl Frame {
         mask: &Mask,
         clip: Clip,
         alpha: u32,
-        sampling: Sampling,
+        _sampling: Sampling,
     ) {
         let (w, h) = (src.width as usize, src.height as usize);
-        if w == 0 || h == 0 || w.checked_mul(h) != Some(src.pixels.len()) {
+        if dest.is_empty() || w == 0 || h == 0 || w.checked_mul(h) != Some(src.pixels.len()) {
             return;
         }
         let width = dest.w as usize;
-        match sampling {
-            #[cfg(feature = "smooth-pictures")]
-            Sampling::Linear if w != width || h != dest.h as usize => {
-                if dest.is_empty() {
-                    return;
+        #[cfg(feature = "smooth-pictures")]
+        if matches!(_sampling, Sampling::Linear) && (w != width || h != dest.h as usize) {
+            let dx = (u64::from(src.width) << 32) / dest.w as u64;
+            let dy = (u64::from(src.height) << 32) / dest.h as u64;
+            // Each thumbnail pixel samples the centre of 64 equal cells.
+            // Keep the grid anchored to the picture when a clip cuts it.
+            let tap =
+                |i, step, j| ((i as u64 * step + step / 16 + j as u64 * (step / 8)) >> 32) as usize;
+            self.rows(mask, clip.within(dest), |x, y, row| {
+                let j = (y - dest.y) as usize;
+                let (top, bottom, fy) = axis(dy, h, j);
+                let upper = &src.pixels[top * w..];
+                let lower = &src.pixels[bottom * w..];
+                for (i, pixel) in ((x - dest.x) as usize..).zip(row) {
+                    let rgba = if dx.min(dy) >= 8 << 32 {
+                        let samples = std::array::from_fn(|n| {
+                            src.pixels[tap(j, dy, n / 8) * w + tap(i, dx, n % 8)]
+                        });
+                        filtered(samples, [1024; 64])
+                    } else {
+                        let (l, r, fx) = axis(dx, w, i);
+                        let colors = [upper[l], upper[r], lower[l], lower[r]];
+                        let (x, y) = (256 - fx, 256 - fy);
+                        filtered(colors, [x * y, fx * y, x * fy, fx * fy])
+                    };
+                    blend(pixel, faded(rgba, alpha));
                 }
-                let column = axis(w, dest.w);
-                let line = axis(h, dest.h);
-                self.rows(mask, clip.within(dest), |x, y, row| {
-                    let (top, bottom, fy) = line((y - dest.y) as usize);
-                    let upper = &src.pixels[top * w..][..w];
-                    let lower = &src.pixels[bottom * w..][..w];
-                    for (dx, pixel) in ((x - dest.x) as usize..).zip(row) {
-                        let (l, r, fx) = column(dx);
-                        let rgba = filtered([upper[l], upper[r], lower[l], lower[r]], fx, fy);
-                        blend(pixel, faded(rgba, alpha));
-                    }
-                });
-                return;
-            }
-            _ => {}
+            });
+            return;
         }
         self.rows(mask, clip.within(dest), |x, y, row| {
             let src_y = (y - dest.y) as usize * h / dest.h as usize;

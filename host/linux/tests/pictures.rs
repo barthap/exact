@@ -146,6 +146,22 @@ fn seeded_still_provider_blends_both_axes_inside_a_rounded_mask() {
     assert_eq!(pixel(6, 2), 0x00_8000);
     assert_eq!(pixel(3, 4), 0x00_0080);
     assert_eq!(pixel(6, 4), 0xff_ffff);
+
+    // The centre output pixel covers eight rows and columns. A transparent
+    // blue centre leaves three quarters of the opaque red square visible.
+    host.smooth_pictures_with(Box::new(|_| {
+        let mut pixels = vec![0xff00_00ff; 56 * 40];
+        for row in pixels.chunks_mut(56).skip(18).take(4) {
+            row[26..30].fill(0x0000_ff00);
+        }
+        Some(Picture {
+            width: 56,
+            height: 40,
+            pixels,
+        })
+    }));
+    assert_eq!(at(&mut host, 3, 2), 0xff_4040);
+    assert_eq!(at(&mut host, 2, 2), 0xff_0000);
 }
 
 #[test]
