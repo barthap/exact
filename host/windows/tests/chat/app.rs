@@ -44,11 +44,53 @@ fn settle(window: &mut Display<History>, rx: &mpsc::Receiver<()>) {
     );
 }
 
+const RED: &str = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGP4z8AARAAI/gH/xp559wAAAABJRU5ErkJggg==";
+
+#[test]
+fn seeded_expanded_picture_returns_to_an_offscreen_match_and_drops_old_actions() {
+    let mut rows = vec![serde_json::json!({"role":"user","content":"Tea"}); 512];
+    rows[511] = serde_json::json!({"role":"assistant","content":"Tea again","images":[RED]});
+    let (mut app, rx) = launch(&serde_json::json!({"messages": rows}).to_string());
+    let (face, frame) = app.input_face().unwrap();
+    let mut draft = exact_windows_editor::Document::new(face.field, frame, "").unwrap();
+    let show = |f, _| Ok(f);
+    let edit = draft.replace(0..0, "tea").unwrap().unwrap();
+    app.deliver(app.targets().edit(edit), show).unwrap();
+    for key in ["End", "ArrowRight"] {
+        app.dispatch(Input::Stroke(key, Held::default(), false), show)
+            .unwrap();
+        settle(&mut app, &rx);
+    }
+    let watch = app.targets().watch_buttons();
+    app.dispatch(Input::Expose, show).unwrap();
+    let invoke = |name| {
+        let id = watch
+            .current()
+            .iter()
+            .find(|b| b.name == name)
+            .expect(name)
+            .id;
+        watch.invoke(id).unwrap()
+    };
+    let stale = invoke("Expand image");
+    app.deliver(invoke("Expand image"), show).unwrap();
+    app.deliver(stale, show).unwrap();
+    assert!(app.host.find("timeline").is_none());
+    assert_eq!(app.input_face().unwrap().0.area, face.area);
+    app.deliver(invoke("Show message list"), show).unwrap();
+    visible(&app, 511);
+    app.deliver(invoke("Expand image"), show).unwrap();
+    app.dispatch(Input::Stroke("ArrowUp", Held::default(), false), show)
+        .unwrap();
+    visible(&app, 510);
+    assert!(app.host.find("photo").is_none());
+    assert_eq!(app.host.text("passage").as_deref(), Some("Tea"));
+}
+
 #[test]
 fn seeded_attachments_stay_with_their_message_and_leave_text_intact() {
-    let red = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGP4z8AARAAI/gH/xp559wAAAABJRU5ErkJggg==";
     let conversation = serde_json::json!({"messages":[
-        {"role":"user","content":"Paint","images":[red,"bm90IGFuIGltYWdl",red]},
+        {"role":"user","content":"Paint","images":[RED,"bm90IGFuIGltYWdl",RED]},
         {"role":"assistant","content":"Red","images":[]}
     ]});
     let (mut app, rx) = launch(&conversation.to_string());
@@ -71,11 +113,38 @@ fn seeded_attachments_stay_with_their_message_and_leave_text_intact() {
     key(&mut app, "ArrowRight");
     assert_eq!(app.host.text("dimensions").as_deref(), Some("2 × 1"));
     assert!(painted(&app));
+    let area = |app: &Display<History>| {
+        app.host
+            .presented()
+            .unwrap()
+            .frame
+            .pixels
+            .iter()
+            .filter(|&&pixel| pixel == 0xffff0000)
+            .count()
+    };
+    let small = area(&app);
+    let expand = |app: &mut Display<History>| {
+        let ctrl = Held {
+            control: true,
+            ..Held::default()
+        };
+        app.dispatch(Input::Stroke("e", ctrl, false), |f, _| Ok(f))
+            .unwrap();
+    };
+    expand(&mut app);
+    assert!(app.host.find("timeline").is_none());
+    assert!(area(&app) > small * 3 / 2);
+    assert_eq!(app.host.focus(), app.host.find("selection"));
     key(&mut app, "ArrowRight");
     assert!(app.host.find("image-error").is_some());
+    assert!(app.host.find("timeline").is_none());
     assert!(!painted(&app));
     key(&mut app, "ArrowLeft");
-    assert!(painted(&app));
+    assert!(area(&app) > small);
+    key(&mut app, "Escape");
+    assert_eq!(area(&app), small);
+    visible(&app, 0);
     assert_eq!(
         app.host.text("image-index").as_deref(),
         Some("Image 1 of 3")
@@ -367,6 +436,85 @@ fn seeded_refuse_incomplete_or_non_text_conversations() {
     ] {
         assert!(open(input).host.find("error").is_some(), "{input}");
     }
+}
+
+#[test]
+fn seeded_read_at_a_match_follows_the_original_lines_and_keeps_the_source() {
+    let source = format!(
+        "{}By the BENCH 🥭\r\n{}Bench at dusk\r{}",
+        "İ\n".repeat(90),
+        "水\r".repeat(80),
+        "Sea\n".repeat(40)
+    );
+    let input = serde_json::json!({"messages":[{"role":"assistant","content":source}]});
+    let mut app = open(&input.to_string());
+    let (copy, copied) = mpsc::channel();
+    app.host
+        .on_copy(move |body| copy.send(body.to_owned()).unwrap());
+    let (face, shown) = app.input_face().unwrap();
+    let mut draft = exact_windows_editor::Document::new(face.field, shown, "").unwrap();
+    let show = |f, _| Ok(f);
+    let edit = draft.replace(0..0, "bench").unwrap().unwrap();
+    app.deliver(app.targets().edit(edit), show).unwrap();
+    let press = |app: &mut Display<History>, id| {
+        app.host
+            .press(app.host.find(id).unwrap_or_else(|| panic!("missing {id}")))
+            .unwrap();
+        app.dispatch(Input::Tick, show).unwrap();
+    };
+    let reveal = |app: &mut Display<History>| {
+        let deadline = app.host.deadline().expect("schedule the new line");
+        app.host.wake(deadline).unwrap();
+        app.dispatch(Input::Tick, show).unwrap();
+        assert!(app.host.deadline().is_none());
+    };
+    let position = |app: &Display<History>| {
+        let pane = app.host.find("detail").unwrap();
+        app.host
+            .presented()
+            .unwrap()
+            .scrollers
+            .iter()
+            .find(|s| s.node == pane)
+            .unwrap()
+            .offset
+    };
+    assert_eq!(position(&app), 0.);
+    press(&mut app, "read-here");
+    reveal(&mut app);
+    assert_eq!(app.host.focus(), app.host.find("detail"));
+    assert_eq!(
+        app.host.text("matched-line").as_deref(),
+        Some("By the BENCH 🥭")
+    );
+    assert_eq!(app.host.text("match-place").as_deref(), Some("Line 91"));
+    let first = position(&app);
+    assert!(first > 0.);
+    app.dispatch(Input::Stroke("F3", Held::default(), false), show)
+        .unwrap();
+    reveal(&mut app);
+    assert_eq!(
+        app.host.text("matched-line").as_deref(),
+        Some("Bench at dusk")
+    );
+    assert_eq!(app.host.text("match-place").as_deref(), Some("Line 172"));
+    assert!(position(&app) > first);
+    press(&mut app, "next-hit");
+    reveal(&mut app);
+    assert_eq!(position(&app), first);
+    press(&mut app, "copy");
+    assert_eq!(copied.try_recv().unwrap(), source);
+    press(&mut app, "read-here");
+    assert_eq!(position(&app), 0.);
+    assert_eq!(app.host.text("body").as_ref(), Some(&source));
+    assert!(app.host.find("matched-line").is_none());
+
+    press(&mut app, "read-here");
+    let edit = draft.replace(0..draft.units(), "sea").unwrap().unwrap();
+    app.deliver(app.targets().edit(edit), show).unwrap();
+    assert!(app.host.deadline().is_none());
+    assert_eq!(app.host.text("body"), Some(source));
+    assert_eq!(position(&app), 0.);
 }
 
 #[test]
@@ -678,7 +826,7 @@ fn seeded_open_a_search_hit_in_context_and_return_to_the_same_reply() {
     app.deliver(app.targets().edit(edit), |f, _| Ok(f)).unwrap();
     let key = |app: &mut Display<History>, name| {
         let held = Held {
-            control: name == "Enter",
+            control: matches!(name, "Enter" | "r"),
             ..Held::default()
         };
         app.dispatch(Input::Stroke(name, held, false), |f, _| Ok(f))
@@ -693,18 +841,30 @@ fn seeded_open_a_search_hit_in_context_and_return_to_the_same_reply() {
     key(&mut app, "Enter");
     assert!(app.host.find("passage").is_none());
     visible(&app, 1187);
+    key(&mut app, "r");
+    assert!(app.host.find("thread").is_some());
+    assert_eq!(app.host.focus(), app.host.find("thread"));
+    assert!(app.host.find("details-1188").is_some());
+    assert!(app.host.find("details-1189").is_some());
+    key(&mut app, "Escape");
+    assert_eq!(app.host.text("position").as_deref(), Some("1188 of 1200"));
     key(&mut app, "ArrowUp");
     assert_eq!(app.host.text("position").as_deref(), Some("1187 of 1200"));
     assert_eq!(app.host.text("author").as_deref(), Some("You"));
+    key(&mut app, "r");
+    assert!(app.host.find("details-1187").is_some());
     key(&mut app, "Enter");
+    assert!(app.host.find("thread").is_none());
     assert_eq!(app.host.field_text(face.field.node), "tea");
     assert_eq!(app.host.text("position").as_deref(), Some("1188 of 1200"));
     assert_eq!(app.host.text("matches").as_deref(), Some("2 messages"));
     assert_eq!(app.host.text("passage").as_deref(), Some("Try green tea"));
     visible(&app, 1);
     key(&mut app, "Enter");
+    key(&mut app, "r");
     let edit = draft.replace(0..3, "coffee").unwrap().unwrap();
     app.deliver(app.targets().edit(edit), |f, _| Ok(f)).unwrap();
+    assert!(app.host.find("thread").is_none());
     assert!(app.host.find("empty-search").is_some());
     assert!(app.host.find("context").is_none());
 }
@@ -917,4 +1077,37 @@ fn seeded_saved_reply_formats_offline_but_copies_and_saves_source() {
     app.deliver(app.targets().edit(edit), show).unwrap();
     assert!(app.host.find("format-reply").is_none());
     assert_eq!(app.host.text("body").as_deref(), Some(source));
+}
+
+#[test]
+fn seeded_wide_thread_keeps_lines_short_and_search_in_place() {
+    let mut app = open(
+        r#"{"messages":[{"role":"user","content":"What should I bring?"},{"role":"assistant","content":"A sketchbook."}]}"#,
+    );
+    let show = |f, _| Ok(f);
+    let original = app.input_face().unwrap().0.area;
+    app.dispatch(Input::Resize((1920, 900), 96), show).unwrap();
+    let wide = app.input_face().unwrap().0.area;
+    assert_eq!(wide.x, 400);
+    app.host.press(app.host.find("read").unwrap()).unwrap();
+    app.dispatch(Input::Tick, show).unwrap();
+    let thread = app.host.find("thread").unwrap();
+    let frame = app.host.presented().unwrap();
+    let port = frame
+        .scrollers
+        .iter()
+        .find(|s| s.node == thread)
+        .unwrap()
+        .port;
+    assert_eq!(port.w, 768);
+    assert_eq!(port.x * 2 + port.w, 1920);
+    assert_eq!(app.input_face().unwrap().0.area, wide);
+    let second = app.host.find("details-2").unwrap();
+    app.host.press(second).unwrap();
+    app.dispatch(Input::Tick, show).unwrap();
+    assert_eq!(app.input_face().unwrap().0.area, wide);
+    assert_eq!(app.host.text("body").as_deref(), Some("A sketchbook."));
+    app.dispatch(Input::Resize((640, 480), 96), show).unwrap();
+    assert_eq!(app.input_face().unwrap().0.area, original);
+    visible(&app, 1);
 }

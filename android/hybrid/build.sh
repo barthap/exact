@@ -374,8 +374,10 @@ host_tool exact-core-link \
 read -r has_images has_clock has_wall_clock has_ibc has_video has_video_controls has_transforms has_gradients has_scene_overflow has_rounded_clips has_scroll_snap has_layout_motion has_list_reveals has_field_commands has_placement has_clipboard has_hrefs has_vectors has_fonts \
     has_font_typography has_text_decoration has_text_box material_sp has_color_scheme has_accent_color has_colour_roles has_dialogs has_popovers has_invokers has_date_picker has_select has_routes has_tier2 has_markdown has_paragraphs has_inline_controls has_wakelock has_root_settings has_field_sizing has_image_events has_image_sizes has_page has_bundle_version < "$stage/plan-flags"
 # The installed version travels with the launch sample before the first frame.
+version_source=clock/InstalledVersionStub.kt
 if [ "$has_bundle_version" = "1" ]; then
     has_wall_clock=1
+    version_source=clock/InstalledVersion.kt
 fi
 if [ "$material_sp" != 0 ]; then
     has_font_typography=1
@@ -449,27 +451,18 @@ fi
 if [ "$has_list_reveals" = "1" ]; then
     rustflags="--cfg exact_list_reveals $rustflags"
 fi
-if [ "$has_invokers" = "1" ]; then
-    rustflags="--cfg exact_invokers $rustflags"
-fi
-if [ "$has_dialogs" = "1" ]; then
-    rustflags="--cfg exact_dialogs $rustflags"
-fi
-if [ "$has_popovers" = 1 ]; then
-    rustflags="--cfg exact_popovers $rustflags"
-fi
-if [ "$has_select" = 1 ]; then
-    rustflags="--cfg exact_select_control $rustflags"
-fi
-if [ "$has_date_picker" = 1 ]; then
-    rustflags="--cfg exact_date_input $rustflags"
-fi
-if [ "$has_inputs" = "1" ]; then
-    rustflags="--cfg exact_single_line_inputs $rustflags"
-fi
-if [ "$has_field_sizing" = "1" ]; then
-    rustflags="--cfg exact_field_sizing $rustflags"
-fi
+add_control_flag() {
+    if [ "$1" = 1 ]; then
+        rustflags="$2 $rustflags"
+    fi
+}
+add_control_flag "$has_invokers" "--cfg exact_invokers"
+add_control_flag "$has_dialogs" "--cfg exact_dialogs"
+add_control_flag "$has_popovers" "--cfg exact_popovers"
+add_control_flag "$has_select" "--cfg exact_select_control"
+add_control_flag "$has_date_picker" "--cfg exact_date_input"
+add_control_flag "$has_inputs" "--cfg exact_single_line_inputs"
+add_control_flag "$has_field_sizing" "--cfg exact_field_sizing"
 if [ "$has_routes" = "1" ]; then
     rustflags="--cfg exact_back_fence $rustflags"
 fi
@@ -943,12 +936,12 @@ if [ "$has_clock" = "1" ]; then
     set -- "$@" "$root/android/hybrid/app/src/main/java/exact/android/clock/DeadlineWake.kt"
 fi
 if [ "$has_wall_clock" = "1" ]; then
-    set -- "$@" "$host_dir/clock/ExactWallClock.kt"
-    if [ "$has_bundle_version" = "1" ]; then
-        set -- "$@" "$host_dir/clock/InstalledVersion.kt"
-    else
-        set -- "$@" "$host_dir/clock/InstalledVersionStub.kt"
-    fi
+    case $(sed -n 's/^offset_wake=//p' "$stage/providers.meta") in
+        1) set -- "$@" "$host_dir/clock/OffsetWake.kt" ;;
+        0) set -- "$@" "$host_dir/clock/OffsetWakeStub.kt" ;;
+        *) echo "Update exact-android-tool to report the offset wake." >&2; exit 1 ;;
+    esac
+    set -- "$@" "$host_dir/clock/ExactWallClock.kt" "$host_dir/$version_source"
 fi
 if [ "$has_page" = "1" ]; then
     set -- "$@" "$root/android/hybrid/app/src/main/java/exact/android/page/ExactPage.kt"
@@ -1228,6 +1221,7 @@ compile_host() {
         "$stage/classes/exact/android/FieldCommandsStubKt.class" \
         "$stage/classes/exact/android/ListRevealsStubKt.class" \
         "$stage/classes/exact/android/ExactLocalCallsStubKt.class" \
+        "$stage/classes/exact/android/OffsetWakeStubKt.class" \
         "$stage/classes/exact/android/ExactWallClockStubKt.class" \
         "$stage/classes/exact/android/ExactPageStubKt.class" \
         "$stage/classes/exact/android/ChildOrderStubKt.class" \

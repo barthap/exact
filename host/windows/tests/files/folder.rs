@@ -1238,19 +1238,8 @@ fn seeded_large_folder_bounds_the_page_and_renders_on_answer() {
     assert_eq!(display.host.text("content"), None);
     click(&mut display, "selection");
     assert_eq!(display.host.text("detail"), None);
-    let folder = display.host.find("open-1").unwrap();
-    let row = display
-        .host
-        .presented()
-        .unwrap()
-        .controls
-        .iter()
-        .find(|c| c.node == folder)
-        .unwrap()
-        .rect;
-    display
-        .dispatch(Input::Context(Some((row.x + 8, row.y + 8))), show)
-        .unwrap();
+    let row = point(&display, "open-1");
+    display.dispatch(Input::Context(Some(row)), show).unwrap();
     assert_eq!(
         display.host.text("detail").as_deref(),
         Some("Morning    /    Enter to open")
@@ -1264,6 +1253,7 @@ fn seeded_large_folder_bounds_the_page_and_renders_on_answer() {
             ("Open folder".into(), true),
             ("Copy name".into(), true),
             ("Refresh".into(), true),
+            ("Select same extension on page".into(), false),
         ]
     );
     display.host.invoke_shortcut(&menu, 1).unwrap();
@@ -1416,7 +1406,6 @@ fn seeded_large_folder_bounds_the_page_and_renders_on_answer() {
 #[test]
 fn seeded_all_names_reveals_a_moved_name_and_keeps_the_page_on_escape() {
     use exact_windows::{Display, Held, Input};
-    use std::time::Duration;
 
     let root = tempfile::tempdir().unwrap();
     for i in 0..256 {
@@ -1429,12 +1418,7 @@ fn seeded_all_names_reveals_a_moved_name_and_keeps_the_page_on_escape() {
     })
     .unwrap();
     let show = |frame, _| Ok(frame);
-    let settle = |app: &mut Display<DirectoryCalls>| {
-        while app.host.unanswered() > 0 {
-            rx.recv_timeout(Duration::from_secs(10)).unwrap();
-            app.dispatch(Input::Tick, show).unwrap();
-        }
-    };
+    let settle = |app: &mut Display<DirectoryCalls>| selection::settle(app, &rx);
     let key = |app: &mut Display<DirectoryCalls>, key| {
         app.dispatch(Input::Stroke(key, Held::default(), false), show)
             .unwrap();
@@ -1463,11 +1447,21 @@ fn seeded_all_names_reveals_a_moved_name_and_keeps_the_page_on_escape() {
     assert_eq!(app.host.text("entry-0").as_deref(), Some("Tea 255.txt"));
     assert!(app.host.text("detail").unwrap().starts_with("Tea 255.txt"));
     assert!(app.host.find("preview").is_some());
+    fs::remove_file(root.path().join("Coffee.txt")).unwrap();
     press(&mut app, "all-names");
     settle(&mut app);
-    key(&mut app, "End");
+    assert_eq!(app.host.text("name-255").as_deref(), Some("Tea 255.txt"));
+    key(&mut app, "ArrowUp");
+    assert_eq!(
+        app.host.text("current-name").as_deref(),
+        Some("Tea 254.txt")
+    );
+    key(&mut app, "Escape");
+    assert!(app.host.text("detail").unwrap().starts_with("Tea 255.txt"));
+    press(&mut app, "all-names");
+    settle(&mut app);
     fs::remove_file(root.path().join("Tea 255.txt")).unwrap();
-    press(&mut app, "pick-256");
+    press(&mut app, "pick-255");
     settle(&mut app);
     assert!(app.host.find("detail").is_none());
     assert!(app.host.find("name-missing").is_some());
