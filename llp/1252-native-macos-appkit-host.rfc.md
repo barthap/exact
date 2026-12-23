@@ -3161,12 +3161,10 @@ arrangement tells us the bounds changed. A scene change or an appearance
 change can still request a draw at the same size. Forget the recorded
 bounds on reuse.
 
-The scene configures the clip before placing the view. Fit the mask to
-the placed bounds during layout and keep its authored path. On a bordered
-box, apply the padding clip to a flipped child container. An oversized
-child can neither paint nor receive a click on the box's border. Both
-`scroll_actions` window tests check the first placement, eight unchanged
-layouts with a fill and with a divider, and the new edge after resize.
+Layout fits the preconfigured mask to the placed bounds, keeping its path.
+Bordered boxes clip child paint and hits to the padding in a flipped view.
+Both `scroll_actions` tests check first placement, eight unchanged layouts
+with a fill and with a divider, and the new edge after resize.
 
 A repaint keeps the measured document size while the inputs to the
 extent calculation stay fixed (LLP 1253.000 D1). The navigation test

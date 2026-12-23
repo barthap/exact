@@ -261,6 +261,15 @@ class SceneBoxView: SceneLayerNode {
     return content
   }
 
+  static func clipPath(_ c: ExactSceneClipRect, paint: ExactScenePaint?) -> CGPath {
+    let rect = CGRect(
+      x: CGFloat(c.x), y: CGFloat(c.y), width: CGFloat(c.width), height: CGFloat(c.height))
+    guard let p = paint,
+      p.top_left_x > 0 || p.top_right_x > 0 || p.bottom_right_x > 0 || p.bottom_left_x > 0
+    else { return CGPath(rect: rect, transform: nil) }
+    return MacBoxBorder(p: p, dark: false).innerPath(rect)
+  }
+
   func applyClip(_ clip: ExactSceneClipRect?) {
     guard clip != nil || clipMaskLayer != nil, let layer else { return }
     // A glass group already has a flipped container for the box's children.
@@ -288,13 +297,7 @@ class SceneBoxView: SceneLayerNode {
     }
     let mask = layer.mask as? CAShapeLayer ?? MacBoxBorder.suppress(CAShapeLayer())
     if mask.frame != view.bounds { mask.frame = view.bounds }
-    let rect = CGRect(
-      x: CGFloat(c.x), y: CGFloat(c.y), width: CGFloat(c.width), height: CGFloat(c.height))
-    if let p = paint, max(p.top_left_x, p.top_right_x, p.bottom_right_x, p.bottom_left_x) > 0 {
-      mask.path = MacBoxBorder(p: p, dark: false).innerPath(rect)
-    } else {
-      mask.path = CGPath(rect: rect, transform: nil)
-    }
+    mask.path = clipPath(c, paint: paint)
     if let window = view.window {
       let scale = macRasterScale(view, window.backingScaleFactor)
       if mask.contentsScale != scale { mask.contentsScale = scale }
