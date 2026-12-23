@@ -517,6 +517,7 @@ grow = [
   [3, "Check Android URL commands against the APK builder’s product and reply rules (LLP 1247.000 D2)."],
   [25, "The command line refuses an iOS build or store export that Windows cannot finish before it downloads a host, and names the offline check of the same archive."],
   [169, "Exact build windows packs Hello and its plan into one executable and lets it admit the plan before it replaces the previous one."],
+  [1, "Host/macos: 167 lines hand files and pictures pasted into a text field to the app's paste handler, copy them off the main thread, keep one field's pastes in order, and offer the Paste command for them."],
 ]
 
 [[piece]]
@@ -2287,6 +2288,7 @@ grow = [
   [38, "Mount new rows in one order and keep the rows under a condition that still holds (LLP 1190)."],
   [54, "Direct item-0 key evaluation, pre-sized std duplicate numbering, and SizeIndex ReplaceSummary for keyed virtualized list filtering."],
   [22, "Resolve automatic safe-area padding for Apple and share it with the style inspector (LLP 1123 D11)."],
+  [65, "Host/macos: 167 lines hand files and pictures pasted into a text field to the app's paste handler, copy them off the main thread, keep one field's pastes in order, and offer the Paste command for them."],
 ]
 
 [[piece]]
@@ -4793,6 +4795,7 @@ grow = [
   [17, "18 lines draw the focus ring in the shape a button shows, read a glass button's radius, and ask AppKit for a new ring when a focused button changes shape."],
   [63, "69 lines pack an app's own template icons into its build and draw them, in their tint, wherever an image, button, toolbar item or menu bar item names a symbol."],
   [34, "Play scale keyframes on AppKit about the centre of the placed view, and start an exit from the scale on screen (LLP 1252 D3)."],
+  [210, "167 lines hand files and pictures pasted into a text field to the app's paste handler, copy them off the main thread, keep one field's pastes in order, and offer the Paste command for them."],
 ]
 
 [[piece]]
