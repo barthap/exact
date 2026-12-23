@@ -736,6 +736,7 @@ fn open(
         crate::control_emission::optional(!path.is_empty(), || escape(&format!("[{path}]")))
     } else if *live && crate::resource::adopts_by_key(plan, census.development) {
         escape(&crate::resource::row_suffix(
+            plan,
             runner.view_occurrences(node.id),
         ))
     } else {

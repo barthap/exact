@@ -15,6 +15,24 @@ export function registerPublishedRows({mode, page}) {
         rows: '["a", "b"]', order: 'a1,a2,b1,b2',
         row: 'column:\n          for part in ["1", "2"] key=part:\n            input aria-label=part testId=`${name}${part}`',
       },
+      'a list in a row': {
+        rows: `(reply.length == 0 ? ${names} : reply)`, order: 'a1,a2,b1,b2,c1,c2', replied: 'c1,c2,x1,x2',
+        row: 'for part in ["1", "2"] key=part:\n          input aria-label=part testId=`${name}${part}`',
+      },
+      'a list in a condition in a row': {
+        rows: '["a", "b"]', order: 'a,a1,a2,b,b1,b2',
+        row: `${field}\n        if name != "":\n          for part in ["1", "2"] key=part:\n            input aria-label=part testId=\`\${name}\${part}\``,
+      },
+      'a list in a match in a row': {
+        rows: '["a", "b", "c"]', order: 'a1,a2,b3,c3',
+        row: `match (name == "a" ? some(name) : none):
+          some(got):
+            for part in ["1", "2"] key=part:
+              input aria-label=part testId=\`\${got}\${part}\`
+          none:
+            for part in ["3"] key=part:
+              input aria-label=part testId=\`\${name}\${part}\``,
+      },
       component: {rows: names, row: 'Item(label=name)', order: 'a,b,c'},
       Markdown: {rows: names, row: `column:\n          ${field}\n          text "*one* two" markup="markdown"`, order: 'a,b,c'},
     };
@@ -52,7 +70,11 @@ component Item(label: string):
         await p.evaluate('answer(["c", "x"])');
         await fixtureReady(p, name, "document.querySelector('[data-testid=status]').textContent === 'replied'");
         if (replied === order) expect(await read(), name).toEqual(seen);
-        else expect((await read()).slice(0, 2), name).toEqual([`${replied},status`, mode === 'release' ? 'typed2,' : ',']);
+        else {
+          const before = mode === 'release' ? order.split(',') : [];
+          const values = replied.split(',').map(id => before.includes(id) ? `typed${before.indexOf(id)}` : '').join();
+          expect((await read()).slice(0, 2), name).toEqual([`${replied},status`, values]);
+        }
       }, {seed: html => html.replace(/<script(?![\s\S]*<script)/, `${type}<script`)});
     }
   }, 60000);

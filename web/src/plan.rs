@@ -969,6 +969,16 @@ impl<'p> Plan<'p> {
         self.repeat_regions(arm).next().is_some()
     }
 
+    /// Whether a list's rows sit in a row of another list with no element between them.
+    pub(crate) fn row_in_row(&self, id: RegionsId) -> bool {
+        let outer = |region: &&exact_plan::RegionsRow| {
+            let arm = region.arm.filter(|_| region.parent.is_none())?;
+            Some(self.region(self.arm(arm).region))
+        };
+        std::iter::successors(outer(&self.region(id)), outer)
+            .any(|region| region.kind == RegionKind::Each)
+    }
+
     pub(crate) fn baked_site(&self, node: &exact_plan::NodesRow) -> bool {
         self.baked_path(node.arm)
     }

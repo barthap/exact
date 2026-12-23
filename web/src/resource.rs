@@ -201,12 +201,20 @@ pub(crate) fn adopts_by_key(plan: &Plan, development: bool) -> bool {
 }
 
 /// The value of `k` for a published row where keys are not qualified. `view_arms` starts it again
-/// in each keyed row, and a component factory adds its use.
-pub(crate) fn row_suffix<'a>(steps: impl Iterator<Item = SsrOccurrence<'a>>) -> String {
+/// in each keyed row unless that row is directly in another, and a component factory adds its use.
+pub(crate) fn row_suffix<'a>(
+    plan: &Plan,
+    steps: impl Iterator<Item = SsrOccurrence<'a>>,
+) -> String {
     steps.fold(String::new(), |k, step| match step {
         SsrOccurrence::Component(id) => format!("{k}:u{}", id.0),
         SsrOccurrence::Row(region, key, ordinal) => {
-            format!("r{}:{}:{ordinal}", region.0, row_key(key))
+            let row = format!("r{}:{}:{ordinal}", region.0, row_key(key));
+            if plan.row_in_row(region) {
+                format!("{k}:{row}")
+            } else {
+                row
+            }
         }
     })
 }

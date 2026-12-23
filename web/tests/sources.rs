@@ -254,11 +254,6 @@ component App:
       text `${reply.length}`
 "#;
     let html = build(source);
-    let keys: Vec<_> = html
-        .split(" data-k=\"")
-        .skip(1)
-        .map(|part| part.split('"').next().unwrap())
-        .collect();
     let parts = |outer: &str| {
         [
             format!("n1r0:{outer}"),
@@ -274,10 +269,49 @@ component App:
         .chain(parts("&quot;\\&quot;&lt;&quot;:0"))
         .chain(["n4".to_owned()])
         .collect();
-    assert_eq!(keys, expected);
+    assert_eq!(published_keys(&html), expected);
     for prefix in ["const k='r0:'+key", "const k='r1:'+key"] {
         assert!(html.contains(prefix), "{prefix}");
     }
+}
+
+#[test]
+fn a_row_directly_in_a_row_extends_its_key() {
+    let source = r#"source names() -> string[]:
+  url "https://feed.example/names"
+
+component App:
+  resource reply = names() as shape string[] else empty()
+  view:
+    column:
+      for name in ["a", "a"] key=name:
+        for part in [1, 2] key=part:
+          text `${name}${part}`
+          if name != "":
+            for mark in ["!"] key=mark:
+              text mark
+      text `${reply.length}`
+"#;
+    let html = build(source);
+    let mut expected = vec!["n0".to_owned()];
+    for outer in ["r0:&quot;a&quot;:0", "r0:&quot;a&quot;:1"] {
+        for part in ["r1:1:0", "r1:2:0"] {
+            expected.push(format!("n1{outer}:{part}"));
+            expected.push(format!("n2{outer}:{part}:r3:&quot;!&quot;:0"));
+        }
+    }
+    expected.push("n3".into());
+    assert_eq!(published_keys(&html), expected);
+    for key in ["const k='r0:'+key", "(k+':r1:'+key)", "(k+':r3:'+key)"] {
+        assert!(html.contains(key), "{key}");
+    }
+}
+
+fn published_keys(html: &str) -> Vec<&str> {
+    html.split(" data-k=\"")
+        .skip(1)
+        .map(|part| part.split('"').next().unwrap())
+        .collect()
 }
 
 #[test]

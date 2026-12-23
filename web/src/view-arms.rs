@@ -380,7 +380,13 @@ pub(super) fn regions(
                     .map(|(body, _)| body.unwrap_or_else(|| "[]".into()))
                     .collect::<Vec<_>>();
                 let key = || key(&scope.with(Some(v.clone()), index.clone(), false));
+                // A row directly in another row shares its element, so its key extends that row's.
+                let nested = plan.row_in_row(RegionsId(id as u32));
                 let row_body = |names: &str, values: &str, a: &str| {
+                    let comma = optional(!names.is_empty(), || ",".into());
+                    if nested {
+                        return format!("(({names}{comma}k)=>{a})({values}{comma}k+':r{id}:'+key)");
+                    }
                     let block = format!("{{const k='r{id}:'+key;return {a}}}");
                     if names.is_empty() {
                         block
