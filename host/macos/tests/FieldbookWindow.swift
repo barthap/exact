@@ -668,7 +668,7 @@ extension ExactMacAppDelegate {
     let inserted = NSAttributedString(attributedString: plain.textStorage!)
     MacMarkdownEditor.configure(plain, face, .labelColor, enabled: false)
     precondition(inserted.isEqual(to: plain.textStorage!), "plain style replaced inserted runs")
-    scratch.applyPlaceholder("Title", colour: nil)
+    scratch.applyPlaceholder("Title", colour: nil, dark: true)
     precondition(scratch.placeholderField?.superview == nil, "nonempty text attached its prompt")
     scratch.applyControlledValue("")
     precondition(
@@ -813,10 +813,12 @@ extension ExactMacAppDelegate {
       let frame = host.convert(view.bounds, from: view)
       precondition(host.bounds.contains(frame), "clipped \(name): \(frame)")
     }
-    window.appearance = NSAppearance(named: .darkAqua)
-    host.appearance = window.appearance
-    host.refreshAllAppearances()
+    let draftSelection = editor.selectedRange()
+    let owner: any NSAppearanceCustomization = macCoreOffMain ? NSApplication.shared : window
+    owner.appearance = NSAppearance(named: .darkAqua)
+    until { macAppearanceIsDark(editor.effectiveAppearance) }
     capture("dark")
+    precondition(window.firstResponder === editor && editor.selectedRange() == draftSelection)
     checkGlass(false)
     precondition(folders() === picker && picker.frame.width <= picker.superview!.bounds.width)
     guard let timerGroup = timer.superview, timer.frame.maxX <= timerGroup.bounds.maxX,
