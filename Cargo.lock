@@ -3065,6 +3065,7 @@ dependencies = [
  "exact-store-api",
  "exact-store-file-host",
  "exact-store-sqlite",
+ "exact-text",
  "exact-trust",
  "exact-vector",
  "futures-channel",

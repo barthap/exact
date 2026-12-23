@@ -86,6 +86,7 @@ fn overwide_words_split_only_at_grapheme_boundaries() {
             vec!["w", "w", "w", "w", "w", "w", "w", "w", "w"],
         ),
         ("👋🏻 🏁", "", vec!["👋🏻", "🏁"]),
+        ("a \u{301}w", "", vec!["a", " \u{301}", "w"]),
         ("\u{a0}a", "", vec!["", "a"]),
         ("a", "w", vec!["a"]),
     ];
@@ -110,5 +111,34 @@ fn overwide_words_split_only_at_grapheme_boundaries() {
             }));
             assert_eq!(calls, 1);
         }
+    }
+}
+
+#[test]
+fn seeded_intrinsic_width_keeps_words_except_under_anywhere() {
+    use exact_scene::text::{Paragraph, ResolvedStyle, TextRun};
+    use exact_schema::OverflowWrap::*;
+    use AxisOffer::*;
+
+    let style = ResolvedStyle::initial();
+    let runs = [TextRun::new("e", style), TextRun::new("\u{301}w", style)];
+    let measure = |wrap, width| {
+        let mut paragraph = Paragraph::initial(style);
+        paragraph.overflow_wrap = wrap;
+        Measurer.measure(&Measurement {
+            runs: &runs,
+            paragraph,
+            width,
+            height: MaxContent,
+            exclusions: &[],
+            atoms: Default::default(),
+        })
+    };
+    let word = width("e\u{301}w") as f32;
+    let cluster = width("e\u{301}").max(width("w")) as f32;
+    for policy in [Normal, BreakWord, Anywhere] {
+        assert_eq!(measure(policy, MaxContent).width, word);
+        let minimum = if policy == Anywhere { cluster } else { word };
+        assert_eq!(measure(policy, MinContent).width, minimum, "{policy:?}");
     }
 }

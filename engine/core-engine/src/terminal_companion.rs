@@ -78,6 +78,16 @@ impl ParagraphFacts {
         (text, split)
     }
 
+    /// Apply the same Markdown whitespace default when painting and measuring.
+    pub fn wrapping(meta: Option<&TerminalNodeMeta>) -> (WhiteSpace, bool) {
+        let Some(meta) = meta else {
+            return Default::default();
+        };
+        let authored = viewport::compact_white_space(meta.white_space);
+        let space = viewport::text_white_space(false, meta.markup_markdown, authored);
+        (space, meta.paragraph.is_some_and(|p| p.break_words))
+    }
+
     /// Hard lines with the same spaces for bitmap and platform labels.
     pub fn lines(text: &str, space: WhiteSpace) -> impl Iterator<Item = Cow<'_, str>> {
         let breaks = space.preserves() || space == WhiteSpace::PreLine;

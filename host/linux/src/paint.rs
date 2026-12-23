@@ -92,10 +92,9 @@ fn label_bounds(view: &View<'_>, node: &exact_scene::Node, x: f32) -> Option<std
     }
     let scale = text_scale(view.snapshot, id);
     let width = Rect::snap(x + l, 0., node.width - l - r, 0.).w.max(0) as u32 / scale;
-    let meta = view.companion.node(id);
-    let space = white_space(meta);
+    let (space, split) = font::ParagraphFacts::wrapping(view.companion.node(id));
     let mut lines = 0u32;
-    font::each_line(text, Some(width), space, break_words(meta), |_, _| {
+    font::each_line(text, Some(width), space, split, |_, _| {
         lines += 1;
         true
     });
@@ -710,15 +709,16 @@ fn node<'scene, const HARDWARE: bool>(
     } else if kind == Kind::Text && !delegated {
         if let Some((_, text)) = snapshot.row::<Text>(id) {
             let content = |&[t, r, b, l]: &[f32; 4]| Rect::snap(x + l, y + t, w - l - r, h - t - b);
+            let (white_space, break_words) = font::ParagraphFacts::wrapping(meta);
             let label = Label {
                 id,
                 text,
                 rect: view.companion.insets.get(&id).map_or(rect, content),
                 clip: content_clip(radii).unwrap_or(from.clip),
-                break_words: break_words(meta),
                 ink: faded(label_ink(), alpha),
                 button: false,
-                white_space: white_space(meta),
+                white_space,
+                break_words,
             };
             if !native.label(view, &mut out.frame, label, batch) {
                 lines::<HARDWARE>(view.snapshot, &mut out.frame, label, batch);
@@ -1296,19 +1296,8 @@ fn text_scale(snapshot: &Snapshot, id: u32) -> u32 {
     font::scale(size.unwrap_or(font::SIZE))
 }
 
-pub fn break_words(meta: Option<&TerminalNodeMeta>) -> bool {
-    meta.and_then(|m| m.paragraph)
-        .is_some_and(|p| p.break_words)
-}
-
 pub fn white_space(meta: Option<&TerminalNodeMeta>) -> WhiteSpace {
-    match meta.map(|m| (m.white_space, m.markup_markdown)) {
-        Some((1, _)) => WhiteSpace::Nowrap,
-        Some((2, _)) => WhiteSpace::Pre,
-        Some((3, _) | (0, true)) => WhiteSpace::PreWrap,
-        Some((4, _)) => WhiteSpace::PreLine,
-        _ => WhiteSpace::Normal,
-    }
+    font::ParagraphFacts::wrapping(meta).0
 }
 
 /// A text node's lines, broken as layout measured them.
@@ -1340,19 +1329,18 @@ fn wrapped_for_paint(label: Label<'_>, scale: u32, mut emit: impl FnMut(&str, u3
     let bottom = i64::from(clip.y) + i64::from(clip.h);
     let height = i64::from(font::LINE) * i64::from(scale);
     // Wrapped text can overflow its box. Each extra line costs at least one byte.
-    let bound = height.saturating_mul(label.text.len() as i64 + 1);
+    let text = label.text;
+    let bound = height.saturating_mul(text.len() as i64 + 1);
     if bound <= i64::from(clip.y) - top {
         return;
     }
-    let limit = label.rect.w.max(0) as u32 / scale;
+    let limit = Some(label.rect.w.max(0) as u32 / scale);
     let paint = |line: &str, width| {
         emit(line, width, top as i32);
         top += height;
         top < bottom
     };
-    let space = label.white_space;
-    let split = label.break_words;
-    font::each_line(label.text, Some(limit), space, split, paint);
+    font::each_line(text, limit, label.white_space, label.break_words, paint);
 }
 
 #[cfg(test)]

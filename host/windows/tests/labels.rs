@@ -255,9 +255,11 @@ mod native {
             (next, ink)
         };
         let single = lines("normal", "normal");
+        let wrapped = lines("normal", "break-word");
+        assert!(wrapped.0 > single.0 && wrapped.1 > single.0);
+        assert_eq!(lines("pre-wrap", "anywhere"), wrapped);
         assert_eq!(lines("nowrap", "break-word"), single);
-        let (next, ink) = lines("normal", "break-word");
-        assert!(next > single.0 && ink > single.0);
+        assert_eq!(lines("pre", "anywhere"), single);
     }
 
     #[test]

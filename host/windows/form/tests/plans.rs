@@ -26,6 +26,20 @@ fn seeded_markdown_is_scoped_to_editable_textareas() {
 }
 
 #[test]
+fn seeded_form_paragraph_keeps_the_measured_break_policy() {
+    let src = LETTER.replace(
+        r#"white-space="pre-wrap""#,
+        r#"white-space="pre-wrap" overflow-wrap="anywhere""#,
+    );
+    let page = load(&src).unwrap().stage().unwrap();
+    let paragraph = page.labels.last().unwrap();
+    assert!(paragraph.wrap && paragraph.break_words);
+    assert!(!page.labels[1].wrap);
+    #[cfg(windows)]
+    assert!(paragraph.style().break_words);
+}
+
+#[test]
 fn seeded_root_scroll_keeps_the_review_button_reachable() {
     let src = include_str!("../contact.contract");
     let plan = contract::compile(src).unwrap();

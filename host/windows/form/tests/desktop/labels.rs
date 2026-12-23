@@ -28,6 +28,7 @@ fn seeded_color_label_keeps_the_card_and_clips_to_one_line() -> Result<()> {
             size: 28.,
             weight: 600,
             wrap: false,
+            break_words: false,
             color: 0x122c37ff,
         };
         let area = view.physical(item.area);

@@ -38,6 +38,7 @@ pub struct Label {
     pub size: f32,
     pub weight: u16,
     pub wrap: bool,
+    pub break_words: bool,
     pub color: u32,
 }
 
@@ -50,7 +51,7 @@ impl Label {
             weight: self.weight,
             italic: false,
             rtl: false,
-            break_words: false,
+            break_words: self.break_words,
             space: if self.wrap { PreWrap } else { Pre },
         }
     }
@@ -413,8 +414,8 @@ impl Form {
                             .unwrap_or_else(|| palette.pick([0x000000ff, 0xffffffff]));
                         let meta = self.host.companion().node(node);
                         // Only pre-wrap opts into paragraphs. Live summaries keep one line.
-                        let wrap = display::paint::white_space(meta)
-                            == exact_scene::text::WhiteSpace::PreWrap;
+                        let (space, split) = display::font::ParagraphFacts::wrapping(meta);
+                        let wrap = space == exact_scene::text::WhiteSpace::PreWrap;
                         let weight = if wrap {
                             meta.and_then(|m| m.paragraph)
                                 .map(|p| p.weight)
@@ -428,6 +429,7 @@ impl Form {
                         labels.push(Label {
                             weight,
                             wrap,
+                            break_words: wrap && split,
                             area,
                             text: text.clone(),
                             size,

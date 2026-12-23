@@ -7,7 +7,7 @@
 pub use exact_core_engine::ParagraphFacts;
 use exact_engine_api::Metrics;
 use exact_scene::text::{AxisOffer, Measurement, StyledPlatform, WhiteSpace};
-use unicode_segmentation::UnicodeSegmentation;
+use exact_text::grapheme::GraphemeState;
 
 mod table {
     include!(concat!(env!("OUT_DIR"), "/glyphs.rs"));
@@ -84,43 +84,53 @@ pub(crate) fn each_line(
     break_words: bool,
     mut emit: impl FnMut(&str, u32) -> bool,
 ) -> bool {
-    let cap = match white_space {
-        WhiteSpace::Nowrap | WhiteSpace::Pre => u32::MAX,
-        _ => limit.unwrap_or(u32::MAX),
-    };
+    let limit = limit.filter(|_| !matches!(white_space, WhiteSpace::Nowrap | WhiteSpace::Pre));
     ParagraphFacts::lines(text, white_space).all(|part| {
-        let (mut start, mut end, mut advance, mut ink) = (0, 0, 0, 0);
-        // A word too wide for an empty line starts fresh before it splits.
-        let mut push = |unit: &str, start_word: bool| {
-            let body = unit.trim_end();
-            let used = width(body);
-            let next = if body.is_empty() { ink } else { advance + used };
-            // Keep trailing spaces attached to an indivisible overwide cluster.
-            let overflow = next > cap && (!break_words || !body.is_empty());
-            if start != end && (start_word || overflow) {
+        let Some(cap) = limit else {
+            return emit(&part, width(part.trim_end()));
+        };
+        let mut clusters = GraphemeState::default();
+        let (mut start, mut origin) = (0, 0);
+        let (mut pen, mut ink) = (0u32, 0u32);
+        let mut after_space = false;
+        // Each candidate keeps its byte offset, pen position and trimmed ink end.
+        let mut word = (0, 0, 0);
+        let mut cluster = word;
+        let span = |end: u32, from| end.saturating_sub(from).saturating_sub(1);
+        for (i, c) in part.char_indices() {
+            let boundary = !break_words || clusters.advance(c);
+            if boundary && after_space {
+                word = (i, pen, ink);
+            }
+            if boundary && break_words {
+                cluster = (i, pen, ink);
+            }
+            after_space = boundary && c == ' ';
+            pen += glyph(c).0;
+            if !c.is_whitespace() {
+                ink = pen;
+            } else if break_words {
+                continue;
+            }
+            if span(ink, origin) <= cap {
+                continue;
+            }
+            // Move the word to a fresh line before splitting it. A single
+            // cluster can overflow even there and must stay intact.
+            for (end, next, last) in [word, cluster] {
+                if end <= start || span(ink, origin) <= cap {
+                    continue;
+                }
                 let line = &part[start..end];
                 let collapsed = line.strip_suffix(' ').filter(|_| !white_space.preserves());
-                if !emit(collapsed.unwrap_or(line), ink) {
+                if !emit(collapsed.unwrap_or(line), span(last, origin)) {
                     return false;
                 }
                 start = end;
-                advance = 0;
-                ink = used;
-            } else {
-                ink = next;
+                origin = next;
             }
-            end += unit.len();
-            advance += if body == unit { used } else { width(unit) } + 1;
-            true
-        };
-        let done = part.split_inclusive(' ').all(|word| {
-            if break_words && width(word.trim_end()) > cap {
-                word.grapheme_indices(true).all(|(i, g)| push(g, i == 0))
-            } else {
-                push(word, false)
-            }
-        });
-        done && emit(&part[start..], ink)
+        }
+        emit(&part[start..], span(ink, origin))
     })
 }
 
