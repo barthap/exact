@@ -704,9 +704,8 @@ fn build_at(
             hooks.field_keys = is_resident || selection::window_keys(&plan);
             hooks.hover = is_resident || selection::listens(&plan, EventKind::Hover);
         }
-        let field_input = selection::field_handles(&plan, EventKind::Input);
-        flags.field_input =
-            reloadable || flags.field_change || field_input || own.config.composition;
+        let field_input = reloadable || selection::field_handles(&plan, EventKind::Input);
+        flags.field_input = field_input || flags.field_change || own.config.composition;
         hooks.gestures = swift_hooks::needs_gesture_bridge(&plan);
         own.config.gestures = hooks.gestures;
         hooks.layout_pan = swift_hooks::layout_pan(&plan, reloadable);
