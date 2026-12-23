@@ -122,6 +122,7 @@ struct Context<'a> {
     routes: &'a [(String, String)],
     census: &'a mut crate::census::Census,
     live: bool,
+    resource_keys: bool,
     split: bool,
     split_root: Option<String>,
     outlet: ColdOutlet<'a>,
@@ -361,6 +362,7 @@ pub(crate) fn project_plan<'p>(
     }
     let row_markup = census.row_markup.clone();
     let mut context = Context {
+        resource_keys: live && crate::resource::adopts_by_key(plan, census.development),
         runner,
         path: String::new(),
         row_markup: row_markup.as_deref(),
@@ -679,6 +681,7 @@ fn open(
     let runner = context.runner;
     let Context {
         runner: _,
+        resource_keys,
         path,
         row_markup,
         plan,
@@ -726,6 +729,7 @@ fn open(
             }
         }
     }
+    let occurrences = || runner.view_occurrences(node.id);
     let suffix = if plan.facts.variable_address {
         // Match the qualified paths from component factories and keyed loops.
         let step = |part| match part {
@@ -735,12 +739,10 @@ fn open(
                 serde_json::to_string(&(region.0, format!("{key}:{ordinal}"))).unwrap()
             }
         };
-        let path = crate::resource::comma(runner.view_occurrences(node.id).map(step));
+        let path = crate::resource::comma(occurrences().map(step));
         optional(!path.is_empty(), || escape(&format!("[{path}]")))
-    } else if *live && crate::resource::adopts_by_key(plan, census.development) {
-        escape(&crate::resource::row_suffix(
-            runner.view_occurrences(node.id),
-        ))
+    } else if *resource_keys {
+        escape(&crate::resource::row_suffix(plan, occurrences()))
     } else {
         String::new()
     };

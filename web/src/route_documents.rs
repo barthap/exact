@@ -119,7 +119,7 @@ pub(crate) fn project(
             .collect::<std::collections::BTreeSet<_>>();
         let starting = timed();
         let ordinals = shared.tx_split && (pattern_shell || url_inputs::needed(plan))
-            || crate::resource::adopts_by_key(plan, options.development);
+            || shared.base_live && resource::adopts_by_key(plan, options.development);
         let runner = plan.boot_document(url, ordinals);
         crate::finish_edit(
             starting,
