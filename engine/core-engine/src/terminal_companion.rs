@@ -5,12 +5,14 @@
 //! untouched and costing zero bytes in mobile and web builds (P9, P12).
 
 use super::*;
+use alloc::borrow::Cow;
 use alloc::collections::BTreeMap;
 use exact_core::scene_delta::{columns::Value as Column, StringProperty, TextNode};
 pub use exact_core_plan::terminal_surface::Sample as TerminalSurfaceSample;
 use exact_core_plan::vocab::PropId;
 use exact_engine_api::FieldAction;
 use exact_plan::{EventKind, Value};
+use exact_schema::{AxisOffer, OverflowWrap, TextMeasureRequest, WhiteSpace};
 
 /// Input method preferences carried alongside a field's value.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -60,6 +62,40 @@ pub struct ParagraphFacts {
     pub balance: bool,
     pub break_words: bool,
     pub rtl: Option<bool>,
+}
+
+impl ParagraphFacts {
+    /// Resolve the ordered runs and emergency wrap policy together. Break-word
+    /// keeps a word's intrinsic minimum, while anywhere can shrink it.
+    pub fn measurement<'a>(request: &'a TextMeasureRequest<'_>) -> (Cow<'a, str>, bool) {
+        let text = match request.runs {
+            [run] => Cow::Borrowed(run.text.as_ref()),
+            runs => Cow::Owned(runs.iter().map(|run| run.text.as_ref()).collect()),
+        };
+        let split = match request.paragraph.overflow_wrap {
+            OverflowWrap::Normal => false,
+            OverflowWrap::BreakWord => matches!(request.width, AxisOffer::Definite(_)),
+            OverflowWrap::Anywhere => true,
+        };
+        (text, split)
+    }
+
+    /// Hard lines with the same spaces for bitmap and platform labels.
+    pub fn lines(text: &str, space: WhiteSpace) -> impl Iterator<Item = Cow<'_, str>> {
+        let breaks = space.preserves() || space == WhiteSpace::PreLine;
+        text.split(move |c| breaks && c == '\n').map(move |line| {
+            if space.preserves() {
+                return Cow::Borrowed(line);
+            }
+            let line = line.trim_ascii();
+            if !line.contains("  ") && !line.contains(['\t', '\n', '\r', '\x0c']) {
+                return Cow::Borrowed(line);
+            }
+            let mut out = String::with_capacity(line.len());
+            exact_core_plan::presentation::append_caption(&mut out, line, 0);
+            Cow::Owned(out)
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
