@@ -34,14 +34,14 @@ pub(super) const fn dynamic_theme(
     theme
 }
 
-/// The desktop window presents split routes and can load a different plan on each launch.
-pub const fn desktop(images: bool) -> Links {
+/// Dynamic windows on Apple, Linux and Windows present split routes.
+pub const fn dynamic_window(column: StyleColumn, images: bool) -> Links {
     Links {
         data: Some(&const { DATA.with_split_reads() }),
         ..if images {
-            crate::dynamic_images(StyleColumn::Neutral)
+            crate::dynamic_images(column)
         } else {
-            dynamic(StyleColumn::Neutral)
+            dynamic(column)
         }
     }
 }

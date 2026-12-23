@@ -45,7 +45,7 @@ mod style;
 pub use style::app_accent;
 pub mod tier2;
 
-pub use development::{desktop, development, split_readers};
+pub use development::{development, dynamic_window, split_readers};
 pub use fonts::*;
 pub use predicates::*;
 pub use style::paint_values::*;

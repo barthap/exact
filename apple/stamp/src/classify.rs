@@ -914,11 +914,7 @@ fn classify_plan(
         push(reasons, "uikit_style_unsupported", detail, Some(path), None);
     }
     let column = template.parse_style_column()?;
-    let links = if images {
-        exact_core_link::dynamic_images(column)
-    } else {
-        exact_core_link::dynamic(column)
-    };
+    let links = exact_core_link::dynamic_window(column, images);
     // Only UIKit style values apply to the resident simulator's own engine.
     let relevant = |key: &str| core || key.starts_with("value.style.");
     let mut style_sites = BTreeSet::new();

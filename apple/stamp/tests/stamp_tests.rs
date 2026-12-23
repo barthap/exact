@@ -444,7 +444,7 @@ fn loaded_scroll_policies_require_a_capable_template() {
 }
 
 #[test]
-fn seeded_end_placement_and_wakelock_require_a_per_app_host() {
+fn development_hosts_select_split_reads_and_refuse_unlinked_features() {
     let app = TempDir::new().unwrap();
     write_hello_app(
         app.path(),
@@ -463,6 +463,13 @@ fn seeded_end_placement_and_wakelock_require_a_per_app_host() {
                 part_pin: None,
             }),
         };
+        fs::write(
+            app.path().join("app.contract"),
+            include_str!("../../../host/linux/tests/split.contract"),
+        )
+        .unwrap();
+        let split = classify(&request).unwrap();
+        assert!(split.stampable, "{sdk:?} {:?}", split.native_reasons);
         for (start, extra, refusal) in [
             ("start", "", None),
             ("end", "", Some("list_placement_unlinked")),

@@ -381,7 +381,7 @@ fn window_sources(
             return Err("duplicate Linux data source".into());
         }
         if matches!(name, "exactPage" | "exactViewport") {
-            if !provider.data_commands() {
+            if !provider.data_commands() && !plan.split_source(source.name) {
                 return Err("Linux window facts require a window presenter".into());
             }
             ids.insert(id);
@@ -452,7 +452,7 @@ fn network(app: &App, plan: &Plan) -> Result<(), String> {
 pub fn desktop_links() -> exact_core_plan::Links {
     exact_core_plan::Links {
         native: Some(&exact_core_plan::native_tables::NativeTables::GTK),
-        ..exact_core_link::desktop(true)
+        ..exact_core_link::dynamic_window(exact_core_plan::StyleColumn::Neutral, true)
     }
 }
 
@@ -1099,7 +1099,11 @@ fn admit<const MOTION: bool, const DATA: bool>(app: &mut App, p: &Plan) -> Resul
                 if timed && matches!(prop, Datetime | TimeFormat) {
                     continue;
                 }
-                if prop == NavigationSplit && !p.route_splits.is_empty() {
+                if prop == NavigationSplit
+                    && !p.route_splits.is_empty()
+                    && exact_core_plan::literal_value(p, &b)
+                        .is_some_and(|v| v.as_str() == Some("placeholder"))
+                {
                     continue;
                 }
                 if linked && matches!(prop, NativeViewModuleName | NativeViewProps) {

@@ -60,6 +60,14 @@ extension ExactMacAppDelegate {
 
     let filter = view("filter") as! SceneTextField
     let title = view("title") as! SceneTextField
+    let detailFrame = title.frame
+    for hidden in [true, false] {
+      press("toggle")
+      wait("sidebar visibility") { filter.isHiddenOrHasHiddenAncestor == hidden }
+      precondition(view("title") === title && !title.isHiddenOrHasHiddenAncestor)
+      precondition(title.frame == detailFrame && host.bounds.width == 1000)
+      precondition(host.snapshot?.text(id("columns")!) == "Two" && layout(true))
+    }
     func edit(_ field: SceneTextField, _ text: String, _ range: NSRange) {
       precondition(window.makeFirstResponder(field))
       let editor = field.activeEditor!

@@ -78,3 +78,15 @@ fn embedded_split_checks_the_index_before_opening_a_window() {
     let error = Program::decode(&plan.encode(), "/").err().unwrap();
     assert!(error.contains("viewport-fields"), "{error}");
 }
+
+#[test]
+fn offline_split_does_not_enable_other_resources() {
+    for source in ["exactViewport()", "localSize()"] {
+        let body = include_str!("../../linux/tests/split.contract").replace(
+            "component App:",
+            &format!("type Size = {{ width: number }}\ncomponent App:\n  resource size = {source} as shape Size"),
+        );
+        let plan = contract::compile(&body).unwrap();
+        assert!(Program::decode(&plan.encode(), "/").is_err(), "{source}");
+    }
+}

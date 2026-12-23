@@ -540,8 +540,8 @@ impl Program {
         }
         let mut links = LINKS;
         if !C::NAMES.is_empty() || !offline {
-            links = exact_core_link::desktop(pictures);
-        } else if plan.reads_split() {
+            links = exact_core_link::dynamic_window(StyleColumn::Neutral, pictures);
+        } else if reads::split_only(&plan) {
             links.data = Some(&const { exact_core_plan::READS.with_split_reads() });
         }
         #[cfg(feature = "copy-text")]

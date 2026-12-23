@@ -27,6 +27,21 @@ impl Plan {
             .any(|r| self.str(self.type_(r.ty).name) == Self::SPLIT_READ)
     }
 
+    /// A split query cannot grant a presenter access to other viewport fields.
+    pub fn split_source(&self, source: crate::StrId) -> bool {
+        if self.str(source) != "exactViewport" {
+            return false;
+        }
+        let mut found = false;
+        for r in self.resources.iter().filter(|r| r.source == source) {
+            if self.str(self.type_(r.ty).name) != Self::SPLIT_READ {
+                return false;
+            }
+            found = true;
+        }
+        found
+    }
+
     /// Guidance for targets without a split reader.
     pub const SPLIT_REMEDY: &str = "This host cannot read splitCollapsed. Use empty= for the initial detail or a host bridge for the split state.";
 
