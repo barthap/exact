@@ -542,12 +542,12 @@ fn mounted_notice_keeps_its_position_and_size_calculations_after_a_window_change
         sample.safe_area.top = 47.;
         sample.safe_area.left = 9.;
         for (action, frame) in [
-            ("show", [-16., 16., 171., 12.]),
-            ("insets", [-7., 63., 171., 12.]),
-            ("switch", [-7., 47., 171., 12.]),
-            ("resize", [-7., 16., 171., 12.]),
-            ("shift", [16.375, 12., 194.375, 0.]),
-            ("switch", [16.375, 4.625, 194.375, 0.]),
+            ("show", [-16., 16., 171., 12., 370., 807.703125]),
+            ("insets", [-7., 63., 171., 12., 370., 807.703125]),
+            ("switch", [-7., 47., 171., 12., 199., 807.703125]),
+            ("resize", [-7., 16., 171., 12., 199., 807.703125]),
+            ("shift", [16.375, 12., 194.375, 0., 187.625, 831.078125]),
+            ("switch", [16.375, 4.625, 194.375, 0., 397.375, 831.078125]),
         ] {
             if matches!(action, "insets" | "resize") {
                 if action == "resize" {
@@ -560,8 +560,8 @@ fn mounted_notice_keeps_its_position_and_size_calculations_after_a_window_change
                 assert_eq!(engine.run(), Verdict::Accepted, "{action}");
             }
             drain_scene(&mut engine, &mut scene);
-            let n = scene.item(find(&mut engine, "notice")).unwrap().node;
-            assert_eq!([n.x, n.y, n.width, n.height], frame, "{action}");
+            let [n, e] = ["notice", "end"].map(|t| scene.item(find(&mut engine, t)).unwrap().node);
+            assert_eq!([n.x, n.y, n.width, n.height, e.x, e.y], frame, "{action}");
         }
     }
     check(CoreEngine::new(&plan, 7, measured()).unwrap());
