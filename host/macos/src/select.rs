@@ -172,6 +172,7 @@ selection_flags! {
         geometry_observers: true [input] from handles(plan, &[Resize, Intersect]),
         host_requires_std: true,
         paint_order: true,
+        positions: false,
         ibex_carrier: false from (!config.store || !config.store_sources.is_empty())
             && exact_core_plan::has_app_sources(plan),
         app_http: false,
@@ -255,6 +256,7 @@ selection_flags! {
         recipient_fields: true from node_has(plan, NodeType::TextInput, PropId::Multiple),
         markdown_editor: true [hint, standard_library] from selection::markdown_editor(plan),
         textarea: true from selection::textarea(plan),
+        editor_padding: true [hint] derived(base.textarea && selection::inset_readers::inset_readers(plan).scroll_credit),
         growing_textarea: true [hint] from selection::growing_textarea(plan),
         form_controls: true [shown] from plan_uses_form_controls(plan),
         tab_strips: true from plan_uses_segments(plan, "tablist", "tab", AccessibilitySelected),

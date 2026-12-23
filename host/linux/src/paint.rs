@@ -337,7 +337,7 @@ const MAX_QUADS: usize = 65536;
 const MAX_EDGE: i32 = 16384;
 
 /// A fill or one cell of the bitmap strike. Clipping preserves the original origin.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Quad {
     pub rect: Rect,
     pub clip: Rect,
@@ -383,16 +383,32 @@ pub fn finish<const HARDWARE: bool>(
     batch: &mut Option<&mut Vec<Quad>>,
     native: &mut impl Native,
 ) {
-    if let Some(quads) = batch.take() {
+    if !native.pending() {
+        flush::<HARDWARE>(frame, batch);
+    } else if let Some(quads) = batch.take() {
         ground(frame, GROUND);
-        if native.pending() {
-            native.replay(frame, quads);
-        } else {
-            for quad in quads.iter() {
-                quad.replay::<HARDWARE>(frame);
-            }
-        }
+        native.replay(frame, quads);
         quads.clear();
+    }
+}
+
+/// Drop the quads under the last opaque one that covers the whole frame.
+/// Say whether there is such a quad, which is then the first.
+pub(crate) fn uncover(frame: &Frame, quads: &mut Vec<Quad>) -> bool {
+    let last = quads.iter().rposition(|q| {
+        q.radius == 0 && q.glyph.is_none() && q.clip == frame.bounds() && q.rgba & 255 == 255
+    });
+    quads.drain(..last.unwrap_or(0));
+    last.is_some()
+}
+
+fn flush<const HARDWARE: bool>(frame: &mut Frame, batch: &mut Option<&mut Vec<Quad>>) {
+    if let Some(quads) = batch.take() {
+        uncover(frame, quads);
+        ground(frame, GROUND);
+        for quad in quads.drain(..) {
+            quad.replay::<HARDWARE>(frame);
+        }
     }
 }
 
@@ -411,7 +427,7 @@ pub(crate) fn paint_with<const HARDWARE: bool>(
     sampling: crate::frame::Sampling,
     navigation: &Navigation,
     palette: Palette,
-    base: Option<Frame>,
+    mut base: Option<Frame>,
     pixels: Vec<u32>,
     native: &mut impl Native,
     mut batch: Option<&mut Vec<Quad>>,
@@ -438,7 +454,7 @@ pub(crate) fn paint_with<const HARDWARE: bool>(
                 rgba: palette.canvas(),
             });
         }
-    } else if let Some(base) = base {
+    } else if let Some(base) = base.take() {
         frame = base;
     } else {
         ground(&mut frame, palette.canvas());
@@ -448,7 +464,9 @@ pub(crate) fn paint_with<const HARDWARE: bool>(
     let mut out = Painted {
         frame,
         controls: controls.unwrap_or_default(),
-        ..Default::default()
+        scrollers: Vec::new(),
+        visited: 0,
+        rows: None,
     };
     let whole = Inherited {
         sampling,
@@ -528,6 +546,8 @@ pub(crate) fn paint_with<const HARDWARE: bool>(
         if HARDWARE && (!quads.is_empty() || native.pending()) {
             // The device clears its own target. A previous CPU frame can retire.
             out.frame.pixels = Vec::new();
+        } else if let Some(base) = base.take() {
+            out.frame = base;
         } else {
             ground(&mut out.frame, palette.canvas());
         }
@@ -957,17 +977,18 @@ fn solid(quads: &mut Vec<Quad>, rect: Rect, radii: Radii, clip: Clip, rgba: u32)
     if seen.is_empty() {
         return true;
     }
+    let square = radii == SQUARE;
     // Keep doubled distances and their squared sum within signed 32 bits.
     if rgba & 255 != 255
         || clip.round.is_some()
         || radii != [(radii[0].0, radii[0].0); 4]
-        || rect.w.max(rect.h) > MAX_EDGE
+        || (!square && rect.w.max(rect.h) > MAX_EDGE)
         || quads.len() >= MAX_QUADS
     {
         return false;
     }
     quads.push(Quad {
-        rect,
+        rect: if square { seen } else { rect },
         clip: seen,
         rgba,
         glyph: None,
@@ -1007,7 +1028,7 @@ fn caption<const HARDWARE: bool>(
                     if quads.len() >= MAX_QUADS || index > u8::MAX as usize {
                         // Replay earlier lines exactly once, then paint this whole line.
                         quads.truncate(start);
-                        finish::<HARDWARE>(frame, batch, &mut |_, _, _| false);
+                        flush::<HARDWARE>(frame, batch);
                         return frame.text(line, x, y, scale, clip, rgba);
                     }
                     quads.push(Quad {
@@ -1022,7 +1043,7 @@ fn caption<const HARDWARE: bool>(
             }
             return;
         }
-        finish::<HARDWARE>(frame, batch, &mut |_, _, _| false);
+        flush::<HARDWARE>(frame, batch);
     }
     frame.text(line, x, y, scale, clip, rgba);
 }
