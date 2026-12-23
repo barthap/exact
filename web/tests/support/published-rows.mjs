@@ -5,6 +5,11 @@ export function registerPublishedRows({mode, page}) {
   test(`${mode} rows known at build appear once beside a pending resource`, async () => {
     const field = 'input aria-label=name testId=name';
     const names = '["a", "b", "c"]';
+    const nested = {
+      rows: `(reply.length == 0 ? ${names} : reply)`,
+      row: 'for part in ["1", "2"] key=part:\n          input aria-label=part testId=`${name}${part}`',
+      order: 'a1,a2,b1,b2,c1,c2',
+    };
     const cases = {
       constants: {rows: names, order: 'a,b,c'},
       'rows until the reply': {rows: `(reply.length == 0 ? ${names} : reply)`, order: 'a,b,c', replied: 'c,x'},
@@ -15,10 +20,8 @@ export function registerPublishedRows({mode, page}) {
         rows: '["a", "b"]', order: 'a1,a2,b1,b2',
         row: 'column:\n          for part in ["1", "2"] key=part:\n            input aria-label=part testId=`${name}${part}`',
       },
-      'a list in a row': {
-        rows: `(reply.length == 0 ? ${names} : reply)`, order: 'a1,a2,b1,b2,c1,c2', replied: 'c1,c2,x1,x2',
-        row: 'for part in ["1", "2"] key=part:\n          input aria-label=part testId=`${name}${part}`',
-      },
+      'reordered outer rows': {...nested, reply: ['c', 'a', 'b'], replied: 'c1,c2,a1,a2,b1,b2'},
+      'a list in a row': {...nested, replied: 'c1,c2,x1,x2'},
       'a list in a condition in a row': {
         rows: '["a", "b"]', order: 'a,a1,a2,b,b1,b2',
         row: `${field}\n        if name != "":\n          for part in ["1", "2"] key=part:\n            input aria-label=part testId=\`\${name}\${part}\``,
@@ -48,7 +51,7 @@ export function registerPublishedRows({mode, page}) {
       globalThis.answer=body=>resolve(new Response(JSON.stringify(body)));});
       globalThis.published=[...document.querySelectorAll('[data-k]')];
       document.querySelectorAll('input').forEach((node,index)=>node.value='typed'+index);</script>`;
-    for (const [name, {rows, row = field, order, replied = order}] of Object.entries(cases)) {
+    for (const [name, {rows, row = field, order, reply = ['c', 'x'], replied = order}] of Object.entries(cases)) {
       const source = `source names() -> string[]:
   url "https://feed.example/names"
 
@@ -82,7 +85,7 @@ component Item(label: string):
         // A development page builds its rows again, so only their number and order are fixed there.
         const seen = mode === 'release' ? kept : [kept[0], expect.any(String), expect.any(Number), 0];
         expect(await read(), name).toEqual(seen);
-        await p.evaluate('answer(["c", "x"])');
+        await p.evaluate(`answer(${JSON.stringify(reply)})`);
         await fixtureReady(p, name, "document.querySelector('[data-testid=status]').textContent === 'replied'");
         if (replied === order) expect(await read(), name).toEqual(seen);
         else {
