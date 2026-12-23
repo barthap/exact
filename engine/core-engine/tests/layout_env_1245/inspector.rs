@@ -1145,6 +1145,23 @@ component Cover:
     button "Dismiss" press=dismiss testId="dismiss"
 "#;
 
+fn split_reader(plan: &Plan, sample: ViewportSample) -> CoreEngine {
+    let inputs = host(sample.viewport());
+    let links = exact_core_link::development(plan, inputs.column, false);
+    CoreEngine::selected(plan, 1, inputs, links).unwrap()
+}
+
+fn check_split(engine: &mut CoreEngine, scene: &Snapshot, width: f32, collapsed: bool) {
+    if collapsed {
+        assert_eq!(node_text(engine, scene, "layout"), "List");
+        assert_eq!(node_frame(engine, scene, "master").2, width);
+    } else {
+        assert_eq!(node_text(engine, scene, "layout"), "Shortcuts");
+        assert_eq!(node_frame(engine, scene, "master").2, 320.);
+        assert_eq!(node_frame(engine, scene, "empty").2, width - 320.);
+    }
+}
+
 #[test]
 fn split_collapsed_reads_the_first_projection_and_the_same_resize_turn() {
     let landscape = sample_at(667., 375.);
@@ -1152,24 +1169,22 @@ fn split_collapsed_reads_the_first_projection_and_the_same_resize_turn() {
     compact.preferences = 1 << 30;
     for threshold in ["", " minWidth=600"] {
         let source = SPLIT_READ.replace("width=320", &format!("width=320{threshold}"));
-        let plan = compile(&source);
-        let inputs = host(landscape.viewport());
-        let links = exact_core_link::development(&plan, inputs.column, false);
-        let mut engine = CoreEngine::selected(&plan, 1, inputs, links).unwrap();
+        let plan = contract::bake(compile(&source), ()).unwrap();
+        let mut engine = split_reader(&plan, landscape);
+        assert_eq!(engine.resize_with_sample(compact), Verdict::Accepted);
         engine.open("/").unwrap();
         let mut scene = Snapshot::default();
         sync_snapshot(&mut engine, &mut scene);
-        let wide = |e: &mut CoreEngine, s: &Snapshot| {
-            assert_eq!(node_text(e, s, "layout"), "Shortcuts");
-            assert_eq!(node_frame(e, s, "master").2, 320.);
-            assert_eq!(node_frame(e, s, "empty").2, 347.);
-        };
-        wide(&mut engine, &scene);
+        let automatic = threshold.is_empty();
+        check_split(&mut engine, &scene, 667., automatic);
+        assert_eq!(engine.resize_with_sample(landscape), Verdict::Accepted);
+        sync_snapshot(&mut engine, &mut scene);
+        check_split(&mut engine, &scene, 667., false);
         press(&mut engine, &mut scene, "present");
         press(&mut engine, &mut scene, "dismiss");
-        wide(&mut engine, &scene);
+        check_split(&mut engine, &scene, 667., false);
         for (sample, collapsed) in [
-            (compact, threshold.is_empty()),
+            (compact, automatic),
             (landscape, false),
             (sample_at(599., 375.), true),
             (sample_at(600., 375.), false),
@@ -1180,17 +1195,48 @@ fn split_collapsed_reads_the_first_projection_and_the_same_resize_turn() {
                 Verdict::Accepted | Verdict::Idle
             ));
             sync_snapshot(&mut engine, &mut scene);
-            assert_eq!(
-                node_text(&mut engine, &scene, "layout"),
-                if collapsed { "List" } else { "Shortcuts" }
-            );
-            assert_eq!(
-                node_frame(&mut engine, &scene, "master").2,
-                if collapsed { sample.width } else { 320. }
-            );
+            check_split(&mut engine, &scene, sample.width.round(), collapsed);
             assert!(engine.take_revision().unwrap().is_none());
         }
     }
+}
+
+#[test]
+fn split_collapsed_and_both_pane_widths_survive_a_refused_resize() {
+    // Twelve lines of large type overflow layout only in the collapsed branch.
+    let source = SPLIT_READ
+        .replace(
+            "component App:",
+            r#"component App:
+  derive oneColumn = splitCollapsed(nav, "home")"#,
+        )
+        .replace(
+            "      outlet",
+            r#"      text (oneColumn ? "abcdefghijkl" : "x") font-size=3000000
+      outlet"#,
+        );
+    let plan = compile(&source);
+    let wide = sample_at(667., 375.);
+    let mut engine = split_reader(&plan, wide);
+    engine.open("/").unwrap();
+    let mut scene = Snapshot::default();
+    sync_snapshot(&mut engine, &mut scene);
+    let mut compact = wide;
+    compact.preferences = 1 << 30;
+    assert_eq!(engine.resize_with_sample(compact), Verdict::CommitRefused);
+    assert!(engine.take_revision().unwrap().is_none());
+    assert_eq!(
+        engine.derive_by_name("oneColumn"),
+        Some(&exact_plan::Value::Bool(false))
+    );
+    check_split(&mut engine, &scene, 667., false);
+    // A width-only resize inherits the last committed trait in both readers.
+    assert_eq!(
+        engine.resize(sample_at(668., 375.).viewport()),
+        Verdict::Accepted
+    );
+    sync_snapshot(&mut engine, &mut scene);
+    check_split(&mut engine, &scene, 668., false);
 }
 
 #[test]
@@ -1205,14 +1251,7 @@ fn split_collapsed_distinguishes_nested_rows_and_a_hidden_sidebar() {
             r#"text `${splitCollapsed(nav, "home")} ${splitCollapsed(nav, "item")}` testId="both""#,
         );
     let plan = compile(&source);
-    let inputs = host(sample_at(667., 670.).viewport());
-    let mut engine = CoreEngine::selected(
-        &plan,
-        1,
-        inputs,
-        exact_core_link::development(&plan, exact_core_plan::StyleColumn::Web, false),
-    )
-    .unwrap();
+    let mut engine = split_reader(&plan, sample_at(667., 670.));
     engine.open("/item/leaf").unwrap();
     let mut scene = Snapshot::default();
     for (sample, text, width) in [
