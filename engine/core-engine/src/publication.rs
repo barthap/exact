@@ -1322,7 +1322,7 @@ impl<const SELECT: u32> Sites<SELECT> {
             insert(sides, exact_scene::Shortcut::new(node), keys);
         }
         #[cfg(exact_advisory)]
-        if let Some(hint) = carried::button_hint(kind, carried_ref).map_err(fault)? {
+        if let Some(hint) = carried::control_hint(kind, role, carried_ref).map_err(fault)? {
             insert(sides, exact_scene::AdvisoryTitle::new(node), hint);
         }
         #[cfg(all(exact_native, exact_host_appkit))]
@@ -1476,31 +1476,10 @@ impl<const SELECT: u32> Sites<SELECT> {
     }
 }
 
-/// The last projection: its tables, each host node's place among their items, and the
-/// rows that decide its navigation entries.
-#[derive(Clone)]
-pub(super) struct Projection {
-    pub(super) rows: exact_core::scene_names::PublishedRows,
-    pub tables: Tables,
-    pub keyed: Keyed,
-    pub(super) stacking_inputs: Option<alloc::rc::Rc<crate::stacking::Retained>>,
-    #[cfg(exact_native)]
-    pub nav: Option<crate::native::Navigation>,
-    #[cfg(exact_native)]
-    pub dialogs: crate::native::Dialogs,
-}
-
-#[cfg(exact_native)]
-impl AsRef<Tables> for Projection {
-    fn as_ref(&self) -> &Tables {
-        &self.tables
-    }
-}
-
 #[path = "publication_helpers.rs"]
 mod helpers;
 use helpers::fault;
-pub(super) use helpers::{is_split_placeholder, navigates, Keyed, Staged};
+pub(super) use helpers::{is_split_placeholder, navigates, Keyed, Projection, Staged};
 
 #[cfg(test)]
 #[path = "publication_tests.rs"]
