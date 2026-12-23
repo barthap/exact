@@ -1,261 +1,136 @@
-"""Film #5152 on the open Duo. This test never edits an Exact app."""
-from contextlib import contextmanager
-import hashlib, json, plistlib, re, shutil, signal, struct, subprocess as sp, tarfile, time, traceback, uuid
+"""Swipe the signed 91-day calendars from run 51194364130 on an open Duo."""
+import json
+import os
 from pathlib import Path
-from receipts import logged, read, sha, write
+import re
+import shutil
+import subprocess as sp
+import sys
+import traceback
+import uuid
 
-SIM = ("xcrun", "simctl")
-HERE = Path(__file__).resolve().parent
-PHONE = "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo"
-ID = "com.example.rail"
-GAUGE_ID = "org.example.measureturn"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import duo
+from duo import HERE, SIM, logged, read, sha, tree, write
 
-
-def digest(files):
-    return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
-
-
-def tree(bundle):
-    files = {}
-    for p in bundle.rglob("*"):
-        assert not p.is_symlink(), p
-        if p.is_file():
-            files[p.relative_to(bundle).as_posix()] = sha(p)
-    return digest(files)
+RESULTS = HERE.parent / "cold-results"
 
 
-def unpack(source, target, ident):
-    seal = json.loads((source / "sealed.json").read_bytes())
-    archive = source / "app.tar.gz"
-    assert seal["archive"] == sha(archive)
-    name = seal["bundle"]
-    assert re.fullmatch(r"[\w -]+\.app", name)
-    app = target / name
-    app.mkdir(parents=True)
-    files = dict(seal["contents"])
-    with tarfile.open(archive) as tar:
-        for member in tar:
-            if member.isdir():
-                continue
-            rel = Path(member.name).relative_to(name)
-            entry = files.pop(rel.as_posix())
-            assert member.isfile() and ".." not in rel.parts
-            assert member.size == entry["size"] and member.mode == entry["mode"] < 0o1000
-            path = app / rel
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with tar.extractfile(member) as f, path.open("xb") as out:
-                shutil.copyfileobj(f, out)
-            assert sha(path) == entry["sha256"], rel
-            path.chmod(member.mode)
-    assert not files
-    info = plistlib.loads((app / "Info.plist").read_bytes())
-    assert info["CFBundleIdentifier"] == seal["identifier"] == ident
-    assert info["CFBundleExecutable"] == seal["executable"]
-    return app
+def verify(name, sdk, pin):
+    source = HERE / "products" / name
+    receipt = source / "receipt.json"
+    assert sha(receipt) == pin["receipt"]
+    seal = json.loads(receipt.read_bytes())
+    assert seal["sdk"] == sdk and seal["archive"] == pin["archive"]
+    with (source / "sealed.json").open("xb") as f:
+        f.write(receipt.read_bytes())
+    ident = "com.example." + name
+    app = duo.unpack(source, HERE / "apps" / name, ident)
+    logged(RESULTS / f"{name}.log", "codesign", "--verify", "--deep", "--strict", app, timeout=60)
+    return ident, app
 
 
-def runtime(pins, out):
-    sims = json.loads(read(*SIM, "list", "runtimes", "-j"))
-    write(out / "installed.json", sims)
-    rid, = (r["identifier"] for r in sims["runtimes"] if r["isAvailable"]
-            and all(r[k] == v for k, v in pins["runtime"].items())
-            and any(d["identifier"] == PHONE for d in r["supportedDeviceTypes"]))
-    return rid
+def export(result, out):
+    if result.is_dir():
+        tool = ("xcrun", "xcresulttool")
+        logged(out / "pictures.log", *tool, "export", "attachments", "--path", result,
+               "--output-path", out / "pictures", timeout=120)
+        for view in ("summary", "tests"):
+            data = read(*tool, "get", "test-results", view, "--path", result)
+            write(out / f"{view}.json", json.loads(data))
 
 
-def displays(message):
-    sizes = re.findall(r"(--display=\d+)\s+[^\n]*?\b(\d+)x(\d+)\b", message)
-    cover, inner = sorted((sorted([int(w), int(h)]), flag) for flag, w, h in sizes)
-    assert cover[0] == [1398, 2034] and inner[0] == [2007, 2853] and cover[1] != inner[1]
-    return inner[1]
-
-
-@contextmanager
-def opened(udid, helper, out):
-    hinge = [*SIM, "spawn", udid, helper]
-    def confirm(name):
-        degrees = float(read(*hinge, "angle"))
-        write(out / name, dict(udid=udid, degrees=degrees))
-        assert abs(degrees - 180) < 1, degrees
-
-    read(*hinge, "fold", "180")
-    read(*hinge, "orient", "portrait")
-    confirm("opened.json")
-    shot = out / "home.png"
-    cmd = [*SIM, "io", udid, "screenshot"]
-    probe = sp.run([*cmd, shot], capture_output=True, text=True, timeout=120)
-    flags = [displays(probe.stderr)] if probe.returncode else []
-    if flags:
-        read(*cmd, *flags, shot)
-    pixels = shot.read_bytes()
-    assert pixels[:8] == b"\x89PNG\r\n\x1a\n" and pixels[12:16] == b"IHDR"
-    w, h = struct.unpack_from(">II", pixels, 16)
-    write(out / "panel.json", dict(response=probe.stderr, flags=flags, w=w, h=h))
-    assert sorted([w, h]) == [2007, 2853]
+def swipe(udid, flags, ident, app, pin, tests, out):
+    logged(out / "install.log", *SIM, "install", udid, app, timeout=180)
     try:
-        yield flags
-    finally:
-        confirm("at-end.json")
-
-
-def turn_app():
-    app = HERE / "Turn.app"
-    app.mkdir()
-    scene = dict(UIApplicationSupportsMultipleScenes=False, UISceneConfigurations=dict(UIWindowSceneSessionRoleApplication=[
-        dict(UISceneConfigurationName="Default", UISceneDelegateClassName="Turn.Scene")]))
-    info = dict(CFBundleExecutable="Turn", CFBundleIdentifier=GAUGE_ID,
-                CFBundleName="Turn", CFBundlePackageType="APPL", CFBundleVersion="1", MinimumOSVersion="18.0",
-                CFBundleSupportedPlatforms=["iPhoneSimulator"], UIDeviceFamily=[1, 2], LSRequiresIPhoneOS=True,
-                UILaunchScreen={}, UIApplicationSceneManifest=scene)
-    (app / "Info.plist").write_bytes(plistlib.dumps(info))
-    read("xcrun", "--sdk", "iphonesimulator", "swiftc", "-parse-as-library", "-module-name", "Turn",
-         "-target", "arm64-apple-ios18.0-simulator", HERE / "Turn.swift", "-o", app / "Turn")
-    read("codesign", "--force", "--sign", "-", app)
-    return app
-
-
-@contextmanager
-def record(udid, flags, out):
-    movie = out / "visit.mp4"
-    command = [*SIM, "io", udid, "recordVideo", "--codec", "h264", *flags, str(movie)]
-    with (out / "record.log").open("xb") as log:
-        started = time.time()
-        p = sp.Popen(command, stdout=log, stderr=sp.STDOUT)
+        installed = Path(read(*SIM, "get_app_container", udid, ident, "app")).resolve(strict=True)
+        expected, actual = tree(app), tree(installed)
+        write(out / "installed.json", dict(id=ident, expected=expected, installed=actual, udid=udid))
+        assert expected == actual
+        result = HERE / f"{out.name}.xcresult"
+        stops = [1, 0] * 6
+        if pin["middle"]:
+            stops += [*range(1, 47), *([45, 46] * 3)]
+        env = dict(CALENDAR_APP=out.name, STOPS=" ".join(map(str, stops)), SPEED=700)
         try:
-            try:
-                p.wait(timeout=2)
-                raise RuntimeError("Recorder stopped before launch")
-            except sp.TimeoutExpired:
-                pass
-            yield
+            with duo.record(udid, flags, out):
+                logged(out / "tests.log", "env", *[f"TEST_RUNNER_{k}={v}" for k, v in env.items()],
+                       *tests, "-only-testing:Observe/Observe/testSwipe", "-resultBundlePath",
+                       result, timeout=1800)
         finally:
-            if p.poll() is None:
-                p.send_signal(signal.SIGINT)
-                try:
-                    p.wait(timeout=30)
-                except sp.TimeoutExpired:
-                    p.kill()
-                    p.wait()
-            write(out / "movie.json", dict(command=command, start=started, end=time.time(),
-                  exit=p.returncode, video=sha(movie) if movie.is_file() else None))
-    assert movie.stat().st_size > 0
-
-
-def devices():
-    return json.loads(sp.check_output([*SIM, "list", "devices", "-j"], timeout=300))["devices"]
-
-
-@contextmanager
-def fresh_phone(out, runtime, used, template=None):
-    out.mkdir()
-    name = "Rail-" + uuid.uuid4().hex[:12] + "-" + out.name
-    args = ["clone", template, name] if template else ["create", name, PHONE, runtime]
-    udid = sp.check_output([*SIM, *args], timeout=300).decode().strip()
-    ident = uuid.UUID(udid)
-    if ident in used:
-        raise RuntimeError("simctl returned a device which already existed")
-    used.add(ident)
-    try:
-        unit, = [d for d in devices()[runtime] if d["udid"] == udid]
-        write(out / "device.json", dict(device=unit, source=template))
-        assert unit["name"] == name and unit["state"] == "Shutdown"
-        assert unit["deviceTypeIdentifier"] == PHONE
-        # Let the official runtime finish migrating once. A clone of the
-        # shut-down template gives each product a fresh, bootable phone.
-        logged(out / "boot.log", *SIM, "bootstatus", udid, "-b",
-               timeout=1200 if template is None else 600)
-        yield udid
+            export(result, out)
     finally:
-        logged(out / "delete.log", *SIM, "delete", udid, timeout=300)
+        logged(out / "remove.log", *SIM, "uninstall", udid, ident, timeout=120)
 
 
-def film(udid, flags, app, gauge, common, out):
-    checked = {}
-    for source, ident in ((gauge, GAUGE_ID), (app, ID)):
-        logged(out / f"install-{source.stem}.log", *SIM, "install", udid, source, timeout=180)
-        path = Path(read(*SIM, "get_app_container", udid, ident, "app")).resolve()
-        checked[ident] = dict(path=str(path), expected=tree(source), got=tree(path))
-    write(out / "installed.json", dict(simulator=udid, bundles=checked))
-    assert all(b["expected"] == b["got"] for b in checked.values()), checked
-    result = HERE / (out.name + ".xcresult")
-    try:
-        with record(udid, flags, out):
-            logged(out / "tests.log", *common, "-destination", f"id={udid}", "-resultBundlePath",
-                   result, "test-without-building", timeout=900)
-    finally:
-        if result.exists():
-            read("ditto", "-c", "-k", "--keepParent", result, out / "result.zip")
-            logged(out / "export.log", "xcrun", "xcresulttool", "export", "attachments",
-                   "--path", result, "--output-path", out / "pictures", timeout=120)
+def check_process(error, out):
+    log = b"\n".join(p.read_bytes() for p in out.rglob("*.log"))
+    killed = re.search(rb"\b(SIGKILL|killed|signal 9|exit (code|status) 137)\b", log, re.I)
+    paths = {HERE / "hinge"}
+    while error is not None:
+        if isinstance(error, sp.CalledProcessError):
+            killed = killed or error.returncode in (-9, 137)
+            paths.update(Path(p) for i in error.cmd if (p := shutil.which(str(i))))
+        error = error.__context__
+    if not killed or not shutil.which("santactl"):
+        return
+    paths.update(p for p in HERE.rglob("*") if p.is_file() and p.parent.suffix in (".app", ".xctest"))
+    paths.update(Path(os.fsdecode(p)) for p in re.findall(rb"(/Applications/Xcode_[^\s'\"()]+/bin/[\w-]+)", log))
+    rules = {}
+    for p in sorted({str(p.resolve()) for p in paths if p.is_file() and os.access(p, os.X_OK)}):
+        rule = sp.run(["santactl", "fileinfo", "--key", "Rule", p], capture_output=True, timeout=30)
+        query = 'process BEGINSWITH[c] "santa" AND eventMessage CONTAINS ' + json.dumps(p)
+        events = sp.run(["log", "show", "--last", "10m", "--style", "compact", "--predicate", query],
+                        capture_output=True, timeout=60)
+        denial = re.search(rb"\b(deny|denied|block(?:ed)?)\b", events.stdout, re.I)
+        rules[p] = dict(file=rule.returncode, rule=rule.stdout.decode(errors="replace").strip()[:160],
+                        log=events.returncode, matchingDenial=bool(denial))
+    write(out / "process-rules.json", rules)
+    raise SystemExit("A process was killed. See process-rules.json.")
 
 
-def signed_hinge(out):
-    source = Path("scripts/duo/hinge_helper.m").resolve()
-    helper = HERE / "hinge"
-    assert not helper.exists() and not helper.is_symlink()
-    # Compile the pinned helper with the flags from scripts/duo/hinge.mjs.
-    logged(out / "hinge.log", "xcrun", "-sdk", "iphonesimulator", "clang", "-arch", "arm64",
-           "-mios-simulator-version-min=17.0", "-O2", "-fobjc-arc", "-DEXACT_AGENT",
-           "-framework", "CoreMotion", "-framework", "Foundation", "-framework", "IOKit",
-           "-framework", "CoreFoundation", "-o", helper, source, timeout=180)
-    logged(out / "hinge-sign.log", "codesign", "-f", "-s", "-", helper, timeout=60)
-    logged(out / "hinge-check.log", "codesign", "--verify", "--strict", helper, timeout=60)
-    return helper
-
-
-def main():
-    out = HERE.parent / "cold-results"
-    out.mkdir()
-    pins = json.loads((HERE / "pins.json").read_text())
-    visits = pins["order"]
-    hinge = read("git", "log", "-1", "--format=%H %T")
-    assert hinge.split() == pins["hinge"]
-    helper = signed_hinge(out)
-    swift = sorted(HERE.glob("*.swift"))
-    sources = {p.name: sha(p) for p in HERE.iterdir() if p.suffix in {".py", ".swift"}}
-    logged(out / "format.log", "xcrun", "swift-format", "format", "-i", *swift, timeout=60)
-    logged(out / "lint.log", "xcrun", "swift-format", "lint", "--strict", *swift, timeout=60)
-    for src in swift:
-        shutil.copyfile(src, out / src.name)
-    write(out / "plan.json", dict(pins=pins, recipe=(HERE / "recipe").read_text().strip(),
-          hingeTool=sha(helper), sources=sources, compiled={p.name: sha(p) for p in swift},
-          mac=read("sw_vers"), arch=read("uname", "-m"), xcode=read("xcodebuild", "-version"),
-          free=shutil.disk_usage(HERE).free))
-    release = HERE / "products"
-    assert tree(release) == pins["contents"]
-    for key in ("recipe", "product", "signer"):
-        assert (release / key).read_text().split() == pins[key]
-    apps = {}
-    for arm in sorted(set(visits.values())):
-        apps[arm] = unpack(release / arm, HERE / arm, ID)
-        logged(out / (arm + "-signature.log"), "codesign", "--verify", "--deep", "--strict",
-               apps[arm], timeout=60)
-    gauge = turn_app()
-    common = ["xcodebuild", "-project", HERE / "Observe.xcodeproj", "-scheme", "Observe",
-              "-derivedDataPath", HERE / "tests", "-jobs", "1", "-parallel-testing-enabled", "NO",
-              "ARCHS=arm64", "CODE_SIGNING_ALLOWED=NO"]
-    logged(out / "compile.log", *common, "-destination", "generic/platform=iOS Simulator",
-           "build-for-testing", timeout=300)
-    rid = runtime(pins, out)
-    used = {uuid.UUID(d["udid"]) for group in devices().values() for d in group}
-    failures = []
-    with fresh_phone(out / "template", rid, used) as template:
-        logged(out / "shutdown.log", *SIM, "shutdown", template, timeout=300)
-        for name, arm in visits.items():
-            print(name, flush=True)
+def main(setup):
+    assert not any(k.endswith("DYLD_INSERT_LIBRARIES") for k in os.environ)
+    pins = json.loads((HERE / "pins.json").read_bytes())
+    apps = {k: verify(k, pins["sdk"], v) for k, v in pins["apps"].items()}
+    helper = "scripts/duo/hinge_helper.m"
+    assert pins["hinge"] == read("git", "hash-object", "--no-filters", helper)
+    write(setup / "plan.json", dict(pins=pins, recipe=(HERE / "recipe").read_text().strip(),
+          sources={p.name: sha(p) for p in HERE.iterdir() if p.is_file()},
+          project=sha(HERE / "Observe.xcodeproj/project.pbxproj"),
+          xcode=read("xcodebuild", "-version"), os=read("sw_vers"), cpu=read("sysctl", "-n", "machdep.cpu.brand_string")))
+    shutil.copyfile(HERE / "Observe.swift", setup / "Formatted.swift")
+    runtime = duo.runtime(pins, setup)
+    hinge = duo.signed_hinge(setup)
+    build = ["xcodebuild", "-project", HERE / "Observe.xcodeproj", "-scheme", "Observe",
+             "-derivedDataPath", HERE / "tests", "-jobs", "1", "-parallel-testing-enabled", "NO",
+             "ARCHS=arm64", "CODE_SIGNING_ALLOWED=NO"]
+    logged(setup / "build.log", *build, "-destination", "generic/platform=iOS Simulator",
+           "build-for-testing", timeout=360)
+    used = {uuid.UUID(d["udid"]) for group in duo.devices().values() for d in group}
+    failures = {}
+    with duo.fresh_phone(setup / "phone", runtime, used) as udid, duo.opened(udid, hinge, setup) as flags:
+        tests = [*build, "-destination", "id=" + udid, "test-without-building"]
+        logged(setup / "runner.log", *tests, "-only-testing:Observe/Observe/testRunner", timeout=300)
+        for name, (ident, app) in apps.items():
+            print("Swiping", name, flush=True)
+            out = RESULTS / name
+            out.mkdir()
             try:
-                folder = out / name
-                with fresh_phone(folder, rid, used, template) as udid:
-                    with opened(udid, helper, folder) as flags:
-                        film(udid, flags, apps[arm], gauge, common, folder)
-            except Exception:
-                detail = traceback.format_exc()
-                print(detail, flush=True)
-                (out / (name + "-failed.txt")).write_text(detail)
-                failures.append(name)
-    write(out / "failures.json", failures)
-    assert not failures, failures
+                swipe(udid, flags, ident, app, pins["apps"][name], tests, out)
+            except Exception as error:
+                failures[name] = traceback.format_exc()
+                print(failures[name], flush=True)
+                check_process(error, out)
+    write(RESULTS / "failures.json", failures)
+    assert not failures, list(failures)
 
 
 if __name__ == "__main__":
-    main()
+    setup = RESULTS / "setup"
+    setup.mkdir(parents=True)
+    try:
+        main(setup)
+    except Exception as error:
+        check_process(error, RESULTS)
+        raise

@@ -1,26 +1,27 @@
-name: Read the last column while scrolling
+name: Film the last frame of five day pagers
 on:
   push:
-    branches: [checks/read-the-last-column-056e3a]
+    branches: [checks/film-a-day-056e3a]
     paths: ['.github/cold-visit/**', .github/workflows/film-cold-start.yml]
 permissions:
   actions: read
 jobs:
   phone:
     if: github.repository == 'expo/exact'
-    name: Drag on the unfolded Duo
+    name: Swipe the signed calendars
     runs-on: xcode-27
     timeout-minutes: 260
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       RECEIPTS: f6a11d03933b9a5a8fd6ba29d1057a4c210ce11f
+      PHONE: 2c37e797e69304a0d2c7bd81f804e4adb3a3e95a
       DUO: 83a3c4f89a4629112ce03d86db538dfdd53f6eab
     steps:
       - name: Read the visit and Duo hinge helper at their pins
         shell: bash
         run: |
           git clone -q --no-checkout --filter=blob:none --single-branch --no-tags https://github.com/expo/exact.git .
-          for pin in "$RECEIPTS" "$DUO" "$GITHUB_SHA"; do
+          for pin in "$RECEIPTS" "$PHONE" "$DUO" "$GITHUB_SHA"; do
             git fetch -q origin "$pin"
             test "$(git rev-parse FETCH_HEAD)" = "$pin"
           done
@@ -30,21 +31,25 @@ jobs:
           git archive "$GITHUB_SHA:apple/tool/tests/dialog_access" Observe.xcodeproj | tar -x -C "$d"
           git show "$RECEIPTS:.github/date-face/capture.py" >"$d/receipts.py"
           git show -s --format='%H %T' "$GITHUB_SHA" >"$d/recipe"
-          git checkout -q --detach "$DUO"
+          git show "$PHONE:.github/cold-visit/visit.py" >"$d/duo.py"
+          git archive "$DUO" scripts/duo/hinge_helper.m | tar -x
+          cp "$d/Observe.swift" "$d/Submitted.swift"
+          xcrun swift-format format --in-place "$d/Observe.swift"
+          xcrun swift-format lint --strict "$d/Observe.swift"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          artifact-ids: 17505941255
-          run-id: 50937344572
+          artifact-ids: 17611052583
+          run-id: 51194364130
           merge-multiple: true
           path: ${{ runner.temp }}/visit/products
           github-token: ${{ github.token }}
-      - name: Film the thumb and the rows on iOS 27.2
-        run: python3 -u "$RUNNER_TEMP/visit/visit.py"
+      - name: Film each day at rest on iOS 27.2
+        run: python3 -I -B -u "$RUNNER_TEMP/visit/visit.py"
       - name: Keep the visits, including any failed cases
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: inner
+          name: day-at-rest
           path: ${{ runner.temp }}/cold-results
           retention-days: 7
           compression-level: 1

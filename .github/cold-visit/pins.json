@@ -1,27 +1,43 @@
 {
-  "recipe": [
-    "da68d7675b1e55cd0744282e8281bbb83bc3dae8",
-    "e6849907d07a84047b7555c50ff759197c5d96f3"
+  "run": 51194364130,
+  "artifact": 17611052583,
+  "digest": "2e52d5ac720bb6d4cc14f94031ba2a9c7e5e6dc7b06dcef0440db707d377bbb5",
+  "kit": "3ccb5aea293c04915409b30f82115d25d1156e79",
+  "sdk": [
+    "79a649ad9ee63d68e91151bcb795aea427175302",
+    "cd58b26a6095e5d8f63ecea97082092740e6b141"
   ],
-  "product": [
-    "518abe9fe968b199362e80a7f2dba8d25b0c15a5",
-    "ebc0019b11ccc5f95f743182b0ecc485061d71fb"
-  ],
-  "signer": [
-    "7e41198cb5a0a7ff767f35d86c891cd1a6cc9abc",
-    "a1aca9c9db7561f259f81d980646c4be26226694"
-  ],
-  "hinge": [
-    "83a3c4f89a4629112ce03d86db538dfdd53f6eab",
-    "9df3d3fcbfe3fab3881e5d4fdfbcf4a8bbdc6d32"
-  ],
+  "hinge": "ab6f1f5a9fb0ea4e400229bbdd6b1d0dd11b8a6e",
   "runtime": {
     "identifier": "com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4",
     "version": "27.2",
     "buildversion": "24B91016s"
   },
-  "order": {
-    "first": "reported"
-  },
-  "contents": "3842937765fbed9bbb763b1aec3ea911b89283fd37977c2f0c36e17d6494e42b"
+  "apps": {
+    "reported": {
+      "middle": true,
+      "receipt": "3ffb78f605a754cb31f0441de83c48d060d10d0197720c585cd56f178f208f65",
+      "archive": "6a31b8995cba7e5321c06a03675101dde76074abc6380a54b6ba82521775bf89"
+    },
+    "navlatebandboth": {
+      "middle": true,
+      "receipt": "d190b4774ceebc3734c4e6e70e66b19142409efc568fe8ca088fb5237b875da7",
+      "archive": "ccd5f5c0769e6abfbfe00aebebffe224a8a438ae7b4ea0484987d7365789df09"
+    },
+    "still": {
+      "middle": false,
+      "receipt": "7229072d2470950ffd898e244f8be5086cebde43bbe21cbc9b9505990357fc0c",
+      "archive": "784b8ad914fe15f9e40b046dc6098722fe29ae433d239d6c7923ab8ae81e3677"
+    },
+    "navrichboth": {
+      "middle": false,
+      "receipt": "0cbd4ab29a57ae6b8f9740562739fdac479d9bd82bbe0795c591f0036539c5b9",
+      "archive": "d852294ba28fbbf78ebab7e9363942ea08cc18bd623b17f0544155a86be6203e"
+    },
+    "navlateboth": {
+      "middle": false,
+      "receipt": "f6713deb5896f7a83b37ace501635d1904714a4127e0c5989475841267174b38",
+      "archive": "3d14e0b107395c1fb0d8ab5c753e5ccbf89ffbbcb591c2016e03a41627aef23b"
+    }
+  }
 }
