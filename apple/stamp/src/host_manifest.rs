@@ -253,6 +253,7 @@ pub struct VerifiedHost {
     pub template: HostTemplate,
     pub bundle_dir: PathBuf,
     pub executable_path: PathBuf,
+    pub(crate) stamped_executable: String,
     pub(crate) executable: Vec<u8>,
     pub ledger: BTreeMap<String, u64>,
     pub unpinned_host_pack: bool,
@@ -409,6 +410,9 @@ impl HostPackManifest {
                 sdk.as_str()
             );
         };
+        let inside = executable_path.strip_prefix(&bundle_dir).unwrap();
+        let stamped_executable = macho::ios_executable_path(inside, &template.executable_name)
+            .map_err(|e| StampError::new("stamp.invalid-path", e.to_string()))?;
         let ledger = match &template.ledger_path {
             Some(rel) => {
                 let p = manifest_entry(host_pack_dir, rel)?;
@@ -423,6 +427,7 @@ impl HostPackManifest {
             template,
             bundle_dir,
             executable_path,
+            stamped_executable,
             executable,
             ledger,
             unpinned_host_pack,

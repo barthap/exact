@@ -324,10 +324,25 @@ pub(crate) fn classify_and_compile(
             Some("/host/ios/associatedDomains".into()),
         );
     }
+    let custom_scheme = development
+        && manifest.json.get("protocol_handlers").is_some()
+        && !local::protocol_routes(req.app_dir)
+            .map_err(|e| StampError::new("stamp.manifest-invalid", e))?
+            .is_empty();
+    let needs_link = writer == Ok(true) || domains || custom_scheme;
+    if (local || needs_link)
+        && template.is_some_and(|t| t.gesture_bridge)
+        && needs_gesture_readers(&plan)
+    {
+        contract_reason(
+            &mut reasons,
+            "gesture_bridge_unsupported",
+            "The iOS module SDK lacks gesture and layout pan support. Build the app from source.",
+        );
+    }
     let stampable = development && reasons.is_empty();
     let build_mode =
         plan_ios_build_mode(req.host_target, !development, stampable, req.host_env).ok();
-    let needs_link = writer == Ok(true) || domains;
     Ok(ClassifiedCompiled {
         classification: PlanClassification {
             flavor,
@@ -509,6 +524,10 @@ fn classify_native_key(
     let (kind, detail) = match key {
         "rust" if manifest.rust_mode("ios", true).ok() == Some("off") => return,
         "worlds" if value.as_object().is_some_and(|m| m.is_empty()) => return,
+        "worlds" if value.is_object() => (
+            "world_unlinked",
+            "build a standalone app on macOS to link the Rust game crates in `worlds`".into(),
+        ),
         "link" | "modules" | "launch" | "widgets" | "live_activities" | "shortcuts"
         | "file_handlers" | "protocol_handlers" | "data" | "background_tasks"
             if list.is_some_and(Vec::is_empty) =>
@@ -604,7 +623,6 @@ fn module_link(
         || packages.values().any(|id| {
             !id.starts_with("local/") && *id != exact_core_plan::clipboard_identity::PACKAGE_ID
         })
-        || needs_gesture_readers(plan)
         || exact_core_link::admit_ios(plan, false).is_err()
         || exact_core_link::plan_uses_images(plan)
         || exact_core_plan::native_tables::uses_audio(plan)
@@ -777,7 +795,7 @@ fn classify_plan(
     }
     if !template.gesture_bridge && needs_gesture_readers(plan) {
         let detail = format!(
-            "host `{}` lacks the native readers for gesture programs, layout pans, drag handles and reorder lists",
+            "Host `{}` lacks the readers for gesture programs, layout pans, drag handles and reorder lists. Update the host pack or build from source.",
             template.id
         );
         contract_reason(reasons, "gesture_bridge_unsupported", detail);
@@ -952,7 +970,8 @@ fn classify_plan(
 
 fn check_surfaces(plan: &Plan, template: &HostTemplate, reasons: &mut Vec<NativeReason>) {
     let mut entries = BTreeSet::new();
-    let mut add = |pkg: &str, kind: &str, sym: &str, digest: &str| {
+    let mut add = |package, kind: &str, symbol, digest: &str| {
+        let pkg = plan.str(package);
         if !pkg.is_empty() {
             entries.insert(SurfaceEntry {
                 package_id: pkg.into(),
@@ -960,29 +979,19 @@ fn check_surfaces(plan: &Plan, template: &HostTemplate, reasons: &mut Vec<Native
                 slice: "default".into(),
                 symbol_kind: kind.into(),
                 view_commands: vec![],
-                symbol_name: sym.into(),
+                symbol_name: plan.str(symbol).into(),
                 target_schema_digest: digest.into(),
             });
         }
     };
     for m in &plan.modules {
-        add(
-            plan.str(m.package),
-            "operation",
-            plan.str(m.extension),
-            plan.str(m.declared),
-        );
+        add(m.package, "operation", m.extension, plan.str(m.declared));
     }
     for e in &plan.module_events {
-        add(
-            plan.str(e.package),
-            "event",
-            plan.str(e.extension),
-            plan.str(e.declared),
-        );
+        add(e.package, "event", e.extension, plan.str(e.declared));
     }
     for v in &plan.views {
-        add(plan.str(v.package), "view", plan.str(v.tag), "");
+        add(v.package, "view", v.tag, "");
     }
     if entries.is_empty() {
         return;

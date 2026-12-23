@@ -78,8 +78,8 @@ pub(crate) fn entry(app: &Path) -> std::path::PathBuf {
 
 /// A component `root` tested standalone has no app directory, so no data
 /// module to answer the app's own sources: one that asks any is refused.
-pub(crate) fn standalone(root: &str, engine: &CoreEngine) -> Result<(), String> {
-    let asked = engine.own_app_sources();
+pub(crate) fn standalone(root: &str, plan: &Plan) -> Result<(), String> {
+    let asked = exact_core_plan::app_sources(plan);
     if asked.is_empty() {
         return Ok(());
     }
@@ -170,7 +170,25 @@ pub fn start_replay(
 
 pub fn parse(app: &Path, source: &str, mode: CompileMode) -> Result<Vec<TestDecl>, String> {
     let tests = contract::tests(source).map_err(|error| error.to_string())?;
+    check_calls(&tests, app, mode, None)?;
+    Ok(tests)
+}
+
+pub(super) fn check_calls(
+    tests: &[TestDecl],
+    app: &Path,
+    mode: CompileMode,
+    plan: Option<&Plan>,
+) -> Result<(), String> {
     let sources = std::cell::LazyCell::new(|| {
+        let names = |plan| {
+            let mut names = exact_core_plan::app_sources(plan);
+            names.extend(crate::test_faults::module_calls(plan));
+            Ok::<_, String>(names)
+        };
+        if let Some(plan) = plan {
+            return names(plan);
+        }
         let capture = match mode {
             CompileMode::Verification => contract_lower::CaptureSites::Verification,
             _ => contract_lower::CaptureSites::Mapped,
@@ -181,9 +199,7 @@ pub fn parse(app: &Path, source: &str, mode: CompileMode) -> Result<Vec<TestDecl
             contract::PortCompiled::Ordinary(plan, _) => plan,
             contract::PortCompiled::Collection(app) => app.plan.plan(),
         };
-        let mut names = exact_core_plan::app_sources(plan);
-        names.extend(crate::test_faults::module_calls(plan));
-        Ok::<_, String>(names)
+        names(plan)
     });
     for step in tests.iter().flat_map(|test| &test.steps) {
         let (Step::FailCall { source, span, .. } | Step::AnswerCall { source, span, .. }) = step
@@ -202,13 +218,14 @@ pub fn parse(app: &Path, source: &str, mode: CompileMode) -> Result<Vec<TestDecl
             ));
         }
     }
-    Ok(tests)
+    Ok(())
 }
 
 type Request = (String, String, Vec<u8>);
 
 #[derive(Debug, Default)]
 pub struct TestResult {
+    pub unknown: Option<(contract_syntax::Span, String)>,
     pub assertions: Vec<String>,
     pub failures: Vec<String>,
     pub hits: Vec<Hit>,
@@ -221,27 +238,53 @@ pub struct TestResult {
 
 /// A hostless replay cannot substitute a press for a hit test or a transfer.
 pub fn host_requirement(test: &TestDecl) -> Option<String> {
+    host_requirement_at(test).map(|(_, reason)| reason)
+}
+
+pub(crate) fn host_requirement_at(test: &TestDecl) -> Option<(contract_syntax::Span, String)> {
     if !test.hosts.is_empty() {
-        return Some(format!("requires a host from {}", test.hosts.join(", ")));
-    }
-    for step in &test.steps {
-        let input = match step {
-            Step::Tap { form, .. } | Step::TapRefusal { form, .. } => match form {
-                TapForm::PressAt(..) => "a press at a point",
-                TapForm::DragEnter(_) => "drag entry",
-                TapForm::Drop { .. } => "a drop",
-                _ => continue,
-            },
-            Step::Key { .. } if !is_enter(step) => "keyboard input beyond a single Enter",
-            Step::Drag { .. } => "a drag",
-            _ => continue,
-        };
-        return Some(format!(
-            "line {} requires a host for {input}",
-            step.span().line
+        return Some((
+            test.span,
+            format!("requires a host from {}", test.hosts.join(", ")),
         ));
     }
-    None
+    test.steps.iter().find_map(|step| {
+        let input = match step {
+            Step::Tap {
+                form, modifiers, ..
+            }
+            | Step::TapRefusal {
+                form, modifiers, ..
+            } => tap_requirement(form, modifiers)?,
+            Step::Key { .. } if !is_enter(step) => "keyboard input beyond a single Enter",
+            Step::Drag { .. } => "a drag",
+            _ => return None,
+        };
+        let span = step.span();
+        Some((
+            span,
+            format!("line {} requires a host for {input}", span.line),
+        ))
+    })
+}
+
+fn tap_requirement(form: &TapForm, modifiers: &str) -> Option<&'static str> {
+    if !modifiers.is_empty() {
+        return Some("a modified press");
+    }
+    Some(match form {
+        TapForm::Press | TapForm::Contextmenu => return None,
+        TapForm::PressAt(..) => "a press at a point",
+        TapForm::Hover => "pointer hover",
+        TapForm::Dblclick => "a double click",
+        TapForm::DragEnter(_) => "drag entry",
+        TapForm::Drop { .. } => "a drop",
+        TapForm::Into(_) => "a keyed row reveal",
+        TapForm::Pinch { .. } => "a pinch",
+        TapForm::Wheel { .. } => "wheel input",
+        TapForm::History(_) => "browser history navigation",
+        TapForm::MediaSession { .. } => "a media session action",
+    })
 }
 
 pub fn run<T>(
@@ -322,7 +365,7 @@ impl Case {
 }
 
 fn launch_time(launch: &[Step]) -> Result<Option<(WallTime, String)>, String> {
-    use chrono::{DateTime, NaiveDate, NaiveTime, Offset, Utc};
+    use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
     let (mut epoch, mut zone) = (None, None);
     for step in launch {
         match step {
@@ -346,16 +389,22 @@ fn launch_time(launch: &[Step]) -> Result<Option<(WallTime, String)>, String> {
     }
     .filter(|t| t.timestamp_millis() >= 0)
     .ok_or_else(|| format!("invalid test epoch {value:?}"))?;
-    let name = zone.unwrap_or("UTC");
+    wall_time(instant.timestamp_millis() as f64, zone.unwrap_or("UTC")).map(Some)
+}
+
+fn wall_time(epoch_at_zero: f64, name: &str) -> Result<(WallTime, String), String> {
+    use chrono::{DateTime, Offset};
+    let instant = DateTime::from_timestamp_millis(epoch_at_zero as i64)
+        .ok_or("the test clock is outside the supported date range")?;
     let tz = name
         .parse::<chrono_tz::Tz>()
         .map_err(|_| format!("unknown time zone {name:?}"))?;
     let offset = instant.with_timezone(&tz).offset().fix().local_minus_utc();
     let time = WallTime {
-        epoch_at_zero: instant.timestamp_millis() as f64,
+        epoch_at_zero,
         utc_offset: f64::from(offset) / 60.0,
     };
-    Ok(Some((time, name.into())))
+    Ok((time, name.into()))
 }
 
 pub(super) fn reloads(test: &TestDecl) -> bool {
@@ -380,7 +429,7 @@ pub(crate) fn run_case<T>(
     let lines @ (initial, _) = Step::split_launch(&test.steps);
     let (app, _) = roots;
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let case = Case {
+    let mut case = Case {
         faults: Faults::watching(&test.steps),
         settings: reloads(test).then(Arc::default),
         clock: launch_time(initial)?,
@@ -393,7 +442,14 @@ pub(crate) fn run_case<T>(
         Ok(())
     };
     let mut handle = None;
-    let mut launch = |setup: &[Step]| {
+    let faults = case.faults.clone();
+    let mut launch = |setup: &[Step], elapsed: f64| {
+        if elapsed > 0. {
+            let (epoch, zone) = case.clock.as_ref().map_or((0., "UTC"), |(time, zone)| {
+                (time.epoch_at_zero, zone.as_str())
+            });
+            case.clock = Some(wall_time(epoch + elapsed, zone)?);
+        }
         if let Some(previous) = handle.take() {
             close(previous)?;
         }
@@ -421,19 +477,29 @@ pub(crate) fn run_case<T>(
             }
         }
     };
-    let mut client = launch(initial)?;
-    let faults = &case.faults;
+    let mut client = launch(initial, 0.)?;
     let mut result = TestResult::default();
-    let restart = || launch(&[]);
-    let steps = run_lines(&mut client, lines, faults, roots, &mut result, restart);
+    let restart = |elapsed| launch(&[], elapsed);
+    let steps = run_lines(&mut client, lines, &faults, roots, &mut result, restart);
     let Some(handle) = handle else {
         return Err(steps.expect_err("only a failed reload leaves no live session"));
     };
     {
         let mut table = faults.lock();
-        result.failures = table.unmet();
+        let step_error = if let Some(command) = &table.unpresented_command {
+            let span = table.active_step.unwrap_or(test.span);
+            let reason = format!(
+                "line {} requested `{command}`. Run this interaction with a native presenter.",
+                span.line
+            );
+            result.unknown = Some((span, reason));
+            None
+        } else {
+            result.failures = table.unmet();
+            steps.err()
+        };
         result.failures.append(&mut table.errors);
-        result.failures.extend(steps.err());
+        result.failures.extend(step_error);
         result.hits = std::mem::take(&mut table.hits);
         result.carrier_asks = table.carrier_asks;
     }
@@ -520,7 +586,7 @@ fn run_lines(
     faults: &Faults,
     (app, fixtures): (&Path, &Path),
     result: &mut TestResult,
-    mut restart: impl FnMut() -> Result<Client, String>,
+    mut restart: impl FnMut(f64) -> Result<Client, String>,
 ) -> Result<(), String> {
     let assertions = &mut result.assertions;
     let mut location = "/";
@@ -530,7 +596,10 @@ fn run_lines(
     let mut fold = Fold::default();
     for step in launch {
         match step {
-            Step::At { location: at, .. } => location = at,
+            Step::At { location: at, span } => {
+                location = at;
+                faults.lock().active_step = Some(*span);
+            }
             Step::BeforeData { .. }
             | Step::Stored { .. }
             | Step::Epoch { .. }
@@ -572,8 +641,15 @@ fn run_lines(
     let known_ids = std::cell::LazyCell::new(|| authored_test_ids(app));
     let mut watch = unarranged::Unarranged::default();
     for step in steps {
-        if faults.lock().arm(step) {
-            continue;
+        {
+            let mut table = faults.lock();
+            if table.unpresented_command.is_some() {
+                break;
+            }
+            if table.arm(step) {
+                continue;
+            }
+            table.active_step = Some(step.span());
         }
         match step {
             Step::Request {
@@ -592,7 +668,10 @@ fn run_lines(
                     watch.observe(client, faults)?;
                 }
                 result.turns.extend(recorded(client, Range::Since(None))?);
-                *client = restart()?;
+                let Answer::Progress(progress) = call(client, Op::Progress)? else {
+                    return Err("the session did not return the clock reading".into());
+                };
+                *client = restart(progress.now_ms)?;
                 watch.reload(faults.lock().hits.len());
                 launch(client, viewport, edges, fold, &environment)?;
             }
@@ -1129,7 +1208,7 @@ fn drive(client: &Client, step: &Step, fixtures: Option<&Path>) -> Result<(), St
             target,
             modifiers,
             ..
-        } if modifiers.is_empty() && matches!(form, TapForm::Contextmenu | TapForm::Press) => {
+        } if tap_requirement(form, modifiers).is_none() => {
             if *form == TapForm::Contextmenu {
                 let node = require(target, "context target")?;
                 Event::ContextMenu { node }
