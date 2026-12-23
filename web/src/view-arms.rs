@@ -380,6 +380,14 @@ pub(super) fn regions(
                     .map(|(body, _)| body.unwrap_or_else(|| "[]".into()))
                     .collect::<Vec<_>>();
                 let key = || key(&scope.with(Some(v.clone()), index.clone(), false));
+                let row_body = |names: &str, values: &str, a: &str| {
+                    let block = format!("{{const k='r{id}:'+key;return {a}}}");
+                    if names.is_empty() {
+                        block
+                    } else {
+                        format!("(({names})=>{block})({values})")
+                    }
+                };
                 Ok(match (region.kind, arms.as_slice()) {
                     (RegionKind::When, [a]) if indexed => format!(
                         "...({subject}?((items,indices)=>{a})([undefined,...items],[undefined,...indices]):[])"
@@ -402,16 +410,18 @@ pub(super) fn regions(
                         )
                     }
                     (RegionKind::Each, [a]) if indexed => format!(
-                        "...each({subject},([v,x])=>((items,indices)=>{})([v,...items],[x,...indices]),([v,x],key)=>((items,indices)=>{{const k='r{id}:'+key;return {a}}})([v,...items],[x,...indices]))",
-                        key()?
+                        "...each({subject},([v,x])=>((items,indices)=>{})([v,...items],[x,...indices]),([v,x],key)=>{})",
+                        key()?,
+                        row_body("items,indices", "[v,...items],[x,...indices]", a)
                     ),
                     (RegionKind::Each, [a]) if joined && scope.qualified_keys => format!(
                         "...each({subject},v=>((items)=>{})([v,...items]),(v,key)=>((items,parentKey)=>{{const k=JSON.stringify([...JSON.parse(parentKey||'[]'),[{id},key]]);return {a}}})([v,...items],k))",
                         key()?
                     ),
                     (RegionKind::Each, [a]) if joined => format!(
-                        "...each({subject},v=>((items)=>{})([v,...items]),(v,key)=>((items)=>{{const k='r{id}:'+key;return {a}}})([v,...items]))",
-                        key()?
+                        "...each({subject},v=>((items)=>{})([v,...items]),(v,key)=>{})",
+                        key()?,
+                        row_body("items", "[v,...items]", a)
                     ),
                     (RegionKind::Each, [a]) if scope.qualified_keys => {
                         format!(
@@ -425,13 +435,14 @@ pub(super) fn regions(
                         )
                     }
                     (RegionKind::Each, [a]) => format!(
-                        "...each({subject},{}=>{},({row},key)=>{{const k='r{id}:'+key;return {a}}})",
+                        "...each({subject},{}=>{},({row},key)=>{})",
                         if index.is_some() {
                             format!("({row})")
                         } else {
                             row.clone()
                         },
-                        key()?
+                        key()?,
+                        row_body("", "", a)
                     ),
                     (RegionKind::Match, [a, b]) if indexed => format!(
                         "...(({v})=>((items,indices)=>{v}===null?{b}:{a})([{v},...items],[undefined,...indices]))({subject})"
