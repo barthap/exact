@@ -527,7 +527,7 @@ fn adaptive_grid_uses_available_width_and_centers_capped_cards() {
 }
 
 #[test]
-fn mounted_notice_keeps_its_position_and_percentage_calculations_after_a_window_change() {
+fn mounted_notice_keeps_its_position_and_size_calculations_after_a_window_change() {
     const LINKS: Links = include!(concat!(env!("OUT_DIR"), "/notice-inset.with.rs"));
     let plan = Plan::decode(include_bytes!(concat!(
         env!("OUT_DIR"),
@@ -541,13 +541,13 @@ fn mounted_notice_keeps_its_position_and_percentage_calculations_after_a_window_
         let mut sample = ViewportSample::from_viewport(VIEWPORT);
         sample.safe_area.top = 47.;
         sample.safe_area.left = 9.;
-        for (action, x, y, w) in [
-            ("show", -16., 16., 179.),
-            ("insets", -7., 63., 179.),
-            ("switch", -7., 47., 179.),
-            ("resize", -7., 16., 179.),
-            ("shift", 16.375, 12., 202.375),
-            ("switch", 16.375, 4.625, 202.375),
+        for (action, frame) in [
+            ("show", [-16., 16., 171., 12.]),
+            ("insets", [-7., 63., 171., 12.]),
+            ("switch", [-7., 47., 171., 12.]),
+            ("resize", [-7., 16., 171., 12.]),
+            ("shift", [16.375, 12., 194.375, 0.]),
+            ("switch", [16.375, 4.625, 194.375, 0.]),
         ] {
             if matches!(action, "insets" | "resize") {
                 if action == "resize" {
@@ -560,8 +560,8 @@ fn mounted_notice_keeps_its_position_and_percentage_calculations_after_a_window_
                 assert_eq!(engine.run(), Verdict::Accepted, "{action}");
             }
             drain_scene(&mut engine, &mut scene);
-            let notice = scene.item(find(&mut engine, "notice")).unwrap().node;
-            assert_eq!((notice.x, notice.y, notice.width), (x, y, w), "{action}");
+            let n = scene.item(find(&mut engine, "notice")).unwrap().node;
+            assert_eq!([n.x, n.y, n.width, n.height], frame, "{action}");
         }
     }
     check(CoreEngine::new(&plan, 7, measured()).unwrap());
