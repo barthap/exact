@@ -180,7 +180,7 @@ component App:
       button("Rate it 5", press=rate)
 ```
 
-`exact check web` refuses this example on the [scalar fast path](#restrictions-on-the-web).
+`exact check web` refuses this example on the [scalar fast path](#restrictions-on-the-web) because `rate` changes the record `book`.
 
 - Build a record with its type's name and every field: `Book(title="Dune", rating=4)`. A missing field is refused (`type-record-missing`). Contract has no `{ … }` record literal.
 - An enum's cases start with a capital letter and can carry typed fields (without `where`). A string enum lists quoted strings instead, and `*` marks its default.
@@ -542,9 +542,12 @@ component Choice(label: string, chosen: action(string)):
     button(label, press=chosen(label))
 ```
 
-- Give a prop a default to make it optional. A use that leaves out a required prop is refused (`syntax-missing-prop`).
+- Give a prop a default of its declared type to make it optional. A default can use file-level `data`, functions and enum cases. Pass values that depend on other props or state at the use site. An `action` prop takes no default. A use that leaves out a required prop is refused (`syntax-missing-prop`).
 - `in label: string` and `event chosen(name: string)` (or `event chosen(string)`) declare one prop each, on their own lines. An `event` is a prop that takes an action.
-- `slot` accepts the nodes indented under a use (at most one unnamed `slot` per component), and `children` draws them. `@footer: view` (or `@footer`) declares a named slot, and `@footer` draws it.
+- `slot` accepts the unnamed nodes indented under a use, and `children` draws them. A component has at most one unnamed `slot`.
+- `@footer: view` (or `@footer`) requires a fill at every use (`type-missing-slot`). Write `@footer?: view` or put `slot footer` on its own line to allow omission. A route cannot fill a named slot.
+- Draw each declared slot in the component’s view with a placeholder such as `@footer` (`type-undrawn-slot`).
+- Put `@footer:` directly under the use. For a conditional fill, write `@footer when shown:`. Indent content under either form, even for an optional slot. A bare `@footer` under the use goes to `children`. To forward a slot, put its placeholder inside the fill. The compiler refuses unknown names (`type-unknown-slot`) and misplaced fills (`type-misplaced-slot`).
 - `provide:` gives a value to every component below, and `inject:` reads it.
 - `params:` rows accept optional `range`, `step`, `control`, `options`, `label`, `help`, `group` and `priority` fields.
 - Data goes down as props and comes back through actions. Two-way bindings (`in-out`) and `out` members are refused (`syntax-no-two-way-binding`, `syntax-no-out-member`).
@@ -736,14 +739,15 @@ A `view` holds exactly one root element (`lower-one-root`). The root cannot be a
 
 ```text
 node         = element | use-node | if-node | for-node | match-node | let-node
-             | section-node | "children" NL | "@" NAME NL | "outlet" NL
+             | "children" NL | "@" NAME NL | "outlet" NL
              | "empty" NL | "?" NL | with-node ;
 element      = TAG [ "#" NAME ]
                ( "(" [ ( content | attr ) { "," attr } [ "," ] ] ")" | [ content ] { attr } )
-               [ block( attr-line | style-state | part | media | node ) ] ;
+               [ block( attr-line | style-state | part | media | node | section-node ) ] ;
 attr-line    = attr { attr } NL ;
 content      = expr ;
-use-node     = NAME "(" [ args ] ")" [ block( node | section-node ) ] ;
+use-node     = NAME "(" [ args ] ")" [ block( node | fill ) ] ;
+fill         = "@" NAME [ "when" expr ] ( for-node | block(node) ) ;
 section-node = "@" NAME [ "(" [ attr { "," attr } ] ")" ] [ "when" expr ]
                ( for-node | block(node) ) ;
 attr         = NAME [ "." NAME ] "=" value | NAME ;
@@ -905,7 +909,7 @@ component App:
       button("Grow", press=grow)
 ```
 
-`exact check web` refuses this example on the [scalar fast path](#restrictions-on-the-web).
+`exact check web` refuses this example on the [scalar fast path](#restrictions-on-the-web) because `grow` changes both inputs to the label, the enum `size` and the option `note`.
 
 Use the form in braces anywhere an expression goes. For an option, put `case some(x)` first and `case none` second. An indented `match` expression works for an enum or `string` (with `_:`) as the result of a `fn` body (including an indented `fn ... =` body) or one of its `if` branches; options use the braced form.
 
@@ -1008,10 +1012,13 @@ If a child cannot own a request or task, declare it in the root and pass the val
 
 The web compiler chooses a script based on the whole page. Run `exact check web` on the app you plan to publish. A smaller example can take a different path.
 
-- The **scalar fast path** handles simple updates such as incrementing a counter. It refuses non-scalar state (records, tagged enums, options and lists), `??`, `match` expressions and handlers that take a record or more than one scalar parameter (`web.static-required`).
-- The **transactional path** supports non-scalar state, `??`, `match` expressions and event records. A mutation, a state with `persist` or a `press` handler that takes a `MouseEvent` can select this path.
+- The compiler can render [text from a record](contract.md#records) or [an enum](contract.md#match) at build time when it reads only root state that never changes.
+- The **scalar fast path** handles simple updates such as incrementing a counter. It refuses changes to non-scalar state (records, enums other than string enums, options and lists), a `??` or `match` expression that reads that state, and handlers that take a record or more than one scalar parameter (`web.static-required`). On this path, keep each field in its own state or use a string enum.
+- The **transactional path** supports non-scalar state, `??`, `match` expressions and event records. A mutation, a state with `persist`, an `if`, `for` or `match` in the view that reads changing state, or a `press` handler that takes a `MouseEvent` can select this path.
 
 On both web paths, `exact check web` refuses `on failed(e):` on a mutation (`web.input-invalid`), `sequence`, sending and assigning the same mutation in one action (`web.static-required`), and these standard functions in browser expressions: `sin`, `cos`, `formatDecimal`, `calendarDiff`, `params`, `frame`, `measure`, `rangeFrame`, `elementFromPoint`, `elementsFromPoint` and `sharedFiles`.
+
+`exact check web` points to the expression or action the compiler cannot translate.
 
 ### Compile limits
 
