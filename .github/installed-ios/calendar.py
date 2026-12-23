@@ -169,7 +169,7 @@ def prepare_crate(project):
                 spec["path"] = str(location)
             value = "{" + ", ".join(f"{k}={json.dumps(v)}" for k, v in spec.items()) + "}"
         return f"{key} = {value}"
-    needed = "contract exact-apple-tool exact-plan exact-delivery exact-trust ring rustix serde_json sha2 tempfile".split()
+    needed = "contract exact-apple-tool exact-plan exact-delivery exact-trust ring rustix serde serde_json sha2 tempfile".split()
     manifest = "\n".join(["[package]", f'name="{name}"', 'version="0.0.0"', 'edition="2021"', "[dev-dependencies]",
                           *map(dependency, needed)])
     path = project / "Cargo.toml"

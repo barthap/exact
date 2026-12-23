@@ -19,7 +19,7 @@ jobs:
       PRODUCT: 3280613fd66ae71b7f8693b01b8df652f01f95a6
       TREE: 86c70ade28c7642761e672a04168d26eace13f50
       PARENT: 1cc2fdb929a272987c6fa9ef9e84f0af18821ada
-      TESTS: e968ca2adf5e25e544eb65474f1d81dfa3e4e101
+      TESTS: 14e510b37a28b2ef9b41e1e9c0598bbeb22caed6
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       RUSTUP_TOOLCHAIN: 1.100.1
       CARGO_PROFILE_TEST_DEBUG: '0'

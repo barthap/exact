@@ -18,6 +18,10 @@ fn put(path: &Path, bytes: impl AsRef<[u8]>) {
         .unwrap();
 }
 
+fn save(dir: &Path, name: &str, data: &impl serde::Serialize) {
+    put(&dir.join(name), serde_json::to_vec(data).unwrap());
+}
+
 fn assets(path: &Path) -> Assets {
     let mut a = Assets::from([
         ("hello.plan".into(), fs::read(path.join("hello.plan")).unwrap()),
@@ -113,10 +117,7 @@ impl Revision {
             targets: String::from_utf8(signed.targets).unwrap(),
             manifest: String::from_utf8(signed.manifest).unwrap(),
         };
-        put(
-            &dir.join("update.json"),
-            serde_json::to_vec(&metadata).unwrap(),
-        );
+        save(&dir, "update.json", &metadata);
         put(&dir.join("manifest.json"), &metadata.manifest);
         for (key, bytes) in blobs(&content) {
             put(&dir.join("blobs").join(key), bytes);
@@ -177,10 +178,7 @@ fn inspect(exe: &Path, prior: &Revision, next: &Revision, can_stage: bool) {
             .get_args()
             .map(|a| a.to_str().unwrap().to_owned())
             .collect();
-        put(
-            &next.dir.join(format!("{name}.args.json")),
-            serde_json::to_vec(&args).unwrap(),
-        );
+        save(&next.dir, &format!("{name}.args.json"), &args);
         let out = cmd.output().unwrap();
         put(&next.dir.join(format!("{name}.stdout")), &out.stdout);
         put(&next.dir.join(format!("{name}.stderr")), &out.stderr);
@@ -254,10 +252,7 @@ fn fixture_record(app: &Path, embedded: &Assets) -> PathBuf {
     let bodies = build::delivery::linked_bodies(&plan, false).unwrap();
     let raw = LinkedExpressions::new(fixture, Some(&boot), bodies);
     let root = app.join("fixture only");
-    put(
-        &root.join(EXPRESSION_RECORD),
-        serde_json::to_vec(&raw).unwrap(),
-    );
+    save(&root, EXPRESSION_RECORD, &raw);
     let exe = root.join("Card.app/Card");
     put(&exe.with_file_name("delivery.json"), boot);
     put(&exe, fixture);
@@ -322,10 +317,7 @@ fn run_card(native: bool, calendar: bool) {
         .iter()
         .map(|(k, v)| (k.clone(), [sum(v), sum(&embedded[k])]))
         .collect();
-    put(
-        &root.join("compiled-and-embedded.json"),
-        serde_json::to_vec(&comparison).unwrap(),
-    );
+    save(&root, "compiled-and-embedded.json", &comparison);
 
     let prior = Revision::sign(&f, root.join("prior"), 1, embedded);
     let mut approved = Vec::<Revision>::new();
@@ -426,14 +418,8 @@ fn open_offers(
     }
     verify(installed);
     put(&root.join("device-id"), &id);
-    put(
-        &root.join("built.json"),
-        serde_json::to_vec(&built).unwrap(),
-    );
-    put(
-        &root.join("installed.json"),
-        serde_json::to_vec(&present).unwrap(),
-    );
+    save(root, "built.json", &built);
+    save(root, "installed.json", &present);
 
     let mut app = Journey {
         device,
@@ -441,6 +427,10 @@ fn open_offers(
         evidence: root.into(),
         launches: 0,
     };
+    let store = app.store();
+    let boot = store.join("record.json");
+    let quarantine = store.join("quarantine-1.json");
+    let mut last_boot = 0;
     let mut launches = Vec::new();
     let mut first_y = None;
     enum Open {
@@ -486,10 +476,7 @@ fn open_offers(
         };
         assert!(alive(launch.pid));
         let dir = root.join(format!("launch-{}", turn + 1));
-        put(
-            &dir.join("first-frame.json"),
-            serde_json::to_vec(&launch.tree).unwrap(),
-        );
+        save(&dir, "first-frame.json", &launch.tree);
         put(&dir.join("process"), launch.pid.to_string());
         let photo = |name: &str| {
             simctl(&[
@@ -505,15 +492,37 @@ fn open_offers(
         let texts = launch.screen(label);
 
         let staged = matches!(step, Stage(_));
-        let record = app.until("active signed offer", 45, |r| {
-            sequence(&r["a"]) == Some(active.sequence)
+        let until = Instant::now() + Duration::from_secs(45);
+        let (record, reads) = loop {
+            let r: Value = match fs::read(&boot) {
+                Ok(bytes) => serde_json::from_slice(&bytes).unwrap(),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Value::Null,
+                Err(e) => panic!("{}: {e}", boot.display()),
+            };
+            let reads = origin.requests();
+            // A warm launch of the same release must close its own boot.
+            let closed = blessed(&r)
+                && r["id"].as_u64().is_some_and(|id| id > last_boot)
+                && r["p"]["id"] == r["id"];
+            if !reads.is_empty()
+                && sequence(&r["a"]) == Some(active.sequence)
                 && r["a"]["d"] == active.manifest
-                && (staged || blessed(r))
-        });
-        put(&dir.join("boot.json"), record.to_string());
+                && (staged || closed)
+            {
+                last_boot = r["id"].as_u64().unwrap();
+                break (r, reads);
+            }
+            assert!(
+                Instant::now() < until,
+                "{} never became ready. Record {r}, requests {reads:?}",
+                dir.display()
+            );
+            thread::sleep(Duration::from_millis(100));
+        };
+        save(&dir, "boot.json", &record);
         if matches!(step, Refuse { .. }) {
             assert_eq!(record["q"], 1);
-            let entry = fs::read(app.store().join("quarantine-1.json")).unwrap();
+            let entry = fs::read(&quarantine).unwrap();
             put(&dir.join("quarantine.json"), &entry);
             let saved: Value = serde_json::from_slice(&entry).unwrap();
             assert_eq!(saved["release"]["manifest_sha256"], candidate.manifest);
@@ -525,15 +534,9 @@ fn open_offers(
                 launch.log()
             );
         } else {
-            assert!(!app.store().join("quarantine-1.json").try_exists().unwrap());
+            assert!(!quarantine.try_exists().unwrap());
         }
 
-        let limit = Instant::now() + Duration::from_secs(30);
-        while origin.requests().is_empty() {
-            assert!(Instant::now() < limit, "no check after launch");
-            thread::sleep(Duration::from_millis(100));
-        }
-        let reads = origin.requests();
         assert_eq!(reads[0], "/metadata.json");
         if staged {
             for name in ["hello.plan", "app.ibc"] {
@@ -544,10 +547,7 @@ fn open_offers(
         } else {
             assert!(reads.iter().all(|path| path == "/metadata.json"));
         }
-        put(
-            &dir.join("requests.json"),
-            serde_json::to_vec(&reads).unwrap(),
-        );
+        save(&dir, "requests.json", &reads);
 
         assert!(alive(launch.pid));
         assert_eq!(launch.screen(label), texts);
@@ -571,10 +571,7 @@ fn open_offers(
         app.stop(&launch);
     }
     assert_eq!(inventory(&app.app.bundle), built);
-    put(
-        &root.join("opened.json"),
-        serde_json::to_vec(&launches).unwrap(),
-    );
+    save(root, "opened.json", &launches);
 }
 
 fn label_y(tree: &Value, name: &str) -> f64 {
