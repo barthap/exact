@@ -13,7 +13,8 @@ On **iOS, Android, macOS and Linux**, Contract can call
 `writeText(text=value)` from `@exact/clipboard` as a statement.
 
 - Standalone iOS, Android and macOS apps without collections can call
-  [`openBrowser`](#exactin-app-browser) from a button press.
+  [`openBrowser`](#exactin-app-browser) from a button press. On iOS,
+  the app must also omit Canvas drawers and `worlds`.
 - Standalone iOS apps without collections, Canvas drawers or `worlds`
   can also call `startAudioRecording` and `stopAudioRecording` from
   [`@exact/media`](#exactmedia) and `scheduleLocal`, `subscribePush` and

@@ -319,11 +319,7 @@ pub fn release(
     plan: &exact_plan::Plan,
     target: Target,
 ) -> Result<Option<Vec<u8>>, String> {
-    if !plan
-        .package_extensions()
-        .values()
-        .any(|pkg| provider_interface(pkg).starts_with("local/"))
-    {
+    if !plan.package_extensions().values().any(|pkg| app_owned(pkg)) {
         if target == Target::Ios {
             check_ios_location(&read_manifest(app)?, false)?;
         }
@@ -340,7 +336,7 @@ pub fn inspect(app: &Path, plan: &exact_plan::Plan, target: Target) -> Result<Re
     let packages = plan
         .package_extensions()
         .into_values()
-        .filter(|pkg| provider_interface(pkg).starts_with("local/"))
+        .filter(|pkg| app_owned(pkg))
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect::<Vec<_>>();

@@ -10,8 +10,10 @@ export function implementation({root}) {
       if (typeof url !== "string" || !/^https?:\/\/[^/\\?#]/i.test(url) ||
           /[\s\x00-\x1f\x7f\\]/.test(url) || new TextEncoder().encode(url).length > 4096)
         throw Error("InvalidURL");
-      const destination = new URL(url);
-      if (win.document.hidden || !win.navigator.userActivation?.isActive) throw Error("Unavailable");
+      let destination;
+      try { destination = new URL(url); }
+      catch { throw Error("InvalidURL"); }
+      if (win.document.hidden || win.navigator.userActivation?.isActive === false) throw Error("Unavailable");
       // Keep a handle to observe closure, but never expose the app to the destination.
       const tab = win.open("about:blank", "_blank");
       if (!tab) throw Error("Unavailable");

@@ -312,6 +312,19 @@ pub fn check_ios_plan(
     if !standalone {
         check(exact_apple_stamp::classify::unlinked_wakelock(plan));
         check(exact_apple_stamp::classify::unlinked_orientationlock(plan));
+        if plan.modules.iter().any(|m| {
+            exact_module_schema::local::provider_interface(plan.str(m.package))
+                == exact_pkg_in_app_browser::PACKAGE_ID
+        }) {
+            refusals.push(app_error(
+                Some("modules.send".into()),
+                "openBrowser from @exact/in-app-browser requires a standalone UIKit app".into(),
+                Some(
+                    "Remove openBrowser or use it without collections, Canvas drawers or worlds."
+                        .into(),
+                ),
+            ));
+        }
     }
     if let Err(message) = audio(plan, &manifest.json, standalone) {
         refusals.push(app_error(

@@ -3,6 +3,7 @@
 mod account;
 use crate::Result;
 use exact_module_schema::{local, BundleContribution, ModuleSchema, Target, TypeRef};
+use exact_pkg_in_app_browser as browser;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
@@ -217,10 +218,7 @@ pub fn check_manifests(plan: &exact_plan::Plan, app: &Path, min_sdk: u32) -> Res
     let root = app.canonicalize().map_err(|e| e.to_string())?;
     let mut libraries = libraries::Libraries::default();
     let packages = plan.package_extensions();
-    for id in packages
-        .into_values()
-        .filter(|id| local::provider_interface(id).starts_with("local/"))
-    {
+    for id in packages.into_values().filter(|id| local::app_owned(id)) {
         let module = root.join("modules").join(local::slug(id)?);
         let mut schema = local::load(&root, id, Target::Android)?;
         if let Err(error) = libraries.inspect(&root, &module, None, &mut schema, min_sdk) {
@@ -257,17 +255,11 @@ pub fn stage_hybrid(plan: &exact_plan::Plan, app: &Path, out: &Path) -> Result<(
         .map_err(|(key, message)| format!("{key}: {message}"))?;
     let orientation = crate::activity::orientation(app)?;
     protocol::validate(plan, &routes)?;
-    let has_local = packages
-        .values()
-        .any(|id| local::provider_interface(id).starts_with("local/"));
-    let browser = packages
-        .values()
-        .any(|id| id.strip_prefix("local/") == Some(local::browser::PACKAGE_ID));
+    let has_local = packages.values().any(|id| id.starts_with("local/"));
     let has_account = plan.account_call().is_some();
     let folds = needs_window_extensions(plan);
     let needs_activity = orientation.is_some() || open_url.is_some() || folds;
-    if !browser && !has_account && !has_views && !has_local && routes.is_empty() && !needs_activity
-    {
+    if !has_account && !has_views && !has_local && routes.is_empty() && !needs_activity {
         return Ok((0, min_sdk));
     }
     let root = app.canonicalize().map_err(|e| e.to_string())?;
@@ -287,26 +279,19 @@ pub fn stage_hybrid(plan: &exact_plan::Plan, app: &Path, out: &Path) -> Result<(
     } else {
         String::new()
     };
+    let mut custom_tabs = false;
     let mut permissions = BTreeSet::new();
     let mut libraries = libraries::Libraries::default();
     for (idx, (&ext, &id)) in packages.iter().enumerate() {
         if !id.starts_with("local/") {
             continue;
         }
-        let (schema, pkg, approved) = if local::provider_interface(id) == local::browser::PACKAGE_ID
-        {
-            let schema = local::browser_provider(plan, id, exact_pkg_in_app_browser::schema())?;
-            write(
-                dir,
-                "Browser.kt",
-                include_str!("../../../modules/packages/in-app-browser/android/Browser.kt"),
-            )?;
+        let (schema, pkg, approved) = if local::provider_interface(id) == browser::PACKAGE_ID {
+            let schema = local::browser_provider(plan, id, browser::schema())?;
+            write(dir, "Browser.kt", browser::ANDROID_SOURCE)?;
+            custom_tabs = true;
             sources += 1;
-            (
-                schema,
-                "exact.modules.exact_in_app_browser".into(),
-                Vec::new(),
-            )
+            (schema, browser::KOTLIN_PACKAGE.into(), Vec::new())
         } else {
             if ext != id {
                 bail!("invalid local Android binding for {id}");
@@ -393,11 +378,9 @@ pub fn stage_hybrid(plan: &exact_plan::Plan, app: &Path, out: &Path) -> Result<(
     let base = crate::hybrid_verify::hybrid_manifest(min_sdk);
     let mut manifest =
         exact_module_schema::android::assemble_android_manifest(&base, &contributions)?;
-    if browser {
-        manifest = manifest.replacen("<application", r#"<queries>
-        <intent><action android:name="android.support.customtabs.action.CustomTabsService" /></intent>
-    </queries>
-    <application"#, 1);
+    if custom_tabs {
+        let query = format!("{}\n    <application", browser::SERVICE_QUERY);
+        manifest = manifest.replacen("<application", &query, 1);
     }
     if let Some((name, _)) = orientation {
         let launch = r#"android:name="exact.android.ExactActivity""#;
@@ -422,9 +405,7 @@ pub fn stage_hybrid(plan: &exact_plan::Plan, app: &Path, out: &Path) -> Result<(
     }
     let manifest = protocol::stage(dir, manifest, &routes)?;
     write(dir, "AndroidManifest.xml", &manifest)?;
-    if has_local {
-        let release = local::release(&root, plan, Target::Android)?
-            .ok_or("missing release record for local Android providers")?;
+    if let Some(release) = local::release(&root, plan, Target::Android)? {
         let inventory = libraries.resources.link(dir, &release)?;
         let marker = release_class(&release, inventory.as_deref());
         let class = format!("package exact.android.app\n\ninternal class {marker}\n");

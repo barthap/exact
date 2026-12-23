@@ -4,6 +4,12 @@
 pub use exact_module_schema::local::browser::*;
 use exact_module_schema::*;
 
+pub const ANDROID_SOURCE: &str = include_str!("../android/Browser.kt");
+pub const KOTLIN_PACKAGE: &str = "exact.modules.exact_in_app_browser";
+pub const SERVICE_QUERY: &str = r#"<queries>
+        <intent><action android:name="android.support.customtabs.action.CustomTabsService" /></intent>
+    </queries>"#;
+
 pub fn schema() -> ModuleSchema {
     let mut supported = Vec::new();
     let mut contributions = Vec::new();

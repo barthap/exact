@@ -226,6 +226,15 @@ test('modules.js serializes concurrent calls in order and retries transient load
   host.destroy();
 });
 
+test('destroy cancels browser calls during and after provider loading', async () => {
+  const host = modules({}, { 'in-app-browser': async () => ({}) }, {}, {}, {});
+  const open = () => host.call('in-app-browser', 'openBrowser', [{ url: 'https://example.org/' }]);
+  const pending = open();
+  host.destroy();
+  await expect(pending).rejects.toThrow('Cancelled');
+  await expect(open()).rejects.toThrow('Cancelled');
+});
+
 test('modules.js command does not leak unhandled rejection when loader rejects permanently (REQ-L3-14.1)', async () => {
   const errors = [];
   const host = modules(

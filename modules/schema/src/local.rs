@@ -623,6 +623,10 @@ pub fn provider_interface(id: &str) -> &str {
     }
 }
 
+pub fn app_owned(id: &str) -> bool {
+    provider_interface(id).starts_with("local/")
+}
+
 pub fn bind_native_calls(file: &mut contract_syntax::File, target: &str) {
     let ios = target == "ios";
     for m in &mut file.modules {

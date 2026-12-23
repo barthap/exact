@@ -27,7 +27,10 @@ final class ExactInAppBrowserModule: ExactModule {
       args.url.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil,
       let url = URL(string: args.url), let scheme = url.scheme?.lowercased(),
       scheme == "http" || scheme == "https", url.host?.isEmpty == false
-    else { throw URLError(.badURL) }
+    else {
+      throw ModuleCallError.invalidArgument(
+        field: "url", detail: "Use an absolute HTTP or HTTPS URL of at most 4096 UTF-8 bytes.")
+    }
     let dismissed: Bool = try await context.present(call) { presenter, reply in
       #if os(macOS)
         guard NSWorkspace.shared.open(url) else { throw URLError(.cannotOpenFile) }

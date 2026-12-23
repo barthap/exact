@@ -279,7 +279,7 @@ Without one of the two, a reviewer refuses the change.
 
 - **App-owned native modules** (owner waiver 2026-12-14, LLP 1172.008.003).
   Shop item lookup may use app-local packages on web, iOS and Android.
-  Qualify macOS independently. Keep the thirteen standard packages locked
+  Qualify macOS independently. Keep the standard package roster locked
   and require separate service and view evidence on each app host.
 
 - **Native Windows app host and its checks** ([LLP 1197](../llp/1197-the-windows-host-in-exact3.rfc.md),

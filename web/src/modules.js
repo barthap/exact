@@ -253,7 +253,10 @@ export function modules(rows = {}, bound = {}, views = {}, events = {}, options 
     /*browser{*/
     // A presentation waits for dismissal. Other calls must not queue behind it.
     if (extension === "in-app-browser") {
-      return ensure(extension).then(entry => entry.impl[op](args[0], signal));
+      return ensure(extension).then(entry => {
+        if (!entry || destroyed) throw Error("Cancelled");
+        return entry.impl[op](args[0], signal);
+      });
     }
     /*}else{*//*}browser*//*local{*/
     if (extension.startsWith("local/")) {
