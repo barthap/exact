@@ -784,6 +784,8 @@ mod tests {
             br#"{"errors":[{"message":"first"},{"message":"second"}],"data":null}"#,
             br#"{"errors":[{"extensions":{"code":"ONLY_CODE"}}]}"#,
             br#"{"errors":[{"extensions":{"errorCode":"FALLBACK","code":"FIRST"}}]}"#,
+            br#"{"errors":[{"extensions":{"code":7,"errorCode":"LIMIT"}}]}"#,
+            br#"{"errors":[{"extensions":{"errorCode":false}}]}"#,
             br#"{"errors":[{"extensions":{"code":"old","errorCode":"FALLBACK","code":null}}]}"#,
             br#"{"errors":[{"extensions":{"code":"","errorCode":"old","errorCode":3}}]}"#,
             br#"{"errors":["non-object"]}"#,
