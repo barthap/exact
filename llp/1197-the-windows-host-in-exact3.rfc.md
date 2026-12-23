@@ -213,6 +213,10 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
   Virtualize and filter the result in Contract. For a single
   selection, reveal the exact name at its new position. Start at
   the first name if the entry is missing or the filter changes.
+  In the list, Page Down and Page Up move by the number of whole
+  rows that fit less one, with a minimum step of one. Use the current
+  viewport and spacing. Clamp to the filtered names, reveal the
+  highlight and focus **Show on page** without another directory read.
   Escape keeps the page selection after moving through the names.
   Include the highlighted name in the accessible label and
   identity of **Show on page**. Moving the highlight cancels
@@ -220,7 +224,7 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
   listing before paging. Reveal it by its new key without opening it. Show
   an empty selection if the name disappeared. A name identifies
   the current entry only. [Check cancellation, insertion, removal,
-  filtering and both bounds](../host/windows/tests/files/folder.rs).
+  filtering, paging at four scales and both bounds](../host/windows/tests/files/names.rs).
   Show the current name order in the folder bar. Reverse the sorted
   names before paging, including the candidate names for text search.
   Changing name order returns to the first page with the current filter
@@ -575,6 +579,15 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
   disappears, choose its successor, then its predecessor. If neither
   remains, focus the filter. [Check](../host/windows/tests/chat/app.rs)
   passage selection, removal and keyboard focus.
+  From **Starred**, offer to save the filtered list as one Markdown
+  note. Keep original bodies in conversation order. Identify the
+  author and message number in each heading. Report omitted images
+  before saving and in the heading. Exclude image data and hidden
+  messages. Count UTF-8 body bytes in TypeScript. For ASCII bodies,
+  use the string length to avoid a byte array per message at launch.
+  Include the ASCII headings and line breaks in the 64 KiB limit. Hide the
+  command in context or on overflow. [Check a queued command across
+  filtering and the last byte](../host/windows/tests/chat/app.rs).
   Intersect these filters with **With images** by counting attachments.
   Include messages with no caption. Decode only on request. Keep the
   search field in place when showing the surrounding messages.
@@ -606,8 +619,8 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
   restores the full text. Focus the top of the reading pane after
   switching. Show the source again on navigation, search and filtering.
   Always show source in the thread and in search results.
-  Allow clipboard writing and text export. Save only the selected
-  body to a new Markdown file. Use the original message number in
+  Allow clipboard writing and text export. **Save note** writes only
+  the selected body to a new Markdown file. Use the original message number in
   the suggested name. Cancel a held Copy text or Save note when
   selection or formatting changes. Label the copy action **Copy
   source** when formatted. [Check](../host/windows/tests/chat/app.rs)
@@ -1380,9 +1393,15 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
     references, cycles, undo, redo, formula export, a four-cell paste
     with an empty cell and an edit to F512.
     A window cannot overwrite the original file.
-  - On an edit, undo or redo, keep settled rows before both the
-    changed range and the first formula that reads a later row.
-    Stop there even if the read fails or the edit is farther down.
+  - On an edit, undo or redo, retain settled rows above the change
+    only where no earlier formula reads across that boundary. Track
+    the farthest row read so far, including nested reads, cache hits
+    and failures. Group overlapping spans from a formula to a later
+    row it reads. If a span crosses the boundary, return rows from
+    the start of that span. A span entirely above the change leaves
+    those rows intact. [Check](../host/windows/tests/sheet/history.rs)
+    overlapping references through undo and redo, and a two-row
+    reply after changing the last of 2,048 independent pairs.
     Skip evaluation of retained rows before the first formula.
     Recalculate every formula in the original order under the same
     read and depth limits. Keep range summaries, counts and fill

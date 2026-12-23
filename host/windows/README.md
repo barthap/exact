@@ -845,6 +845,14 @@ Search within that list or combine it with the reply and image
 filters. **Unstar** removes the mark. Stars belong to the open
 window and disappear when it closes.
 
+To keep the text together, choose **Starred** and check the count.
+For two results, choose **Save 2 as one note** below the list.
+Only the current results go into the new Markdown file. Each heading
+gives the author, original message number and number of images
+omitted. The body keeps its original Markdown. If the file would
+exceed 64 KiB, narrow the results before saving. Open the saved
+file in Notes.
+
 A message can include an [images array](https://docs.ollama.com/capabilities/vision)
 of up to eight base64 strings. If the file contains attachments,
 choose **With images** to see just those messages. Leave search
@@ -1348,13 +1356,26 @@ Count every row at the width of the widest row. One column can hold
 all 26 fit 236 rows. Press End to reach the last cell even when
 its column starts outside the view.
 Omit null characters. The original file stays unchanged.
-When you edit K512, the worker can return just row 512 even if
-every row has a running total. [Contract](../../apps/sheet/app.contract)
-keeps the earlier rows up to the first formula that reads a later
-row. For example, a total in B3 that reads A512 needs a new result
-when you change A512. [TypeScript](../../apps/sheet/app.ts) still
-replays the complete input and edit history. It skips retained rows
-with only literal cells before evaluating every formula in order.
+
+[Sheet](../../apps/sheet/app.contract) can keep rows above an edit
+when no formula in those rows reads across the boundary. Try this
+four-row CSV. Change A4 to 10.
+
+```csv
+1,=SUM(A1:A2)
+2,
+3,=SUM(A3:A4)
+4,
+```
+
+The second total rises from 7 to 13. The first stays at 3.
+
+The worker returns rows 3 and 4 together because B3 reads A4.
+The first pair stays in the grid. Change B1 to `=SUM(A1:A2)+B3`.
+Now editing A4 returns all four rows. [TypeScript](../../apps/sheet/app.ts)
+replays the input and applied edits and evaluates every formula in
+order. This preserves the same read limit and error results even
+when the [reply contains only two rows](tests/sheet/history.rs).
 
 For a packaged app that needs to copy text, enable `copy-text` and
 embed [app.json](../../apps/sheet/app.json) in `Sources::MANIFEST`.
@@ -1477,7 +1498,10 @@ In a folder with 129 to 8,192 items, choose **All names** or press
 Ctrl+G. In a name search choose **All matches**. If you selected
 one item, the list starts at that name when it is still present.
 Otherwise it starts at the top. Filter the list with Ctrl+F.
-In the list, use Home, End or the up and down arrows.
+In the list, use Home, End or the up and down arrows. Press Page Down
+or Page Up to move by a screen of names with one row of overlap.
+At the initial window height, each press moves six names. Make
+the window taller to move farther.
 Click a name or choose **Show on page** to reveal it without opening
 it. The button’s accessible label includes the selected name. Moving the
 highlight cancels a held press. Escape returns to the page and keeps

@@ -468,6 +468,44 @@ and removing the margin restored 82 and 34. These samples check the
 settled content. The controlled test exercises the intermediate width
 and checks both native indicator properties.
 
+## Edge Art and Ignore Edges on 2026-12-22 (C30 and C31)
+
+In Duo Lab, open Combinations and choose Edge Art or Ignore Edges.
+These two pages use automatic window fit. Their children can take one
+edge without releasing it for the rest of the page. Going back restores
+the prior fit. Check the original scroll frame, adjusted insets and
+offset in `duo_art_and_edge_choices_follow_the_page`.
+
+| iOS 27.2 simulator | Picture width × height | Body width | Top label y | Footer height | Aligned height |
+|---|---|---|---|---|---|
+| Duo cover | 466 × 282 | 382 | 90 | 58 | 44 |
+| Duo inner | 951 × 282 | 867 | 90 | 58 | 44 |
+| SE | 375 × 326 | 375 | 134 | 107 | 44 |
+
+The photo starts at the window origin. Only the area behind the title
+gets a translucent background. The body starts 200 points below the
+top guide. The 24-point footer extends through the bottom inset. On
+Ignore Edges the top label starts 8 points below the guide and the side
+label stays 16 points inside both safe edges. The bottom fill grows.
+The aligned block moves to the window edge without growing. Repeat
+with each page visible while opening and closing the Duo.
+
+## Padding on 2026-12-22 (C32 and part of C36)
+
+Open Padding in Combinations. The top row keeps at least 16 points
+on each side. The right gap was 84 on the Duo cover and inner display,
+and 16 on the SE. Remove the padding and add it back. The label box
+moves from (20, 20) to (0, 0) and back. The teal strip reaches the
+sides and bottom of the outer box in each state. Its height goes from
+44 to 24 and back to 44. The outer box and label box both report zero.
+Only the strip reads 20 on the sides and bottom when padding is active.
+
+Compare the layout against `duo_padding_is_local_and_reversible`.
+The scroll view consumes the controller band. Nested boxes can still
+reserve their own edges. The separate `auto 0` case needs a measured
+platform default. C36 also needs signed `-exact-additional-safe-area`
+and a controller test that removes its own prior contribution.
+
 ## Keyboard List and Resizes Content on 2026-12-22 (C25, C27–C29)
 
 Open Keyboard List in Combinations. Tap Show Keyboard, type a note,
