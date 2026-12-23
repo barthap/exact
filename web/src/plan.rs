@@ -264,7 +264,7 @@ pub(crate) struct Facts {
     pub(crate) outer_item_reads: RefCell<BTreeSet<(exact_plan::RegionsId, exact_plan::RegionsId)>>,
     pub(crate) route_inputs: BTreeSet<usize>,
     pub(crate) view_each: Cell<bool>,
-    /// All inline lists in a view share the same `each` signature.
+    /// Whether `each` takes the start of the row key as its first argument, in every call of a view.
     pub(crate) each_prefix: Cell<bool>,
     pub(crate) compared_rows: RefCell<BTreeMap<usize, Vec<usize>>>,
     pub(crate) display_rows: RefCell<BTreeSet<usize>>,
@@ -986,6 +986,8 @@ impl<'p> Plan<'p> {
         false
     }
 
+    /// Whether the view emits a list whose rows extend an outer key. It must count every such list
+    /// that `view_arms::regions` emits, or that list's rows lose the outer key.
     pub(crate) fn has_nested_rows(&self) -> bool {
         self.regions.iter().enumerate().any(|(id, region)| {
             region.kind == RegionKind::Each
