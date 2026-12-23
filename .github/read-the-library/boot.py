@@ -3,7 +3,6 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
-import re
 import stat
 import subprocess
 import sys
@@ -17,37 +16,35 @@ def boot_command(sdk):
     assert os.getuid() == os.geteuid() != 0
     kvm = Path("/dev/kvm")
     env = {k: os.environ[k] for k in ("HOME", "USER", "PATH", "LANG", "ANDROID_HOME", "ANDROID_AVD_HOME")}
-    if os.access(kvm, os.R_OK | os.W_OK):
+    kvm_ready = os.access(kvm, os.R_OK | os.W_OK)
+    if kvm_ready:
         assert stat.S_ISCHR(kvm.stat().st_mode)
-        accel, cores = "on", "2"
     else:
-        accel, cores = "off", "1"
         env["ANDROID_I_WANT_MY_TCG"] = "yes"
     return [str(sdk / "emulator/emulator"), "-avd", "Reader", "-port", "5554",
             "-no-window", "-no-audio", "-no-snapshot", "-no-boot-anim", "-no-metrics",
-            "-accel", accel, "-cores", cores, "-gpu", "swiftshader"], env, accel == "off"
+            "-accel", "on" if kvm_ready else "off", "-cores", "2", "-memory", "3072",
+            "-gpu", "swiftshader"], env, not kvm_ready
 
 
-def boot_errors(log):
-    for raw in log:
-        line = raw.decode(errors="replace").strip()
-        if (re.search(r"\b(error|panic|fatal)\b", line, re.I)
-                and not re.search(r"key|token|secret|password|auth|cert|bearer|cookie|://", line, re.I)):
-            yield line[:256]
+def server_counts(device, stage):
+    try:
+        fields = device.adb("shell", "getprop sys.system_server.start_count; nproc", timeout=20)
+        starts, cores = fields.splitlines()
+        counts = dict(server_starts=int(starts) if starts else None, cpus=int(cores))
+    except (ValueError, subprocess.SubprocessError) as error:
+        counts = dict(error=type(error).__name__)
+    device.record(stage=stage, **counts)
 
 
-def wait_for_boot(device, phone, log, progress):
-    start = time.monotonic()
-    last = None
+def wait_for_boot(device, phone):
+    deadline = time.monotonic() + 45 * 60
     while True:
-        elapsed = time.monotonic() - start
-        if (code := phone.poll()) is not None or elapsed > 45 * 60:
-            with log.open("rb") as stream:
-                errors = list(boot_errors(stream))[-8:]
-            record = dict(status="exited" if code is not None else "timed out",
-                          exit=code, seconds=elapsed, errors=errors)
-            print(json.dumps(record), file=progress, flush=True)
-            raise RuntimeError(record)
+        code = phone.poll()
+        if code is not None or time.monotonic() >= deadline:
+            state = "exited" if code is not None else "timed out"
+            device.record(status=state, exit=code)
+            raise RuntimeError(state)
         try:
             state = "booting"
             if device.adb("wait-for-device", "shell", "getprop", "sys.boot_completed", timeout=10).strip() == b"1":
@@ -57,13 +54,9 @@ def wait_for_boot(device, phone, log, progress):
             state = "waiting for adb"
         except subprocess.CalledProcessError as error:
             state = f"adb exited with code {error.returncode}"
-        if last != state:
-            record = dict(status=state, seconds=time.monotonic() - start)
-            print(json.dumps(record), flush=True)
-            print(json.dumps(record), file=progress, flush=True)
-            if state == "booted":
-                return
-            last = state
+        device.record(status=state)
+        if state == "booted":
+            return
         time.sleep(2)
 
 
@@ -82,19 +75,15 @@ def main(sdk, work, proof):
     build = Path(__file__).with_name("build.py")
     subprocess.run([sys.executable, "-I", "-B", build, sdk, work, proof], check=True)
     subprocess.run([tools / "avdmanager", "create", "avd", "-n", "Reader", "-k", IMAGE,
-                    "-d", "pixel_2", "-p", home / "Reader.avd"], input=b"no\n", check=True)
-    log = home / "boot.log"
-    with (
-        (proof / "boot.jsonl").open("x") as progress,
-        (proof / "commands.jsonl").open("x") as trace,
-        log.open("xb") as stream,
-    ):
+                    "-d", "5.1in WVGA", "-p", home / "Reader.avd"], input=b"no\n", check=True)
+    with (proof / "commands.jsonl").open("x") as trace:
         d = Device(sdk, trace, software=software)
         subprocess.run([d.path, "start-server"], check=True)
-        print(json.dumps(dict(status="starting", emulator=cmd[1:])), file=progress, flush=True)
-        with subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=stream, stderr=stream) as phone:
+        d.record(status="starting", emulator=cmd[1:])
+        with subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT) as phone:
             try:
-                wait_for_boot(d, phone, log, progress)
+                wait_for_boot(d, phone)
                 keys = ["ro.build.version.sdk", "ro.product.cpu.abilist",
                         "ro.dalvik.vm.native.bridge", "ro.build.fingerprint"]
                 api, abis, bridge, fingerprint = [d.shell("getprop", k) for k in keys]
@@ -102,9 +91,11 @@ def main(sdk, work, proof):
                 (proof / "device.json").write_text(json.dumps(dict(
                     api=api, abis=abis, bridge=bridge, build=fingerprint, prop=BUILD_PROP)))
                 for name in ("stale", "read"):
+                    server_counts(d, name)
                     d.read(name, work, proof)
             finally:
                 if phone.poll() is None:
+                    server_counts(d, "stop")
                     try:
                         d.adb("emu", "kill", timeout=20)
                         phone.wait(30)

@@ -20,20 +20,25 @@ class Device:
         self.path = sdk / "platform-tools/adb"
         self.timeout = 300 if software else 90
         self.trace = trace
+        self.start = time.monotonic()
+
+    def record(self, **event):
+        event["seconds"] = time.monotonic() - self.start
+        print(json.dumps(event), file=self.trace, flush=True)
 
     def adb(self, *args, timeout=None):
         verb = args[1] if args[0] in {"shell", "exec-out", "emu"} else args[0]
+        if args[:2] == ("shell", "pm"):
+            verb += " " + args[2]
         limit = self.timeout if timeout is None else timeout
-        print(json.dumps(dict(start=verb, timeout=limit)), file=self.trace, flush=True)
-        start = time.monotonic()
+        self.record(start=verb, timeout=limit)
         ok = False
         try:
             output = subprocess.check_output([self.path, "-s", SERIAL, *args], timeout=limit)
             ok = True
             return output
         finally:
-            seconds = time.monotonic() - start
-            print(json.dumps(dict(end=verb, seconds=seconds, ok=ok)), file=self.trace, flush=True)
+            self.record(end=verb, ok=ok)
 
     def shell(self, *args):
         return self.adb("shell", *args).decode().strip()
@@ -86,7 +91,9 @@ class Device:
         assert re.fullmatch(r"[A-Za-z0-9_.]+", receipt["activity"])
         assert sha256(apk.read_bytes()).hexdigest() == receipt["apk"]
         assert not self.shell("pm", "list", "packages", package)
-        assert b"Success" in self.adb("install", "--no-streaming", str(apk))
+        staged = f"/data/local/tmp/{name}.apk"
+        self.adb("push", str(apk), staged)
+        assert self.shell("pm", "install", staged) == "Success"
         try:
             path = self.shell("pm", "path", package).removeprefix("package:")
             assert re.fullmatch(r"/data/app/[A-Za-z0-9_./+=~-]+/base\.apk", path)
