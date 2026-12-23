@@ -8,13 +8,13 @@ import { attach, once } from '../support/differential.mjs';
 const observe = 'if(input){n._shown=p;';
 const ended = 'if(change&&n._ended!==undefined&&n._ended===n._edit)';
 export const mutations = {
-  'final clamp': [['return Math.min(hi,Math.max(lo,tidy));', 'return tidy;']],
+  'final clamp': [['return Math.min(hi,Math.max(lo,round(x)));', 'return round(x);']],
   'cancel mark': [[ended, 'if(change&&n._ended!==undefined)']],
   'unread repair': [["r.addEventListener('input',controlObserve,true);", '']],
   'extra reads': [[observe, observe + 'controlRead(n);']],
   'hexadecimal step': [[
-    /const number=\(s,f\)=>\/[^\n]+\/i\.test\(s\)&&Number\.isFinite\(\+s\)\?\+s:f;/,
-    'const number=(s,f)=>s&&Number.isFinite(+s)?+s:f;',
+    /const number=\(s,f\)=>\/[^\n]+\/i\.test\(s\)&&isFinite\(s\)\?\+s:f;/,
+    'const number=(s,f)=>s&&isFinite(s)?+s:f;',
   ]],
   'closed select Escape': [["if(e.key==='Escape'&&n._offer)controlCancel(n)", "if(e.key==='Escape'){n._ended=n._edit??=0;controlCancel(n)}"]],
   // With count treated as a copied scalar leaf, ordinary reconciliation
