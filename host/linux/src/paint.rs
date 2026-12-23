@@ -56,7 +56,7 @@ pub(crate) fn scroll_limit(scene: &Snapshot, owner: &exact_scene::Node) -> f32 {
 }
 
 /// One painted frame, with what input is aimed at while it is shown.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Painted {
     pub frame: Frame,
     /// Every pressable, editable or focusable node shown that is not inert, enabled or
@@ -245,6 +245,9 @@ pub struct Surface {
     pub backdrop: Option<u32>,
     /// Select the dark values of authored colours and neutral roles.
     pub dark: bool,
+    /// Permit sampling the current window when platform effects are enabled.
+    #[cfg(feature = "glass")]
+    pub glass: bool,
 }
 
 /// Paint the current view into a CPU frame with the platform's label painter.
@@ -403,21 +406,16 @@ pub fn finish<const HARDWARE: bool>(
     batch: &mut Option<&mut Vec<Quad>>,
     native: &mut impl Native,
 ) {
-    if !native.pending() {
-        flush::<HARDWARE>(frame, batch);
-    } else if let Some(quads) = batch.take() {
-        ground(frame, GROUND);
-        native.replay(frame, quads);
-        quads.clear();
-    }
-}
-
-fn flush<const HARDWARE: bool>(frame: &mut Frame, batch: &mut Option<&mut Vec<Quad>>) {
     if let Some(quads) = batch.take() {
         ground(frame, GROUND);
-        for quad in quads.drain(..) {
-            quad.replay::<HARDWARE>(frame);
+        if native.pending() {
+            native.replay(frame, quads);
+        } else {
+            for quad in quads.iter() {
+                quad.replay::<HARDWARE>(frame);
+            }
         }
+        quads.clear();
     }
 }
 
@@ -470,10 +468,7 @@ pub(crate) fn paint_with<const HARDWARE: bool>(
     }
     let mut out = Painted {
         frame,
-        controls: Vec::new(),
-        scrollers: Vec::new(),
-        visited: 0,
-        rows: None,
+        ..Default::default()
     };
     let whole = Inherited {
         sampling,
@@ -620,35 +615,57 @@ fn node<'scene, const HARDWARE: bool>(
                 || meta.is_some_and(|m| m.has_gesture || m.height_owner)));
     // The corners of the node's own shape, and its padding edge if it has a border.
     let (mut radii, mut widths) = (SQUARE, [0; 4]);
+    let frame = &mut out.frame;
+    let area = grid.rect(rect);
+    let clip = grid.clip(from.clip);
     if let Some(p) = fill.filter(|_| !moving && !navigation.transparent(id)) {
-        let mut paint = palette.resolve(snapshot, id, *p);
+        let paint = palette.resolve(snapshot, id, *p);
         radii = corners(&paint);
-        if let Some(background) = change.background {
-            paint.background_light = background;
+        let corners = grid.radii(radii);
+        #[cfg(feature = "glass")]
+        if !HARDWARE
+            && from.surface.is_some()
+            && !delegated
+            && alpha == 255
+            && meta.and_then(|m| m.background_material.as_deref()) == Some("glass")
+        {
+            finish::<HARDWARE>(frame, batch, native);
+            if !from.surface.is_some_and(|s| s.glass) || !frame.glass((area, corners), clip, grid) {
+                frame.fill(area, corners, clip, palette.canvas());
+            }
         }
-        widths = boxed::<HARDWARE>(
-            &mut out.frame,
-            &paint,
-            (rect, radii),
-            from.clip,
-            alpha,
-            batch,
-            native,
-        );
+        widths = [paint.top, paint.right, paint.bottom, paint.left].map(pixel);
+        let rgba = faded(change.background.unwrap_or(paint.background_light), alpha);
+        if !batch.as_mut().is_some_and(|q| {
+            area.intersect(clip.rect).is_empty()
+                || (widths == [0; 4] && (rgba & 255 == 0 || solid(q, area, corners, clip, rgba)))
+        }) {
+            finish::<HARDWARE>(frame, batch, native);
+            frame.fill(area, corners, clip, rgba);
+            if widths != [0; 4] {
+                let colours = [
+                    paint.top_light,
+                    paint.right_light,
+                    paint.bottom_light,
+                    paint.left_light,
+                ]
+                .map(|colour| faded(colour, alpha));
+                frame.border(area, corners, grid.widths(rect, widths), colours, clip);
+            }
+        }
     }
     if from.surface.is_some_and(|s| s.backdrop == Some(id))
         && kind == Kind::Box
         && !delegated
         && alpha != 0
     {
-        out.frame
-            .clear(grid.rect(rect), grid.radii(radii), grid.clip(from.clip));
+        frame.clear(area, grid.radii(radii), clip);
     }
     let source = meta.and_then(|m| m.image_source.as_deref());
     if let Some(picture) = source.and_then(|key| view.pictures.get(key).filter(|_| alpha != 0)) {
-        finish::<HARDWARE>(&mut out.frame, batch, native);
+        finish::<HARDWARE>(frame, batch, native);
         // Fit in layout units. Clip to the same physical edges that the border uses.
-        let outer = (grid.rect(rect), grid.radii(radii));
+        let outer = (area, grid.radii(radii));
         let mask: &[_] = if widths == [0; 4] {
             &[outer]
         } else {
@@ -659,9 +676,7 @@ fn node<'scene, const HARDWARE: bool>(
         let (iw, ih) = (picture.width.into(), picture.height.into());
         let [x, y, w, h] = crate::frame::image_box(fit, rect.w, rect.h, iw, ih).map(|n| n as f32);
         let dest = grid.rect(Rect::snap(rect.x as f32 + x, rect.y as f32 + y, w, h));
-        let clip = grid.clip(from.clip);
-        out.frame
-            .blit(picture, dest, mask, clip, alpha, from.sampling);
+        frame.blit(picture, dest, mask, clip, alpha, from.sampling);
     }
     if !HARDWARE && (kind.drawn_by_role() || kind == Kind::Text) {
         finish::<HARDWARE>(&mut out.frame, batch, native);
@@ -759,17 +774,12 @@ fn node<'scene, const HARDWARE: bool>(
             origin: (x, y),
             ink: ink(),
             alpha,
+            clip: content_clip(radii).unwrap_or(from.clip),
             ..from
         };
-        below.clip = content_clip(radii).unwrap_or(from.clip);
         if flags & flag::SCROLLS != 0 {
             let most = scroll_limit(snapshot, &record);
-            let offset = view
-                .scroll
-                .get(&id)
-                .copied()
-                .unwrap_or(0.0)
-                .clamp(0.0, most);
+            let offset = view.scroll.get(&id).unwrap_or(&0.).clamp(0., most);
             out.scrollers.push(Scroller {
                 node: id,
                 port: rect.intersect(from.clip.rect),
@@ -789,39 +799,41 @@ fn node<'scene, const HARDWARE: bool>(
         if children.len() > 1 && !order.is_empty() && !children.iter().map(rank).is_sorted() {
             children.to_mut().sort_by_key(rank);
         }
-        if let Some((old, run, port)) = previous.and_then(|old| {
+        let reuse = previous.and_then(|old| {
+            let run = old.rows?;
             let port = out.scrollers.first()?;
-            (port.node == id && old.controls.len() == children.len() && whole(port.offset.round()))
-                .then_some((old, old.rows?, *port))
-        }) {
+            if port.node != id
+                || old.controls.len() != children.len()
+                || !whole(port.offset.round())
+            {
+                return None;
+            }
             let shift = old.scrollers[0].offset.round() as i32 - port.offset.round() as i32;
-            let clip = below.clip.rect;
-            out.rows = Some(run);
+            out.rows = old.rows;
             out.controls.reserve_exact(children.len());
-            for (&child, mut target) in children.iter().zip(old.controls.iter().copied()) {
+            Some((&old.controls, run, shift))
+        });
+        for (i, &child) in children.iter().enumerate() {
+            if let Some((controls, run, shift)) = reuse {
+                let mut target = controls[i];
                 target.rect.y += shift;
+                let clip = below.clip.rect;
                 if target.node == child
                     && (target.rect.y.saturating_add(run.below) <= clip.y
                         || target.rect.y.saturating_sub(run.above) >= clip.y + clip.h)
                 {
                     out.controls.push(target);
-                } else {
-                    node::<HARDWARE>(
-                        view, out, child, below, false, navigation, native, batch, sample, None,
-                    );
+                    continue;
                 }
             }
-        } else {
-            for &child in children.iter() {
-                node::<HARDWARE>(
-                    view, out, child, below, false, navigation, native, batch, sample, None,
-                );
-            }
+            node::<HARDWARE>(
+                view, out, child, below, false, navigation, native, batch, sample, None,
+            );
         }
     }
     if view.focus == Some(id) {
         finish::<HARDWARE>(&mut out.frame, batch, native);
-        let (rect, radii, clip) = (grid.rect(rect), grid.radii(radii), grid.clip(from.clip));
+        let (rect, radii) = (area, grid.radii(radii));
         if kind.drawn_by_role() && kind != Kind::Range {
             out.frame.invert(rect, radii, clip);
         } else {
@@ -1004,7 +1016,7 @@ fn caption<const HARDWARE: bool>(
                     if quads.len() >= MAX_QUADS || index > u8::MAX as usize {
                         // Replay earlier lines exactly once, then paint this whole line.
                         quads.truncate(start);
-                        flush::<HARDWARE>(frame, batch);
+                        finish::<HARDWARE>(frame, batch, &mut |_, _, _| false);
                         return frame.text(line, x, y, scale, clip, rgba);
                     }
                     quads.push(Quad {
@@ -1019,7 +1031,7 @@ fn caption<const HARDWARE: bool>(
             }
             return;
         }
-        flush::<HARDWARE>(frame, batch);
+        finish::<HARDWARE>(frame, batch, &mut |_, _, _| false);
     }
     frame.text(line, x, y, scale, clip, rgba);
 }
@@ -1054,47 +1066,6 @@ fn control_inset(quads: &mut Vec<Quad>, rect: Rect, radii: Radii, clip: Clip, rg
         y += h;
     }
     true
-}
-
-/// Return border widths for clipping descendants and fitting pictures.
-fn boxed<const HARDWARE: bool>(
-    frame: &mut Frame,
-    paint: &Paint,
-    (rect, radii): (Rect, Radii),
-    clip: Clip,
-    alpha: u32,
-    batch: &mut Option<&mut Vec<Quad>>,
-    native: &mut impl Native,
-) -> [i32; 4] {
-    let grid = native.grid();
-    let area = grid.rect(rect);
-    let corners = grid.radii(radii);
-    let clip = grid.clip(clip);
-    let rgba = faded(paint.background_light, alpha);
-    let widths = [paint.top, paint.right, paint.bottom, paint.left].map(pixel);
-    if let Some(quads) = batch {
-        let handled = if widths == [0; 4] {
-            rgba & 255 == 0 || solid(quads, area, corners, clip, rgba)
-        } else {
-            area.intersect(clip.rect).is_empty()
-        };
-        if handled {
-            return widths;
-        }
-        finish::<HARDWARE>(frame, batch, native);
-    }
-    frame.fill(area, corners, clip, rgba);
-    if widths != [0; 4] {
-        let colours = [
-            paint.top_light,
-            paint.right_light,
-            paint.bottom_light,
-            paint.left_light,
-        ]
-        .map(|colour| faded(colour, alpha));
-        frame.border(area, corners, grid.widths(rect, widths), colours, clip);
-    }
-    widths
 }
 
 /// A control the scene leaves to its host, drawn plainly (above). Returns the

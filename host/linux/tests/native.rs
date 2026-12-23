@@ -233,6 +233,7 @@ fn seeded_native_fields_keep_the_authored_frame_and_palette() {
         let surface = Surface {
             dark,
             backdrop: None,
+            ..Surface::default()
         };
         let painted = paint_native(&view, surface, &mut labels);
         assert_eq!(painted.frame.pixel(0, 8), Some(canvas));
@@ -271,4 +272,45 @@ fn seeded_markdown_paints_the_line_breaks_it_measured() {
     let lines = paint("pre-wrap");
     assert!(lines != paint("nowrap"));
     assert!(lines == paint("normal"));
+}
+
+#[cfg(feature = "glass")]
+#[test]
+fn seeded_glass_filters_the_backdrop_inside_the_rounded_box_before_painting_children() {
+    use exact_linux::paint::{paint_native, Surface};
+    let source = r##"component App
+  view
+    column width=160 height=80 background-color="#000000"
+      column position="absolute" left=80 width=80 height=80 background-color="#ffffff" testId="clear"
+      column position="absolute" left=16 top=8 width=1 height=1 background-color="#00ff00"
+      column position="absolute" left=16 top=8 width=128 height=64 border-radius=16 backgroundMaterial="glass" background-color="transparent"
+        column width=4 height=4 position="absolute" left=64 top=16 background-color="#ff0000"
+"##;
+    let render = |source: &str, clear: bool, glass: bool| {
+        let host = Host::boot(contract::compile(source).unwrap(), "/", (), (), (160, 80)).unwrap();
+        let surface = Surface {
+            dark: clear,
+            glass,
+            backdrop: clear.then(|| host.find("clear").unwrap()),
+        };
+        paint_native(&host.view(), surface, &mut |_, _, _| false).frame
+    };
+    let plain = render(&source.replace("glass", "none"), false, true);
+    let glass = render(source, false, true);
+    assert_eq!(plain.pixel(79, 40), Some(0xff00_0000));
+    assert_eq!(plain.pixel(80, 40), Some(0xffff_ffff));
+    assert_eq!(glass.pixel(80, 24), Some(0xffff_0000));
+    assert_eq!(glass.pixel(16, 8), Some(0xff00_ff00));
+    assert_eq!(glass.pixel(79, 7), plain.pixel(79, 7));
+    let channel = |x| glass.pixel(x, 40).unwrap() & 255;
+    assert!(channel(79) > 64 && channel(80) < 192);
+    assert_eq!((channel(20), channel(138)), (0, 255));
+
+    let disabled = render(source, false, false);
+    assert_eq!(disabled.pixel(79, 40), Some(0xffff_ffff));
+    assert_eq!(disabled.pixel(80, 24), Some(0xffff_0000));
+    let fallback = render(source, true, true);
+    assert_eq!(fallback.pixel(79, 40), Some(0xff12_1212));
+    assert_eq!(fallback.pixel(80, 40), Some(0xff12_1212));
+    assert_eq!(fallback.pixel(80, 7), Some(0));
 }

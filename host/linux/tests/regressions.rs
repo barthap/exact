@@ -352,8 +352,17 @@ fn seeded_backdrop_follows_the_visible_node_before_tint_and_ink() {
     let view = host.view();
     let opaque = paint(&view);
     let marker = host.find("material").unwrap();
-    let draw =
-        |backdrop, dark| paint_native(&view, Surface { backdrop, dark }, &mut |_, _, _| false);
+    let draw = |backdrop, dark| {
+        paint_native(
+            &view,
+            Surface {
+                backdrop,
+                dark,
+                ..Surface::default()
+            },
+            &mut |_, _, _| false,
+        )
+    };
     assert_eq!(draw(None, false).frame, opaque.frame);
     assert_eq!(draw(Some(u32::MAX), false).frame, opaque.frame);
     assert!(opaque.frame.pixels.iter().all(|p| p >> 24 == 255));
@@ -395,6 +404,7 @@ fn seeded_backdrop_can_cover_the_whole_window_and_preserves_premultiplied_focus(
         Surface {
             backdrop: host.find("material"),
             dark: false,
+            ..Surface::default()
         },
         &mut |_, _, _| false,
     );
@@ -436,7 +446,11 @@ fn seeded_backdrop_matches_two_opaque_mattes_for_text_and_translucent_layers() {
                     pictures,
                     ..host.view()
                 },
-                Surface { backdrop, dark },
+                Surface {
+                    backdrop,
+                    dark,
+                    ..Surface::default()
+                },
                 &mut |_, _, _| false,
             )
         };
@@ -528,6 +542,7 @@ fn seeded_native_labels_see_the_scaled_backdrop_and_dark_role_colours() {
         Surface {
             backdrop: host.find("background"),
             dark: true,
+            ..Surface::default()
         },
         &mut labels,
     );
@@ -557,6 +572,7 @@ fn seeded_dark_panel_keeps_ink_and_targets_visible_over_the_backdrop() {
         let surface = Surface {
             backdrop: host.find("material"),
             dark,
+            ..Surface::default()
         };
         paint_native(&host.view(), surface, &mut |_, _, _| false)
     };
