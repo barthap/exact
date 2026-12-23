@@ -184,25 +184,22 @@ internal open class FieldScrollLayout(context: Context) : FrameLayout(context) {
 
     private var contact: Contact? = null
 
-    fun watch(edit: EditText, id: Int, scene: SceneState, canvas: ExactCanvasView) {
-        edit.setOnTouchListener { _, event ->
-            if (event.actionMasked == MotionEvent.ACTION_DOWN && event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN) &&
-                scene.scrollableIds.isNotEmpty()
-            ) {
-                val field = scene.nodes[id] ?: return@setOnTouchListener false
-                val hit = CanvasHitResult()
-                var node = field
-                for (depth in 0 until scene.nodes.size) {
-                    hit.include(node)
-                    if (node.id == canvas.renderRootOverride) break
-                    node = scene.nodes[node.parentId] ?: break
-                }
-                if (hit.scrollId != 0) {
-                    contact = Contact(edit, scene, canvas, id, field.generation, hit, event.x + edit.left, event.y + edit.top)
-                }
-            }
-            false
+    fun acceptDown(
+        field: ExactFieldHost.FieldBinding,
+        scene: SceneState,
+        canvas: ExactCanvasView,
+        event: MotionEvent,
+    ): Boolean {
+        val edit = field.view
+        val x = event.x + edit.left
+        val y = event.y + edit.top
+        val density = canvas.primitives.density
+        val hit = canvas.hitTest((x - canvas.left) / density, (y - canvas.top) / density)
+        if (hit.fieldId != field.id) return false
+        if (hit.scrollId != 0 && event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN)) {
+            contact = Contact(edit, scene, canvas, field.id, field.generation, hit, x, y)
         }
+        return true
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {

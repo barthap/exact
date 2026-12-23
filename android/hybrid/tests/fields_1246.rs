@@ -196,6 +196,44 @@ fn android_field_host_source_contracts_and_line_caps_hold() {
     assert!(jni_rs.contains("const FN_NEW_OBJECT_ARRAY: usize = 172;"));
 }
 
+#[test]
+fn input_alignment_preserves_the_resolved_edges_and_native_default() {
+    let plan = compile_plan(
+        r#"component App:
+  view:
+    column:
+      input text-align="left" aria-label="left" testId="left"
+      input text-align="right" aria-label="right" testId="right"
+      input text-align="center" aria-label="center" testId="center"
+      input aria-label="default" testId="default"
+      input direction="rtl" text-align="end" aria-label="end" testId="end"
+"#,
+    );
+    let mut session = Session::boot(
+        &plan,
+        1,
+        viewport(),
+        SafeAreaInsets::default(),
+        FixedMeasure,
+    )
+    .unwrap();
+    let mut scene = Mirror::default();
+    scene.apply(&session.take_and_acknowledge_delta().unwrap());
+    for (name, align) in [
+        ("default", 0),
+        ("center", 1),
+        ("right", 2),
+        ("left", 3),
+        ("end", 3),
+    ] {
+        assert_eq!(
+            scene.nodes[&scene.by_test_id(name).unwrap()].text_align,
+            align,
+            "{name}"
+        );
+    }
+}
+
 #[cfg(all(exact_native, exact_android_canvas))]
 #[test]
 fn field_scroll_margins_follow_the_style_without_moving_the_field() {

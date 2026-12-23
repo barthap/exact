@@ -18,6 +18,7 @@ internal data class CanvasHitResult(
     val scrollables: ArrayList<Int> = ArrayList(4),
     val gestures: ArrayList<Int> = ArrayList(4),
 ) {
+    var fieldId: Int = 0
     var nativeViewId: Int = 0
     var videoTap: VideoTouch? = null
     var hitAny: Boolean = false
@@ -240,6 +241,13 @@ private fun hitTestNode(
         }
     }
     if (node.inert || !inside || node.isPointerNone) return false
+    // An editor owns its content box even when its background is transparent.
+    if (node.isEditable) {
+        out.fieldId = node.id
+        out.hitAny = true
+        out.include(node)
+        return true
+    }
     if (EXACT_VIDEO_CONTROLS_ENABLED && node.kind == KIND_VIDEO && !node.isDisabled) {
         val controls = scene.videoControls?.invoke(node.id)
         if (controls != null && pointInsideRoundedNativeNode(node, nx, ny, effH)) {

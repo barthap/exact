@@ -864,6 +864,38 @@ private fun checkInputInk(context: Context, errors: MutableList<String>) {
     editor.clearFocus()
     editor.isCursorVisible = true
 
+    // Change alignment on the same editor. The hint uses a separate Android layout.
+    node.placeholder = "HH"
+    for ((align, value) in listOf(1 to "HH", 1 to "", 2 to "HH", 3 to "שלום", 2 to "שלום")) {
+        node.text = value
+        node.textAlign = align
+        val edit = layout(FieldHints(0, 0, left = 24f, right = 8f), 48f)
+        val frame = Bitmap.createBitmap(edit.width, edit.height, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(frame))
+        val background = frame.getPixel(0, 0)
+        var first = edit.width
+        var last = -1
+        for (y in 0 until edit.height) for (x in 0 until edit.width) {
+            if (frame.getPixel(x, y) == background) continue
+            first = minOf(first, x)
+            last = maxOf(last, x)
+        }
+        frame.recycle()
+        val end = edit.width - edit.paddingRight
+        val leftGap = first - edit.paddingLeft
+        val rightGap = end - last - 1
+        val gap = when (align) {
+            1 -> leftGap - rightGap
+            2 -> rightGap
+            else -> leftGap
+        }
+        if (last < first || abs(gap) > 4 * density) {
+            errors += "Input density=$density align=$align value='$value' drew at $first..$last inside ${edit.paddingLeft}..$end"
+        }
+    }
+    node.placeholder = ""
+    node.textAlign = 0
+
     node.fontSize = 14f
     node.radiusTL = 8f
     node.borderTop = 1f
@@ -1007,12 +1039,12 @@ internal fun checkFieldScrolling(context: Context, sheet: Boolean = false) {
         "Remount or padding change collapsed the backward selection"
     }
     check(edit.requestFocus())
-    class Stroke(val y: Float) {
+    class Stroke(val y: Float, val x: Int = 100) {
         private val start = SystemClock.uptimeMillis()
         fun send(action: Int, t: Long, dy: Int, dx: Int = 0, returnToStart: Boolean = false) {
-            val event = MotionEvent.obtain(start, start + t, action, px(100 + dx).toFloat(), y + dy, 0)
+            val event = MotionEvent.obtain(start, start + t, action, px(x + dx).toFloat(), y + dy, 0)
             try {
-                if (returnToStart) event.addBatch(start + t + 1, px(100).toFloat(), y, 1f, 1f, 0)
+                if (returnToStart) event.addBatch(start + t + 1, px(x).toFloat(), y, 1f, 1f, 0)
                 event.source = InputDevice.SOURCE_TOUCHSCREEN
                 check(root.dispatchTouchEvent(event))
             } finally {
@@ -1093,6 +1125,30 @@ internal fun checkFieldScrolling(context: Context, sheet: Boolean = false) {
     }
     tap(1)
     check(presses == listOf(footer.id))
+
+    val clear = SceneNode(5).apply {
+        parentId = port.id
+        flags = FLAG_PRESSABLE
+        kind = KIND_PRESSABLE
+        x = 208f
+        y = scene.nodes.getValue(2).y
+        width = 72f
+        height = 48f
+    }
+    scene.nodes[clear.id] = clear
+    fun tapOverlap() = with(Stroke(edit.top + px(16).toFloat(), x = 244)) {
+        send(MotionEvent.ACTION_DOWN, 0, 0)
+        send(MotionEvent.ACTION_UP, 20, 0)
+    }
+    presses.clear()
+    port.children = intArrayOf(2, clear.id)
+    tapOverlap()
+    check(presses == listOf(clear.id)) { "The editor took the button's tap" }
+    port.children = intArrayOf(clear.id, 2)
+    tapOverlap()
+    check(presses == listOf(clear.id)) { "The button took a tap through the editor" }
+    port.children = intArrayOf(2)
+    scene.nodes.remove(clear.id)
 
     // Half of the editor crosses a fixed header. Only the native view paints green.
     port.y = 56f
