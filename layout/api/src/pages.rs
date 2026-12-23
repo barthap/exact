@@ -257,6 +257,7 @@ impl<V> Pages<V> {
         self.get_mut(key)
     }
 
+    #[cold]
     #[inline(never)]
     fn entry_overflow(&mut self, slot: u128) -> &mut Option<V> {
         let number = slot >> 8;
@@ -283,6 +284,7 @@ impl<V> Pages<V> {
             return self.entry_overflow(slot);
         };
         if tag != 0 && self.overflow != 0 {
+            core::hint::cold_path();
             if let Some((oi, oat)) = self.index.place(slot) {
                 if self.page(oi).slots.get(oat).is_some_and(Option::is_some) {
                     return &mut self.page_mut(oi).slots[oat];
@@ -297,6 +299,7 @@ impl<V> Pages<V> {
             (at < page.slots.len() && page.slots[at].is_some()).then(|| page.tag_at(at))
         };
         if let Some(stored) = occupied {
+            core::hint::cold_path();
             if stored == tag {
                 return &mut self.page_mut(i).slots[at];
             }
@@ -411,9 +414,20 @@ impl<V> Pages<V> {
         key: &impl PageKey,
         predicate: impl FnOnce(&V) -> bool,
     ) -> Option<V> {
+        self.vacate(key, |slot| slot.take_if(|value| predicate(value)))
+    }
+
+    /// Empties the slot of `key` unless `take` returns nothing. `take` leaves the slot
+    /// empty when it returns what it read there.
+    #[inline]
+    pub(crate) fn vacate<R>(
+        &mut self,
+        key: &impl PageKey,
+        take: impl FnOnce(&mut Option<V>) -> Option<R>,
+    ) -> Option<R> {
         let (i, at) = self.locate(key.slot())?;
         let page = &mut self.chunks[i / PAGES_PER_CHUNK][i % PAGES_PER_CHUNK];
-        let value = page.slots.get_mut(at)?.take_if(|value| predicate(value))?;
+        let value = take(page.slots.get_mut(at)?)?;
         self.live -= 1;
         page.live -= 1;
         let number = page.number;
@@ -755,6 +769,8 @@ impl NodeMarks {
 }
 
 impl<V> Pages<V> {
+    #[inline(never)]
+    #[cold]
     fn push_page(&mut self, number: u128) -> usize {
         let index = self.pages;
         if self.chunks.len() == index / PAGES_PER_CHUNK {
