@@ -101,7 +101,7 @@ fn evolved(saved: &Shape, now: &Shape, id: u64, wire: &mut Wire) -> Result<(), L
         {
             return error.into();
         }
-        let Some(at) = saved.reshaped(now) else {
+        let Some(at) = saved.reshaped(now, None) else {
             return error.into();
         };
         let fix = if at.grew {
