@@ -7,7 +7,6 @@ function routeSplitObserve(host){
   routeSplitMeasuredW=null;
   if(!host||typeof ResizeObserver!=='function')return;
   routeSplitRo??=new ResizeObserver(([e])=>{
-    if(e.target!==routeSplitHostEl)return;
     const w=e.contentBoxSize?.[0]?.inlineSize??e.target.clientWidth;
     if(w!==routeSplitMeasuredW){routeSplitMeasuredW=w;routeSplitDeclCommit();}
   });
@@ -37,11 +36,12 @@ function routeSplitSyncRail(host,activeCols,w,fold,modal){
     if(routeSplitRail&&routeSplitRail.parentElement)routeSplitRail.style.display='none';
     return;
   }
-  if(!routeSplitRail){
+  if(routeSplitRail?.parentElement!==host){
+    routeSplitRail?.remove();
     routeSplitRail=document.createElement('div');
     routeSplitRail.dataset.routeSplitRail='';
+    host.appendChild(routeSplitRail);
   }
-  if(routeSplitRail.parentElement!==host)host.appendChild(routeSplitRail);
   routeSplitRail.style.display='';
   const stale=new Set(routeSplitRail.children);
   for(const col of activeCols){
@@ -59,7 +59,7 @@ function routeSplitSyncRail(host,activeCols,w,fold,modal){
         e.preventDefault();
         sep.setPointerCapture?.(e.pointerId);
         const startX=e.clientX,startW=sep._curW||col.spec[0];
-        const rtl=typeof getComputedStyle==='function'&&getComputedStyle(sep).direction==='rtl';
+        const rtl=typeof getComputedStyle==='function'&&getComputedStyle(host).direction==='rtl';
         const onMove=ev=>{
           const dx=rtl?startX-ev.clientX:ev.clientX-startX;
           const next=routeSplitClamp(startW+dx,sep._spec,routeSplitWidth(),sep._otherSum||0);
@@ -77,7 +77,7 @@ function routeSplitSyncRail(host,activeCols,w,fold,modal){
         sep.addEventListener('pointercancel',onUp);
       });
       sep.addEventListener('keydown',e=>{
-        const rtl=typeof getComputedStyle==='function'&&getComputedStyle(sep).direction==='rtl';
+        const rtl=typeof getComputedStyle==='function'&&getComputedStyle(host).direction==='rtl';
         const step=e.shiftKey?64:16;
         let next=null;
         if(e.key==='ArrowLeft')next=(sep._curW||col.spec[0])+(rtl?step:-step);
