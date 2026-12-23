@@ -437,15 +437,20 @@ fn root_all_published_artifacts_keep_main_bytes() {
         actual.len() >= 25 && actual.values().map(|files| files.len()).sum::<usize>() >= 80,
         "retain at least 25 accepted apps and 80 published artifacts"
     );
-    for file in [
-        "index.html",
-        "docs/index.html",
-        "404.html",
-        "assets/hero.svg",
-        "assets/object.svg",
-    ] {
+    // An asset's published name carries a hash of its bytes.
+    let assets: Vec<_> = expected["apps/web-fixture"]
+        .keys()
+        .map(String::as_str)
+        .filter(|file| file.starts_with("assets/"))
+        .collect();
+    assert_eq!(assets.len(), 2, "{assets:?}");
+    for file in ["index.html", "docs/index.html", "404.html"]
+        .into_iter()
+        .chain(assets)
+    {
         assert_eq!(
-            actual["apps/web-fixture"][file], expected["apps/web-fixture"][file],
+            actual["apps/web-fixture"].get(file),
+            expected["apps/web-fixture"].get(file),
             "static fixture identity: {file}"
         );
     }
