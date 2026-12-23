@@ -426,9 +426,9 @@ impl<'a> Plan<'a> {
         }
         Ok(p)
     }
-    fn finish<const REPORT: bool>(&mut self, now: Shape) -> Result<Wire, DecodeError> {
+    fn finish<const REPORT: bool>(&mut self, now: Shape) -> Result<Wire, LoadError> {
         let mut wire = Wire::default();
-        self.now.evolved(&now, self.id, &mut wire)?;
+        evolved(&self.now, &now, self.id, &mut wire)?;
         if REPORT {
             self.convert = Some(std::mem::replace(&mut self.now, now));
         }

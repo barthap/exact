@@ -41,7 +41,8 @@ const COMPACT: u8 = 2;
 #[derive(Clone, PartialEq, Eq)]
 #[cfg_attr(not(all(target_arch = "wasm32", not(debug_assertions))), derive(Debug))]
 pub enum LoadError {
-    /// A content initialiser or a pending content edit was refused.
+    /// A content initialiser or a pending content edit was refused, or a saved type
+    /// has another shape in this build and the refusal names its field.
     Content(crate::data::refusal::Fragment),
     #[doc = "The bytes are not a save of this engine."]
     NotASave,
@@ -88,6 +89,28 @@ pub enum LoadError {
     Decode(DecodeError),
     #[doc = "A relation row breaks a rule of the parent relation at this entity."]
     Links { entity: Entity, rule: LinkRule },
+}
+
+/// Checks a saved shape against the build's, as [`Shape::evolved`] does. A build
+/// that has names refuses a changed shape by its type and field; a delivery, which
+/// has none, by the type's id.
+fn evolved(saved: &Shape, now: &Shape, id: u64, wire: &mut Wire) -> Result<(), LoadError> {
+    saved.evolved(now, id, wire).map_err(|error| {
+        if cfg!(all(target_arch = "wasm32", not(debug_assertions)))
+            || !matches!(error, DecodeError::Reshaped { .. })
+        {
+            return error.into();
+        }
+        let Some(at) = saved.reshaped(now) else {
+            return error.into();
+        };
+        let fix = if at.grew {
+            "put a new field last and mark it `#[data(default)]`; for any other change, register a migration"
+        } else {
+            "register a migration"
+        };
+        LoadError::Content(crate::content::reshaped(at.ty, at.field, at.tag, fix))
+    })
 }
 
 impl From<DecodeError> for LoadError {
@@ -715,7 +738,7 @@ impl Sim {
                 .kind()
                 .shape()
                 .expect("a saved column");
-            entry.shape().evolved(&current, entry.id, &mut wire)?;
+            evolved(entry.shape(), &current, entry.id, &mut wire)?;
             let r = &mut Reader::evolving(rows, &wire);
             world.store.decode_column(&mut loaded, slot, r)?;
             r.finish()?;
@@ -741,9 +764,8 @@ impl Sim {
                 });
             }
             let mut wire = Wire::default();
-            entry
-                .shape()
-                .evolved(&(schema.resources[slot].shape)(), entry.id, &mut wire)?;
+            let current = (schema.resources[slot].shape)();
+            evolved(entry.shape(), &current, entry.id, &mut wire)?;
             let r = &mut Reader::evolving(value, &wire);
             if r.bool()? {
                 let value = (schema.resources[slot].decode)(r)?;
@@ -821,7 +843,7 @@ impl Sim {
             }
         }
         let mut wire = Wire::default();
-        p.args_shape.evolved(&(calls.args_shape)(), 0, &mut wire)?;
+        evolved(&p.args_shape, &(calls.args_shape)(), 0, &mut wire)?;
         let args = (calls.args)(p.args, &wire)?;
         let content_args = (calls.args)(p.content_args, &wire)?;
         #[cfg(debug_assertions)]
