@@ -182,6 +182,10 @@ pub(crate) fn collect_scope_invalidations(
     }
 }
 
+#[cfg(all(target_os = "android", exact_material_backdrop))]
+#[no_mangle]
+pub static EXACT_MATERIAL_BACKDROP: u8 = 1;
+
 // Hostless sessions can load any plan. The APK selects the encoder and canvas together.
 #[cfg(exact_native)]
 pub(crate) const BACKDROPS: bool = cfg!(any(exact_material_backdrop, not(target_os = "android")));

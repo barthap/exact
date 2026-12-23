@@ -166,6 +166,7 @@ pub(crate) fn check_host_api<'a>(
 ) -> Result<()> {
     use crate::hybrid_verify::{dex_entry_index, order_dex, HYBRID_LIB};
     let mut library = None;
+    let mut plan = None;
     let mut dex = Vec::new();
     for item in entries {
         let item = item?;
@@ -173,6 +174,8 @@ pub(crate) fn check_host_api<'a>(
             if library.replace(item.data).is_some() {
                 return Err(format!("Duplicate {HYBRID_LIB}. Restage the Android host."));
             }
+        } else if item.name == crate::hybrid_verify::HYBRID_PLAN {
+            plan = Some(Plan::decode(item.data).map_err(|e| format!("Invalid Android plan: {e}"))?);
         } else if let Some(index) = dex_entry_index(item.name) {
             dex.push((index, item.data));
         }
@@ -184,7 +187,8 @@ pub(crate) fn check_host_api<'a>(
     for &(_, bytes) in &dex {
         crate::game::collect_dex_classes(bytes, &mut classes)?;
     }
-    crate::plan::check_child_order(&classes, exports)?;
+    let plan = plan.ok_or("Missing app.plan. Restage the Android host.")?;
+    crate::plan::check_scene_wire(&plan, &classes, exports)?;
     check_host_dex(&classes, &dex, min_sdk, from_jars)
 }
 

@@ -61,15 +61,22 @@ pub fn read_plan(path: &Path) -> crate::Result<Plan> {
 }
 
 /// The compiled halves of a host pack can come from separate builds.
-pub(crate) fn check_child_order(
+pub(crate) fn check_scene_wire(
+    plan: &Plan,
     dex: &std::collections::HashSet<String>,
     exports: &str,
 ) -> crate::Result<()> {
-    let encoder = crate::verify::export_names(exports).any(|s| s == "EXACT_CHILD_ORDER");
-    if encoder != dex.contains("exact.android.ChildOrder") {
+    let has = |name: &str| crate::verify::export_names(exports).any(|s| s == name);
+    if has("EXACT_CHILD_ORDER") != dex.contains("exact.android.ChildOrder") {
         return Err(
             "Android library and DEX disagree on child order. Rebuild both together.".into(),
         );
+    }
+    let glass = needs_material_backdrop(plan);
+    if glass != has("EXACT_MATERIAL_BACKDROP")
+        || glass != dex.contains("exact.android.MaterialBackdrop")
+    {
+        return Err("Android plan, library and DEX disagree on the material backdrop. Rebuild the host for this plan.".into());
     }
     Ok(())
 }
