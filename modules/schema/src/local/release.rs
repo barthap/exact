@@ -313,17 +313,17 @@ pub(super) fn release_for(
     })
 }
 
+fn app_owned(plan: &exact_plan::Plan) -> impl Iterator<Item = &str> {
+    provider_ids(plan).filter(|id| provider_interface(id) == *id)
+}
+
 /// No release record and no file for apps without a selected local provider.
 pub fn release(
     app: &Path,
     plan: &exact_plan::Plan,
     target: Target,
 ) -> Result<Option<Vec<u8>>, String> {
-    if !plan
-        .package_extensions()
-        .values()
-        .any(|pkg| provider_interface(pkg).starts_with("local/"))
-    {
+    if app_owned(plan).next().is_none() {
         if target == Target::Ios {
             check_ios_location(&read_manifest(app)?, false)?;
         }
@@ -337,10 +337,7 @@ pub fn release(
 
 /// The empty candidate remains inspectable when an update removes its last use.
 pub fn inspect(app: &Path, plan: &exact_plan::Plan, target: Target) -> Result<Release, String> {
-    let packages = plan
-        .package_extensions()
-        .into_values()
-        .filter(|pkg| provider_interface(pkg).starts_with("local/"))
+    let packages = app_owned(plan)
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect::<Vec<_>>();

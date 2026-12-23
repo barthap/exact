@@ -226,12 +226,12 @@ fn resolve_packages(
     mut result: Packages,
 ) -> Result<Packages, ViewRefusal> {
     let mut seen = BTreeMap::new();
-    for id in plan
-        .package_extensions()
-        .into_values()
-        .filter(|id| id.starts_with("local/"))
-    {
-        let schemas = (exact_pkg_media::schema, exact_pkg_notifications::schema);
+    for id in local::provider_ids(plan) {
+        let schemas = (
+            exact_pkg_media::schema,
+            exact_pkg_notifications::schema,
+            exact_pkg_maps::schema,
+        );
         let mut provider = local::apple_provider(app, target, plan, id, &root(), schemas)?;
         let schema = provider.schema;
         if cfg!(test)

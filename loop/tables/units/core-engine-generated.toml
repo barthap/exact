@@ -172,6 +172,7 @@ paths = [
     "modules/packages/keyboard/Cargo.toml",
     "modules/packages/local-auth/Cargo.toml",
     "modules/packages/local-server/Cargo.toml",
+    "modules/packages/maps/Cargo.toml",
     "modules/packages/media/Cargo.toml",
     "modules/packages/notifications/Cargo.toml",
     "modules/packages/oauth/Cargo.toml",

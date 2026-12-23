@@ -11,7 +11,7 @@ const UNSUBSCRIBE: &str = "unsubscribePush";
 /// for target checks and exclude the provider from app source discovery.
 pub fn provider_interface(id: &str) -> &str {
     match id.strip_prefix("local/") {
-        Some(name @ (media::PACKAGE_ID | NOTIFICATIONS)) => name,
+        Some(name @ (media::PACKAGE_ID | NOTIFICATIONS | MAPS)) => name,
         _ => id,
     }
 }
@@ -235,7 +235,8 @@ pub fn apple_provider(
     plan: &exact_plan::Plan,
     id: &str,
     root: &Path,
-    (media_schema, notification_schema): (
+    (media_schema, notification_schema, maps_schema): (
+        impl FnOnce() -> ModuleSchema,
         impl FnOnce() -> ModuleSchema,
         impl FnOnce() -> ModuleSchema,
     ),
@@ -280,8 +281,22 @@ pub fn apple_provider(
         }
         (schema, folder, sources)
     } else {
-        let schema = load(app, id, target)?;
-        let folder = app.join("modules").join(slug(id)?);
+        let (schema, folder) = if id == MAPS_PROVIDER {
+            use sha2::{Digest, Sha256};
+            let digest = Sha256::digest(include_bytes!("../../../registry/declarations/maps.json"));
+            let expected = format!("schema:core:{digest:x}");
+            let mut views = plan.views.iter().filter(|v| plan.str(v.package) == id);
+            if views
+                .next()
+                .is_none_or(|v| plan.str(v.extension) != expected)
+                || views.next().is_some()
+            {
+                return Err(format!("Recompile {MAPS} with the installed camera schema").into());
+            }
+            (maps_schema(), root.join("modules/packages/maps"))
+        } else {
+            (load(app, id, target)?, app.join("modules").join(slug(id)?))
+        };
         let sources = schema.slices[0]
             .adapter_sources(target)
             .ok_or_else(|| format!("{id} needs Swift sources for {}", target.as_str()))?
