@@ -159,24 +159,20 @@ impl Recipe {
         }
     }
 
-    pub(super) fn cache_version(&self) -> &'static str {
-        match self.kind {
+    pub(super) fn cache_recipe(&self) -> String {
+        let version = match self.kind {
             ResidentKind::Core if self.stampable => "resident-simulator-pack-v1",
             ResidentKind::Core => "resident-all-v1",
             ResidentKind::Calls => "resident-app-calls-v1",
             ResidentKind::Canvas => "resident-canvas-draw-v1",
             ResidentKind::CanvasCalls => "resident-canvas-calls-v1",
-        }
+        };
+        let features = self.rust_features().unwrap_or_default();
+        format!("{TRIPLE};{version};{features}")
     }
 
     fn key(&self, read: impl Fn(&Path) -> std::io::Result<Vec<u8>>) -> Result<Identity> {
-        input_key(
-            &root(),
-            self.packages(),
-            SDK,
-            &format!("{TRIPLE};{}", self.cache_version()),
-            read,
-        )
+        input_key(&root(), self.packages(), SDK, &self.cache_recipe(), read)
     }
 
     pub(super) fn rust_flags(&self, development: bool, app: Option<Configuration>) -> String {

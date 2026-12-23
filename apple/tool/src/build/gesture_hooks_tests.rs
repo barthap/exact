@@ -3,12 +3,29 @@ use super::SwiftHooks;
 #[test]
 fn stamp_templates_link_gesture_readers_even_for_a_text_placeholder() {
     let plan = contract::compile(include_str!("../../../development/app.contract")).unwrap();
-    for template in [false, true] {
+    use crate::build::{
+        core_product::{Own, Selected},
+        prebuilt::Recipe,
+        BuildAction, ResidentKind,
+    };
+    let pack = Recipe::SIMULATOR_PACK;
+    let interactive = Recipe::new(ResidentKind::Core);
+    for (action, resident, template) in [
+        (BuildAction::LinkOwn(Own::DynamicCore), None, true),
+        (BuildAction::Compile, Some(&pack), true),
+        (BuildAction::Compile, Some(&interactive), false),
+        (
+            BuildAction::ModuleHost(std::path::Path::new("kit")),
+            None,
+            false,
+        ),
+        (BuildAction::LinkOwn(Own::Core), None, false),
+    ] {
         let mut hooks = SwiftHooks {
             transform: true,
             ..Default::default()
         };
-        hooks.select_gestures(&plan, true, template);
+        hooks.select_gestures(&plan, &Selected::of(&action), resident);
         let mut sources = Vec::new();
         hooks.attach_optional_bridges(
             &crate::root(),

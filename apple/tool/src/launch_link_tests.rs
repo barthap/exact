@@ -48,7 +48,8 @@ fn only_the_stamped_simulator_links_live_transport_and_gestures() {
     assert!(transport::should_link(true, false, &notes));
     assert!(!transport::should_link(false, false, &notes));
     let pack = Recipe::SIMULATOR_PACK;
-    assert_ne!(pack.cache_version(), Recipe::new(Core).cache_version());
+    assert_ne!(pack.cache_recipe(), Recipe::new(Core).cache_recipe());
+    assert!(pack.cache_recipe().contains(pack.rust_features().unwrap()));
     assert!(!transport::should_link(true, false, &template));
     for (recipe, live) in [
         (pack, true),

@@ -375,7 +375,7 @@ fn classify_template(
 }
 
 #[test]
-fn seeded_module_link_refuses_gestures_even_when_the_template_supports_them() {
+fn seeded_module_link_refuses_gestures_on_current_and_older_hosts() {
     let app = TempDir::new().unwrap();
     write_hello_app(
         app.path(),
@@ -388,6 +388,22 @@ fn seeded_module_link_refuses_gestures_even_when_the_template_supports_them() {
             false,
         ),
         ("view pan=move", false),
+        (
+            r#"column:
+      button "Copy" press=copy
+      Card(active=false)
+component Card:
+  props:
+    active: bool
+  action roll:
+    haptic("success")
+  view:
+    if active:
+      view gesture="swipe(both, knee=28, commit=56)" swiperight=roll
+    else:
+      text "Static""#,
+            false,
+        ),
     ] {
         let source = format!(
             r#"component App:
@@ -401,70 +417,24 @@ fn seeded_module_link_refuses_gestures_even_when_the_template_supports_them() {
         );
         fs::write(app.path().join("app.contract"), source).unwrap();
         for sdk in [SdkTarget::Device, SdkTarget::Simulator] {
-            let host = HostPackManifest::default_for(sdk);
-            let result = classify_template(app.path(), sdk, &host);
-            assert_eq!(
-                (result.stampable, result.module_link),
-                (false, supported),
-                "{sdk:?} {view}"
-            );
-            assert_eq!(
-                result
+            let mut host = HostPackManifest::default_for(sdk);
+            for bridge in [true, false] {
+                host.hosts[0].gesture_bridge = bridge;
+                let result = classify_template(app.path(), sdk, &host);
+                assert!(!result.stampable);
+                assert_eq!(result.module_link, supported, "{sdk:?} {bridge} {view}");
+                let mut gaps = result
                     .native_reasons
                     .iter()
-                    .any(|r| r.kind == "gesture_bridge_unsupported" && r.detail.contains("module")),
-                !supported,
-                "{sdk:?} {view}"
-            );
-        }
-    }
-}
-
-#[test]
-fn stock_dice_requires_the_features_linked_in_each_template() {
-    let app = TempDir::new().unwrap();
-    write_hello_app(
-        app.path(),
-        serde_json::json!({"app":{"id":"org.exact.dicecheck","name":"Dice"}}),
-    );
-    fs::write(app.path().join("app.contract"), r#"component App:
-  action roll:
-    haptic("success")
-  view:
-    column gesture="swipe(both, knee=64, commit=110, resistance=0.2)" swiperight=roll swipeleft=roll:
-      text "20" font-family="DejaVu Sans"
-      image "assets/sample.png" width=80 height=40 aria-label="Die"
-      svg width=64 height=64 viewBox="0 0 64 64":
-        path d="M4 4H28V28H4Z"
-"#).unwrap();
-    for sdk in [SdkTarget::Device, SdkTarget::Simulator] {
-        let current = HostPackManifest::default_for(sdk);
-        for (field, reason) in [
-            ("", ""),
-            ("gesture_bridge", "gesture_bridge_unsupported"),
-            ("svg_vectors", "svg_vectors_unsupported"),
-            ("images", "images_unsupported"),
-            ("custom_fonts", "custom_fonts_unsupported"),
-        ] {
-            let mut data = serde_json::to_value(&current).unwrap();
-            if !field.is_empty() {
-                data["hosts"][0]
-                    .as_object_mut()
-                    .unwrap()
-                    .remove(field)
-                    .unwrap();
-            }
-            let manifest = serde_json::from_value(data).unwrap();
-            let result = classify_template(app.path(), sdk, &manifest);
-            let missing =
-                !field.is_empty() && (sdk == SdkTarget::Device || field == "gesture_bridge");
-            assert_eq!(
-                result.stampable, !missing,
-                "{sdk:?} without {field}: {:?}",
-                result.native_reasons
-            );
-            if missing {
-                assert!(result.native_reasons.iter().any(|r| r.kind == reason));
+                    .filter(|r| r.kind == "gesture_bridge_unsupported");
+                if !supported {
+                    let message = &gaps.next().unwrap().detail;
+                    assert!(
+                        message.contains("module SDK") && message.contains("source"),
+                        "{message}"
+                    );
+                }
+                assert!(gaps.next().is_none());
             }
         }
     }

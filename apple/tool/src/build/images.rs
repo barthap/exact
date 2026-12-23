@@ -296,7 +296,7 @@ let titles: @convention(c) (
     }
 
     #[test]
-    fn stamp_templates_handle_image_results_and_taps_inside_buttons() {
+    fn stamp_templates_link_empty_vectors_image_events_and_taps_inside_buttons() {
         use core_product::{Own, Selected};
         let plan = contract::compile(include_str!("../../../development/app.contract")).unwrap();
         for (action, resident, shared) in [
@@ -305,7 +305,12 @@ let titles: @convention(c) (
             (BuildAction::LinkOwn(Own::Core), false, false),
             (BuildAction::ModuleHost(Path::new("kit")), false, false),
         ] {
-            let (images, hit, events) = Selected::of(&action).image_readers(&plan, resident, None);
+            let host = Selected::of(&action);
+            let (images, hit, events) = host.image_readers(&plan, resident, None);
+            assert_eq!(
+                host.vector_data(&plan, resident, false).unwrap(),
+                shared.then(|| vec![0; 4])
+            );
             assert_eq!([images, hit, events.load, events.error], [shared; 4]);
         }
     }

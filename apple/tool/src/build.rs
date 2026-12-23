@@ -422,12 +422,7 @@ fn build_at(
                 }));
             }
         }
-        let vector_data = (!has_canvas
-            && (resident.is_some()
-                || own.is_stamp_device()
-                || exact_apple_stamp::vectors::needed(&compiled.0)))
-        .then(|| exact_apple_stamp::vectors::bake(&compiled.0))
-        .transpose()?;
+        let vector_data = own.vector_data(&compiled.0, resident.is_some(), has_canvas)?;
         Some((compiled, bytes, vector_data))
     };
     // Account apps dispatch through the door. Their view is never a Session pointer.
@@ -702,8 +697,7 @@ fn build_at(
         }
         flags.field_input =
             reloadable || flags.field_change || selection::field_handles(&plan, EventKind::Input);
-        let template = own.is_stamp_device() || resident.is_some_and(|recipe| recipe.stampable);
-        hooks.select_gestures(&plan, reloadable, template);
+        hooks.select_gestures(&plan, &own, resident);
         own.config.gestures = hooks.gestures;
         let separator_keys = resident_submit || selection::separator_keys(&plan);
         sources.swift(separator_keys, "swift/Separator");

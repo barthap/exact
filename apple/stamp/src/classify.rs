@@ -329,16 +329,17 @@ pub(crate) fn classify_and_compile(
         && !local::protocol_routes(req.app_dir)
             .map_err(|e| StampError::new("stamp.manifest-invalid", e))?
             .is_empty();
-    let needs_link = writer == Ok(true) || domains || custom_scheme;
-    if (local || needs_link)
-        && template.is_some_and(|t| t.gesture_bridge)
-        && needs_gesture_readers(&plan)
-    {
-        contract_reason(
-            &mut reasons,
-            "gesture_bridge_unsupported",
-            "The iOS module SDK lacks gesture and layout pan support. Build the app from source.",
-        );
+    let needs_link = local || writer == Ok(true) || domains || custom_scheme;
+    if let Some(host) = template.filter(|t| needs_link || !t.gesture_bridge) {
+        let full = map.unpruned().map_or(&plan, |(full, _)| full);
+        if needs_gesture_readers(full) {
+            let detail = if needs_link {
+                "The iOS module SDK lacks gesture and layout pan support. Build the app from source.".into()
+            } else {
+                format!("Host `{}` lacks gesture and layout pan support. Update the host pack or build from source.", host.id)
+            };
+            contract_reason(&mut reasons, "gesture_bridge_unsupported", detail);
+        }
     }
     let stampable = development && reasons.is_empty();
     let build_mode =
@@ -619,7 +620,7 @@ fn module_link(
     local: bool,
     packages: &BTreeMap<&str, &str>,
 ) -> bool {
-    if !(local || needs_link)
+    if !needs_link
         || packages.values().any(|id| {
             !id.starts_with("local/") && *id != exact_core_plan::clipboard_identity::PACKAGE_ID
         })
@@ -792,13 +793,6 @@ fn classify_plan(
             "system_bars_unlinked",
             "This host lacks UIKit system bar preferences. Update the host pack or build from source.",
         );
-    }
-    if !template.gesture_bridge && needs_gesture_readers(plan) {
-        let detail = format!(
-            "Host `{}` lacks the readers for gesture programs, layout pans, drag handles and reorder lists. Update the host pack or build from source.",
-            template.id
-        );
-        contract_reason(reasons, "gesture_bridge_unsupported", detail);
     }
     let app_sources: Vec<&str> = plan
         .sources
