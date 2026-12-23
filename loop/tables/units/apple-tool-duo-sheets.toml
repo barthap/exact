@@ -1,5 +1,5 @@
 check = "cargo test -p exact-apple-tool --test navigation_phase -- --ignored --nocapture --test-threads=1 viewport_work::duo_ --skip viewport_work::duo_scroll_policies_follow_the_controller_guide"
-hourly_seconds = 789.304
+hourly_seconds = 2105.0
 
 exclusive = ["simulator", "cache:apple-session"]
 simulator_slots = 1
