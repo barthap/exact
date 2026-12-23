@@ -530,6 +530,19 @@ fn a_wide_item_that_moves_to_the_last_lane_overflows() {
     );
 }
 
+/// An item with a negative margin that moves to the first lane shows outside the box.
+#[test]
+fn an_item_that_moves_to_the_first_lane_overflows_its_start() {
+    let row = |height| sized(LengthValue::Auto, px(height));
+    let mut pulled = row(10.);
+    pulled.margin[3] = px(-3.);
+    let items = [row(40.), row(10.), pulled].map(|s| node(s, vec![]));
+    assert_fresh(
+        node(grid(Display::GridLanes, 2), items.into()),
+        &[Edit::Style(2, row(80.))],
+    );
+}
+
 /// An answer that an edit takes from an earlier run can come from the general solver, which
 /// sizes a wrapping column that its maximum width cuts short.
 #[test]
@@ -978,5 +991,53 @@ fn a_scroll_container_limited_to_its_content_keeps_that_limit_in_a_shorter_grid(
             Edit::Style(0, of(LengthValue::Auto)),
             Edit::Style(0, of(px(40.))),
         ],
+    );
+}
+
+/// `stretch` gives a text with a ratio the width of its parent, not one from its height.
+#[test]
+fn a_stretched_text_with_a_ratio_keeps_its_width_after_an_edit() {
+    let square = |padding| BoxStyle {
+        aspect_ratio: Some(AspectRatio::new(1., 1.)),
+        padding: [px(0.), px(0.), px(0.), px(padding)],
+        size: [LengthValue::Auto, px(74.)],
+        ..style(Display::Block)
+    };
+    let mut parent = style(Display::Block);
+    parent.grid_container.justify_items = GridAlignment::Standard(AlignSelf::Stretch);
+    let edited = text(square(0.), 1).0;
+    let tree = node(parent, vec![text(square(7.), 1)]);
+    assert_fresh(tree, &[Edit::Style(1, edited)]);
+}
+
+/// A growing item is laid out at the height left to it as long as its content fits. A margin
+/// above its last box shows nowhere in that layout, only in the flex base size, which its
+/// container reads.
+#[test]
+fn a_growing_item_whose_content_no_longer_fits_takes_its_height() {
+    let growing = BoxStyle {
+        flex_grow: 1.,
+        flex_shrink: 0.,
+        min_size: [px(0.); 2],
+        justify_content: JustifyContent::FlexEnd,
+        ..flex(FlexDirection::Column)
+    };
+    let around = BoxStyle {
+        size: [px(300.), px(200.)],
+        ..flex(FlexDirection::Column)
+    };
+    let last = |above| {
+        let mut s = sized(px(20.), px(10.));
+        s.margin[0] = px(above);
+        s
+    };
+    let inside = vec![
+        node(sized(px(20.), px(40.)), vec![]),
+        node(growing, vec![node(last(0.), vec![])]),
+    ];
+    let edits = [100., 300., 0., 151.].map(|above| Edit::Style(4, last(above)));
+    assert_fresh(
+        node(style(Display::Block), vec![node(around, inside)]),
+        &edits,
     );
 }
