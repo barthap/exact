@@ -23,6 +23,49 @@ pub(crate) mod paint_values;
 #[path = "theme_batch.rs"]
 pub(crate) mod theme_batch;
 
+/// Visit the generated value cases before identical arms are coalesced.
+/// A calculation is identified by its own operations. Table indices depend
+/// on which other declarations the product links.
+pub fn each_uikit_style(
+    p: &Plan,
+    visit: &mut dyn FnMut(exact_plan::BindingsId, &str),
+) -> Result<(), String> {
+    use super::{style_choices, style_entries, AdmissionHost, DYNAMIC_LITERAL_COLOURS};
+    let mut gaps = Vec::new();
+    let result = style_entries::<false>(
+        p,
+        &exact_core_plan::bound_overflows(p).0,
+        &mut std::collections::BTreeSet::new(),
+        exact_core_plan::unread_rows(p),
+        style_choices(p),
+        false,
+        false,
+        DYNAMIC_LITERAL_COLOURS,
+        AdmissionHost::UIKit,
+        &mut gaps,
+        |index, case, math| {
+            let id = exact_plan::BindingsId(index as u32);
+            let b = p.binding(id);
+            let mut key = format!("{} {} {case}", b.id, b.written);
+            if let Some(source) = math {
+                let mut ops = Vec::new();
+                source.lower(&mut ops)?;
+                for op in ops {
+                    key.push_str(&math::format_op(op));
+                }
+            }
+            visit(id, &key);
+            Some(())
+        },
+    );
+    if !gaps.is_empty() {
+        return Err(super::native::style_refusal(p, &gaps));
+    }
+    result
+        .map(drop)
+        .ok_or_else(|| "Cannot link UIKit style values. Rebuild the plan.".into())
+}
+
 pub(crate) fn line_height_reader(p: &Plan) -> &'static str {
     if exact_core_plan::LineHeights::needs_theme(p) {
         "Some(exact_core_plan::LineHeights::with_theme(exact_core_plan::themed_line_height))"

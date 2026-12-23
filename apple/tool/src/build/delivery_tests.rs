@@ -299,7 +299,7 @@ fn bundle_records_the_plan_digest_only_for_delivery_apps() {
 fn only_the_linked_release_leaves_an_expression_record_beside_the_app() {
     use core_product::{Own, Selected};
     let plan =
-        contract::compile("component App:\n  state n = 1\n  view:\n    text \"Count\"\n").unwrap();
+        contract::compile("component App:\n  state n = 1\n  view:\n    text \"Count\" padding-top=\"env(safe-area-inset-top)\"\n").unwrap();
     let mut linked = Selected::of(&BuildAction::LinkOwn(Own::Core));
     linked
         .register(
@@ -328,9 +328,13 @@ fn only_the_linked_release_leaves_an_expression_record_beside_the_app() {
     };
     let path = dir.path().join(EXPRESSION_RECORD);
     fs::hard_link(&product.executable, &path).unwrap();
-    record_expressions(&product, Some(b"bootstrap"), linked.bodies.as_deref()).unwrap();
-    let record: LinkedExpressions = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    assert!(!record.bodies.is_empty());
+    record_links(&product, Some(b"bootstrap"), linked.delivery.as_ref()).unwrap();
+    let record: BuildRecord = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert!(!record.links.bodies.is_empty());
+    assert_eq!(record.links.styles.len(), 1);
+    record
+        .each_missing_style(&plan, |name, _| panic!("missing {name}"))
+        .unwrap();
     assert_eq!(
         record.executable_sha256,
         format!("{:x}", Sha256::digest(b"release"))
@@ -341,7 +345,7 @@ fn only_the_linked_release_leaves_an_expression_record_beside_the_app() {
     );
     assert_eq!(fs::read(&product.executable).unwrap(), b"release");
     assert!(!product.bundle.join(EXPRESSION_RECORD).exists());
-    record_expressions(&product, None, None).unwrap();
+    record_links(&product, None, None).unwrap();
     assert!(!path.exists());
 }
 
@@ -383,7 +387,7 @@ fn world_archive_does_not_claim_the_generated_body_table() {
             &mut String::new(),
         )
         .unwrap();
-    assert!(world.bodies.is_none());
+    assert!(world.delivery.is_none());
 }
 
 #[test]

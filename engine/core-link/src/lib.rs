@@ -42,7 +42,7 @@ pub use post_stream::PostStream;
 mod predicates;
 pub mod reader;
 mod style;
-pub use style::app_accent;
+pub use style::{app_accent, each_uikit_style};
 pub mod tier2;
 
 pub use development::development;
@@ -613,7 +613,7 @@ fn link_product<const EMIT: bool>(
         Some(with) => format!("Some(exact_core_plan::{with}::<{rows}>(){descriptions})"),
     };
     let mut edges = BTreeSet::new();
-    let (styles, rotation_calls) = style_entries(
+    let (styles, rotation_calls) = style_entries::<true>(
         p,
         &used_overflows,
         &mut edges,
@@ -624,6 +624,7 @@ fn link_product<const EMIT: bool>(
         style_links,
         host,
         sites,
+        |_, _, _| Some(()),
     )
     .unwrap_or_else(|| ("None".into(), false));
     if !sites.is_empty() {
@@ -811,7 +812,7 @@ fn style_choices(p: &Plan) -> u32 {
 
 /// The styles reached by the plan's computed bindings, lowered before product link.
 pub fn linked_styles(p: &Plan) -> Option<String> {
-    style_entries(
+    style_entries::<true>(
         p,
         &exact_core_plan::bound_overflows(p).0,
         &mut BTreeSet::new(),
@@ -822,11 +823,12 @@ pub fn linked_styles(p: &Plan) -> Option<String> {
         DYNAMIC,
         AdmissionHost::CURRENT,
         &mut Vec::new(),
+        |_, _, _| Some(()),
     )
     .map(|(styles, _)| styles)
 }
 
-fn style_entries(
+fn style_entries<const EMIT: bool>(
     p: &Plan,
     used_overflows: &[bool],
     painted_edges: &mut BTreeSet<u16>,
@@ -837,6 +839,7 @@ fn style_entries(
     base_links: Links,
     host: AdmissionHost,
     style_gaps: &mut Vec<AdmissionSite>,
+    mut record: impl FnMut(usize, std::fmt::Arguments, Option<&style::math::Source>) -> Option<()>,
 ) -> Option<(String, bool)> {
     use exact_kernel_style::StyleId;
     use paint::PaintField as F;
@@ -913,6 +916,7 @@ fn style_entries(
                 let template = exact_kernel_style::style::GridTracks::parse(word)?;
                 body |= template.reads_rem();
                 let tracks = grid::recipe(&template)?;
+                record(index, format_args!("grid {word:?} {tracks:?}"), None)?;
                 templates.insert(format!("{word:?} => Some(&{tracks:?}),"));
                 arms.insert((false, format!("{} if b.written == {} && v.as_str() == Some({word:?}) => exact_core_plan::grid_template_id::<{grid_choices}>(p, b, {word:?}).map(|id| Set(GridColumns(id))),", b.id, b.written)));
             }
@@ -1095,6 +1099,7 @@ fn style_entries(
                     let expr = render_decl(decl)?;
                     let not = if b.written { "" } else { "!" };
                     for (alias, guard) in style::guards(p, &b, v, &mut metric_inputs)? {
+                        record(index, format_args!("metric {col:?} {guard} {expr}"), None)?;
                         metrics.insert((
                             alias,
                             format!(
@@ -1112,8 +1117,16 @@ fn style_entries(
             }
         }
         let mut arm = |v: &Value, d: Declaration| -> Option<()> {
+            let math = match &d {
+                Declaration::Set(StyleValue::Math(id)) => {
+                    Some(style::math::Source::Dimension(*id, None))
+                }
+                _ => None,
+            };
             let expr = render_decl(d)?;
             for (alias, guard) in style::guards(p, &b, v, &mut theme_inputs)? {
+                let value = if math.is_some() { "Math" } else { &expr };
+                record(index, format_args!("value {guard} {value}"), math.as_ref())?;
                 arms.insert((
                     alias,
                     format!(
@@ -1220,6 +1233,11 @@ fn style_entries(
                     for term in terms {
                         let (prefix, suffix, subtract) = (term.prefix, term.suffix, term.subtract);
                         table_choices.insert(binding);
+                        record(
+                            index,
+                            format_args!("input {prefix:?} {suffix:?} {subtract}"),
+                            Some(&term.source),
+                        )?;
                         let root = u16::try_from(link_math(term.source, &mut insets)?).ok()?;
                         open_values.insert(format!(
                             "if b.id == {} && b.written == {} {{ if let Some(px) = exact_core_plan::math_px(v, {prefix:?}, {suffix:?}, {subtract}) {{ return Some(Set(MathPx({root}, px))); }} }}",
@@ -1259,6 +1277,9 @@ fn style_entries(
             }
             arm(&v, d)?;
         }
+    }
+    if !EMIT {
+        return Some((String::new(), false));
     }
     if !styled || !style_gaps.is_empty() {
         return None;
