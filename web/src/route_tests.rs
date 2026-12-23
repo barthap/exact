@@ -23,10 +23,10 @@ fn seeded_static_pages_share_the_live_url_reader() {
 component App:
   view:
     column:
-      for i in [1, 2, 3, 4] key=i:
-        text top(nav).url padding=12 font-size=15 border-radius=8 opacity=(top(nav).fragment == "dim" ? 0.5 : 1)
 "#;
-    let (_temp, mut request) = regressions_tests::fixture(source);
+    let row = r#"      text top(nav).url padding=12 font-size=15 border-radius=8 opacity=(top(nav).fragment == "dim" ? 0.5 : 1)
+"#;
+    let (_temp, mut request) = regressions_tests::fixture(&format!("{source}{}", row.repeat(4)));
     request.development = false;
     let site = prepare(&request).unwrap();
     let sessions: Vec<_> = site
