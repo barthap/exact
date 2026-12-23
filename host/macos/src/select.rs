@@ -163,6 +163,7 @@ selection_flags! {
         appkit_host: true from true,
         mac_reader: false,
         mac_table: false,
+        mac_type_select: false [hint] from selection::native_property(plan, &[PropId::TypeSelect]),
         selection_events: true,
         mac_replacements: false,
         mac_text_export: false [shown] from exact_core_plan::text_export_required(plan),

@@ -1431,6 +1431,10 @@ fn staged_workspace_table_uses_the_installed_declaration() {
         "button press=sort",
         "button dblclick=lock press=sort"
     )));
+    assert!(!accepts(&words.replace(
+        "button press=sort",
+        r#"button -exact-type-select="bad" press=sort"#
+    )));
     assert!(accepts(&words.replace("Last Read", "Most Recent")));
     assert!(!accepts(&words.replace("id=\"last\"", "id=\"reads\"")));
     assert!(!accepts(
@@ -1442,12 +1446,12 @@ fn staged_workspace_table_uses_the_installed_declaration() {
     ));
     let fifth = words
         .replace(
-            "            tbody:",
-            "                th id=\"last\":\n                  text \"Extra\"\n            tbody:",
+            "                tbody:",
+            "                    th id=\"last\":\n                      text \"Extra\"\n                tbody:",
         )
         .replace(
             "text w.last",
-            "text w.last\n                  td:\n                    text w.last",
+            "text w.last\n                      td:\n                        text w.last",
         );
     assert!(!accepts(&fifth));
     assert!(!accepts(&words.replace("vocabulary", "other")));

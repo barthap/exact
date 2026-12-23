@@ -1012,6 +1012,15 @@ pub struct WorkspaceTable {
 
 #[cfg(any(not(exact_core_product), exact_mac_table))]
 impl WorkspaceTable {
+    pub fn unsupported_type_select(&self, p: &Plan, enabled: bool) -> Option<NodesId> {
+        p.nodes.iter().enumerate().find_map(|(i, node)| {
+            let id = NodesId(i as u32);
+            ((!enabled || Some(id) != self.button)
+                && node_bindings(p, &node).any(|b| b.is_prop(PropId::TypeSelect)))
+            .then_some(id)
+        })
+    }
+
     pub fn unsupported_double_click(&self, p: &Plan, enabled: bool) -> Option<NodesId> {
         listeners(p, EventKind::Dblclick)
             .find(|(id, _)| !enabled || Some(*id) != self.button)

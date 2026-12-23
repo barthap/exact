@@ -1324,7 +1324,7 @@ impl<const SELECT: u32> Sites<SELECT> {
         #[cfg(exact_native)]
         if let Some(carried) = carried_ref {
             #[cfg(exact_host_appkit)]
-            crate::carried::keyboard_hints(carried, node, sides);
+            crate::carried::keyboard_hints(carried, node, sides).map_err(fault)?;
             #[cfg(not(exact_advisory))]
             if let Some(help) = crate::carried::column_text(carried, PropId::Title) {
                 let help = help.try_string().map_err(fault)?;

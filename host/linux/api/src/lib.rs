@@ -701,12 +701,11 @@ fn admit<const MOTION: bool, const DATA: bool>(app: &mut App, p: &Plan) -> Resul
         Some(Payload::Providers(_)) => providers::links(p),
         _ => desktop_links(),
     };
-    let admission = links.admit(p)?;
-    if !admission.missing.is_empty() {
-        return Err(format!(
-            "Linux engine does not admit {:?}",
-            admission.missing
-        ));
+    let missing = links.admit(p)?.missing;
+    if !missing.is_empty() {
+        let mut reason = format!("Linux engine does not admit {missing:?}");
+        exact_core_plan::lists::repair::<{ u32::MAX }>(&missing, &mut reason);
+        return Err(reason);
     }
     if !p.modules.is_empty() && !linked {
         return Err("Linux needs native implementations of the app-owned modules. Use an entry without those packages on this host.".into());

@@ -962,7 +962,11 @@ pub(super) fn uses_pointer(uses: &exact_core_plan::Counts) -> bool {
 }
 
 #[cfg(all(exact_native, exact_host_appkit))]
-pub(super) fn keyboard_hints(carried: &dyn Set, node: u32, sides: &mut exact_scene::Sides) {
+pub(super) fn keyboard_hints(
+    carried: &dyn Set,
+    node: u32,
+    sides: &mut exact_scene::Sides,
+) -> Result<(), exact_core::CoreFault> {
     let (rank, explicit) = match carried.get(PropId::TabIndex as u16) {
         Some(Value::Int(rank)) => (*rank, 1),
         _ => (0, 0),
@@ -980,9 +984,16 @@ pub(super) fn keyboard_hints(carried: &dyn Set, node: u32, sides: &mut exact_sce
         _ => 0,
     };
     let flags = explicit | (u32::from(retain) << 1) | (activation << 2);
-    if flags != 0 {
-        crate::publication::side(sides, exact_scene::KeyboardHints::new(node, flags, rank));
+    let hints = exact_scene::KeyboardHints::new(node, flags, rank);
+    #[cfg(exact_mac_type_select)]
+    if let Some(reading) = column_text(carried, PropId::TypeSelect) {
+        crate::publication::insert(sides, hints, reading.try_string()?);
+        return Ok(());
     }
+    if flags != 0 {
+        crate::publication::side(sides, hints);
+    }
+    Ok(())
 }
 
 #[cfg(all(exact_native, exact_host_appkit))]

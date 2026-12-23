@@ -35,6 +35,7 @@ extension ExactMacAppDelegate {
     let headings = ["Word", "Meaning", "Times Read", "Last Read"]
     // The first two IDs are canonically equivalent but have distinct UTF-8 bytes.
     let ids = ["caf\u{e9}", "cafe\u{301}", "reads", "last"].map { Data($0.utf8) }
+    let today = ["今日", "today", "20", "Monday"]
     let rook = ["rook", "a bird", "2", "Today"]
     let fern = ["fern", "a plant", "10", "Yesterday"]
     var report: [String] = []
@@ -100,7 +101,8 @@ extension ExactMacAppDelegate {
         directions: columns.map { $0.headerCell.accessibilitySortDirection() },
         arrows: columns.map { draw($0.headerCell) })
       let expected = Page(
-        headings: headings, ids: ids, rows: index == 0 ? [rook, fern] : [fern, rook],
+        headings: headings, ids: ids,
+        rows: [[rook, fern, today], [fern, rook, today], [today, fern, rook]][index],
         selected: index, word: "rook", detail: "a bird", actions: "\(sorts)/1",
         directions: directions,
         arrows: zip(columns, directions).map(reference))
@@ -139,9 +141,9 @@ extension ExactMacAppDelegate {
     click(1)
     check(0, 1, 2)
     click(2)
-    check(1, 2, 2, false)
+    check(2, 2, 2, false)
     click(3)
-    check(1, 3, 3)
+    check(2, 3, 3)
     click(3)
     check(0, 4, 3, false)
 
@@ -190,6 +192,50 @@ extension ExactMacAppDelegate {
     precondition(host.performAccessiblePress(id("lock")))
     settle()
     doubleClick(0)
+    edits("2/rook")
+
+    table.moveColumn(1, toColumn: 0)
+    click(3)
+    func checkReading(_ expected: String) {
+      let first = table.tableColumns[0]
+      let reading = table.delegate!.tableView!(table, typeSelectStringFor: first, row: 0)
+      let cells = columns.map {
+        table.dataSource!.tableView!(table, objectValueFor: $0, row: 0) as! String
+      }
+      let label = host.snapshot!.name(id("word-今日"))
+      report.append(
+        "First \(first.title), reading \(reading ?? "-"), label \(label), cells \(cells)")
+      try! JSONEncoder().encode(report).write(to: URL(fileURLWithPath: "report.json"))
+      precondition(first === columns[1] && reading == expected && cells == today && label == "今日")
+    }
+    checkReading("kyou")
+    precondition(window.makeFirstResponder(table))
+    key("k", 40)
+    key("y", 16)
+    precondition(table.selectedRow == 0 && workspace.text("word") == "今日")
+    precondition(workspace.text("meaning") == "today")
+    report.append("Table ky selected 今日, detail today")
+
+    table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
+    settle()
+    precondition(host.focusMacNodeById(id("search"), notifyEngine: true))
+    settle()
+    let search = window.toolbar!.items.compactMap { $0 as? NSSearchToolbarItem }.first!.searchField
+    precondition(search.currentEditor() != nil)
+    key("k", 40)
+    key("y", 16)
+    precondition(search.stringValue == "ky" && host.snapshot!.text(id("query")) == "Query ky")
+    precondition(table.selectedRow == 1 && workspace.text("word") == "fern")
+    report.append("Search ky left fern selected")
+    checkReading("kyou")
+    let before = workspace.tableWork
+    precondition(host.performAccessiblePress(id("reading")))
+    settle()
+    checkReading("kon")
+    precondition(
+      workspace.tableWork.reloads == before.reloads && workspace.tableWork.patches == before.patches
+    )
+
     edits("2/rook")
   }
 }

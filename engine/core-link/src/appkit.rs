@@ -7,6 +7,15 @@ pub fn appkit_workspace_refusal(
     plan: &Plan,
     table: &exact_core_plan::native_tables::WorkspaceTable,
 ) -> Option<PresenterRefusal> {
+    if let Some(id) = table.unsupported_type_select(plan, true) {
+        return Some(PresenterRefusal {
+            sites: [AdmissionSite::Node(id)].into(),
+            key: "prop.typeSelect".into(),
+            message: "`-exact-type-select` needs the selection button in the workspace table."
+                .into(),
+            repair: "Move it to that button or remove it and use visible search text.".into(),
+        });
+    }
     let id = table.unsupported_double_click(plan, true)?;
     Some(PresenterRefusal {
         sites: [AdmissionSite::Node(id)].into(),
