@@ -161,10 +161,8 @@ class SceneBoxView: SceneLayerNode {
       self, window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0)
     let clips = layer.masksToBounds || clipMaskLayer != nil
     if !hasLayerExtras, let prev = painted, prev.dark == dark, prev.clips == clips,
-      prev.header == headerFace, macPaintMatches(prev.paint, paint),
-      (paintedBounds == bounds
-        && (prev.scale == scale || (fillLayer == nil && borderLayers.isEmpty)))
-        || ((prev.scale == scale || fillLayer == nil) && resizeUniformLayer(prev.radius))
+      prev.scale == scale, prev.header == headerFace, macPaintMatches(prev.paint, paint),
+      paintedBounds == bounds || resizeUniformLayer(prev.radius)
     {
       return
     }
@@ -188,20 +186,19 @@ class SceneBoxView: SceneLayerNode {
     let bg = dark ? p.background_dark : p.background_light
     let bgColor: CGColor? = (bg & 255) == 0 ? nil : packedCGColor(bg)
     let border = MacBoxBorder(p: p, dark: dark)
-    let t = border.top
     if border.uniform {
       MacBoxBorder.clear(&borderLayers)
       let clampedR = min(border.maxRadius, min(bounds.width, bounds.height) * 0.5)
-      let bColor = t > 0 ? packedCGColor(border.colors[0]) : nil
+      let width = border.top > 0 && scale > 0 ? max(border.top, 1 / scale) : border.top
+      let bColor = width > 0 ? packedCGColor(border.colors[0]) : nil
       if clampedR > 0 && !clips && (bgColor != nil || bColor != nil || hasLayerExtras) {
         MacBoxBorder.paintUniform(layer)
-        MacBoxBorder.paintUniform(
-          plainFill(in: layer, scale: scale), bg: bgColor, radius: clampedR, width: t,
-          border: bColor)
+        _ = plainFill(in: layer, scale: scale)
       } else {
         fillLayer = nil
-        MacBoxBorder.paintUniform(layer, bg: bgColor, radius: clampedR, width: t, border: bColor)
       }
+      MacBoxBorder.paintUniform(
+        fillLayer ?? layer, bg: bgColor, radius: clampedR, width: width, border: bColor)
       painted = (dark, scale, clips, border.maxRadius, p, headerFace)
       return
     }
@@ -237,6 +234,9 @@ class SceneBoxView: SceneLayerNode {
     super.viewDidChangeBackingProperties()
     if let window {
       let scale = macRasterScale(self, window.backingScaleFactor)
+      if let painted, painted.scale != scale, let p = painted.paint, p.top > 0 {
+        needsDisplay = true
+      }
       layer?.contentsScale = scale
       fillLayer?.contentsScale = scale
       for sub in borderLayers { sub.contentsScale = scale }

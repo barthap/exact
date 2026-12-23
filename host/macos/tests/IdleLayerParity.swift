@@ -46,31 +46,6 @@ struct ExactSceneMeasureParagraph {
   var clamp: UInt32 = 0
 }
 
-struct ExactScenePaint {
-  var background_light: UInt32 = 0
-  var background_dark: UInt32 = 0
-  var top: Float = 0
-  var right: Float = 0
-  var bottom: Float = 0
-  var left: Float = 0
-  var top_light: UInt32 = 0
-  var right_light: UInt32 = 0
-  var bottom_light: UInt32 = 0
-  var left_light: UInt32 = 0
-  var top_dark: UInt32 = 0
-  var right_dark: UInt32 = 0
-  var bottom_dark: UInt32 = 0
-  var left_dark: UInt32 = 0
-  var top_left_x: Float = 0
-  var top_left_y: Float = 0
-  var top_right_x: Float = 0
-  var top_right_y: Float = 0
-  var bottom_right_x: Float = 0
-  var bottom_right_y: Float = 0
-  var bottom_left_x: Float = 0
-  var bottom_left_y: Float = 0
-}
-
 struct ExactSceneClipRect {
   var x: Float = 0
   var y: Float = 0
@@ -434,15 +409,15 @@ private func checkIdleLayerParity() {
   ) { _, _, _ in nil }
   panel.addSubview(icon)
 
-  let paintlessBox = SceneBoxView(nodeId: 3, frame: NSRect(x: 0, y: 120, width: 120, height: 32))
+  let box = SceneBoxView(nodeId: 3, frame: NSRect(x: 0, y: 120, width: 120, height: 32))
   let emptyRounded = ExactScenePaint(
     top_left_x: 8, top_left_y: 8, top_right_x: 8, top_right_y: 8,
     bottom_right_x: 8, bottom_right_y: 8, bottom_left_x: 8, bottom_left_y: 8)
-  paintlessBox.paint = emptyRounded
-  panel.addSubview(paintlessBox)
-  paintlessBox.updateLayer()
+  box.paint = emptyRounded
+  panel.addSubview(box)
+  box.updateLayer()
   precondition(
-    paintlessBox.layer?.sublayers?.isEmpty != false,
+    box.layer?.sublayers?.isEmpty != false,
     "paintless rounded box allocated an empty fillLayer")
 
   // The last glyph can extend past its advance even when no text follows it.
@@ -471,12 +446,18 @@ private func checkIdleLayerParity() {
   overhang.removeFromSuperview()
   host.font = font
 
+  box.paint = ExactScenePaint(
+    top: 0.5, right: 0.5, bottom: 0.5, left: 0.5,
+    top_light: .max, right_light: .max, bottom_light: .max, left_light: .max,
+    top_dark: .max, right_dark: .max, bottom_dark: .max, left_dark: .max,
+    top_left_x: 8, top_left_y: 8, top_right_x: 8, top_right_y: 8,
+    bottom_right_x: 8, bottom_right_y: 8, bottom_left_x: 8, bottom_left_y: 8)
   for profile: NSColorSpace in [.sRGB, .displayP3] {
     window.colorSpace = profile
     let space = profile.cgColorSpace!
     for scale: CGFloat in [1, 2] {
       window.scale = scale
-      for v: NSView in [label, unicodeLabel, wrappedLabel, glyph, icon] {
+      for v: NSView in [box, label, unicodeLabel, wrappedLabel, glyph, icon] {
         v.viewDidChangeBackingProperties()
       }
       for name: NSAppearance.Name in [.aqua, .darkAqua] {
@@ -486,6 +467,15 @@ private func checkIdleLayerParity() {
         wrappedLabel.updateLayer()
         glyph.updateLayer()
         icon.repaint()
+
+        box.updateLayer()
+        precondition(box.fillLayer?.borderWidth == 1 / scale)
+        let stroke = pixels(box, scale: scale, space: space)
+        let w = Int(box.bounds.width * scale)
+        let h = Int(box.bounds.height * scale)
+        for (x, y) in [(w / 2, 0), (w / 2, h - 1), (0, h / 2), (w - 1, h / 2)] {
+          precondition(stroke[(y * w + x) * 4 + 3] == 255, "lost a side of the hairline")
+        }
 
         let fullW = Int(ceil(520 * scale))
         let labelImg = label.layer!.contents as! CGImage
