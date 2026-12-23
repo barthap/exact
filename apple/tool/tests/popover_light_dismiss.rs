@@ -711,6 +711,12 @@ fn popover_light_dismissal_and_w1_negative_controls() -> exact_apple_tool::Resul
             "changing closedby to none must remove the tap",
         ),
         (
+            "stale_container",
+            "if let tap = outsideTap { tap.view?.removeGestureRecognizer(tap) }",
+            "",
+            "the previous container still has the tap",
+        ),
+        (
             "every_touch",
             "touch.view?.isDescendant(of: sheet) == false",
             "sheet.window != nil",
@@ -721,6 +727,12 @@ fn popover_light_dismissal_and_w1_negative_controls() -> exact_apple_tool::Resul
             "other.view?.isDescendant(of: container) == true",
             "false",
             "the dimming view's tap must share the outside tap",
+        ),
+        (
+            "window_tap",
+            "other.view?.isDescendant(of: container) == true",
+            "container.window != nil",
+            "a window tap must not share the outside tap",
         ),
         (
             "double_tap",
