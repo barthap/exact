@@ -988,7 +988,12 @@ impl<'p> Plan<'p> {
 
     pub(crate) fn has_nested_rows(&self) -> bool {
         self.regions.iter().enumerate().any(|(id, region)| {
-            region.kind == RegionKind::Each && self.row_in_row(RegionsId(id as u32))
+            region.kind == RegionKind::Each
+                && self.row_in_row(RegionsId(id as u32))
+                && crate::regions::included(self, region.parent, region.arm)
+                && self
+                    .arm_path(region.arm)
+                    .all(|(arm, _)| !crate::bindings::dead_length_arms(self).contains(&arm))
         })
     }
 
