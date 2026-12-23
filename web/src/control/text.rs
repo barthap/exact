@@ -138,6 +138,7 @@ impl Hooks {
                     pick(early, "if(n._hold?.value!==n.value)n._hold=false;"),
                 ),
                 ("ime", self.retire_ime(adopting)),
+                ("paste", include_str!("paste.js")),
                 ("release", release),
             ],
         )?);

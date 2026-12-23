@@ -62,36 +62,51 @@ async function typing(e, send, {paste = false} = {}) {
    n.focus();
    n.setSelectionRange(n.value.length, n.value.length);
  }`);
- const initial = 'Initial';
- expect(await read()).toEqual([initial,initial]);
- const actual = [];
- const values = [];
+ async function expectDraft(value) {
+   expect(await read(), 'typed field and published value').toEqual([value,value]);
+ }
+ let draft = 'Initial';
+ await expectDraft(draft);
  for (const letter of 'abc') {
    const upper = letter.toUpperCase();
    const params = {key:letter, code:'Key'+upper, windowsVirtualKeyCode:upper.charCodeAt(0)};
    await send('Input.dispatchKeyEvent', {type:'keyDown', ...params, text:letter});
    await send('Input.dispatchKeyEvent', {type:'keyUp', ...params});
-   actual.push(await read());
-   values.push((values.at(-1) ?? initial) + letter);
+   draft += letter;
+   await expectDraft(draft);
  }
  const edits = ['insertText', 'insertText', 'insertText'];
  if (paste) {
    await key(send, 'Backspace', 'Backspace', 8);
-   actual.push(await read());
+   await expectDraft('Initialab');
+   edits.push('deleteContentBackward');
    await browser.cdp.send('Browser.grantPermissions', {origin:server.url.origin, browserContextId:browser.browserContextId, permissions:['clipboardReadWrite','clipboardSanitizedWrite']});
-   await e("navigator.clipboard.writeText(' pasted')");
-   // Execute the platform paste command so it reads the clipboard and emits insertFromPaste.
+   await e(`{
+     const n = ${field};
+     n.setSelectionRange(7,9);
+     globalThis.pastes = [];
+     n.addEventListener('paste', e => pastes.push([e.isTrusted, e.clipboardData.files.length, e.defaultPrevented]));
+   }`);
+   const png = "new Promise(done => document.createElement('canvas').toBlob(done))";
    const params = {key:'v', code:'KeyV', windowsVirtualKeyCode:86, modifiers:process.platform==='darwin'?4:2};
-   await send('Input.dispatchKeyEvent', {type:'rawKeyDown', ...params, commands:['Paste']});
-   await send('Input.dispatchKeyEvent', {type:'keyUp', ...params});
-   await fixtureReady({evaluate:e}, 'clipboard paste',
-     "offeredEdits.some(([type]) => type === 'insertFromPaste')");
-   actual.push(await read());
-   values.push(initial+'ab', initial+'ab pasted');
-   edits.push('deleteContentBackward', 'insertFromPaste');
+   async function pasteItem(contents, count) {
+     await e(`navigator.clipboard.write([new ClipboardItem(${contents})])`);
+     await send('Input.dispatchKeyEvent', {type:'rawKeyDown', ...params, commands:['Paste']});
+     await send('Input.dispatchKeyEvent', {type:'keyUp', ...params});
+     await fixtureReady({evaluate:e}, 'clipboard paste', `pastes.length >= ${count}`);
+   }
+   await pasteItem(`{'image/png':${png}}`, 1);
+   expect(await e('pastes'), 'file-only paste is cancelled').toEqual([[true,1,true]]);
+   await expectDraft('Initialab');
+   expect(await e(`[${field}.selectionStart,${field}.selectionEnd]`)).toEqual([7,9]);
+   await pasteItem(`{'image/png':${png},'text/plain':'xy'}`, 2);
+   await expectDraft('Initialxy');
+   await pasteItem("{'text/plain':' pasted'}", 3);
+   await expectDraft('Initialxy pasted');
+   expect(await e('pastes.slice(1)')).toEqual([[true,1,false],[true,0,false]]);
+   edits.push('insertFromPaste', 'insertFromPaste');
  }
  expect(await e('offeredEdits')).toEqual(edits.map(type => [type,true]));
- expect(actual, 'typed field and published value').toEqual(values.map(value => [value,value]));
 }
 for (const mode of ['release', 'development']) {
  for (const count of ['single', 'shared']) {
@@ -108,6 +123,11 @@ for (const mode of ['release', 'development']) {
    test(`${mode} ${writer} accepts keys`, () => page(`typing-${writer}`, mode, typing, undefined, ready));
  }
 }
+test('the paste check detects a missing file guard', async () => {
+  const unguarded = html => once(html, "if(data?.files.length&&!data.getData('text/plain'))e.preventDefault();", '');
+  await expect(page('typing-shared-alone', 'release', (e, send) => typing(e, send, {paste:true}), unguarded))
+    .rejects.toThrow('file-only paste is cancelled');
+});
 // The single field is an admitted page (LLP 1172.011.000 section 9) and carries the admitted
 // editor; two fields on one slot are outside admission and publish the ordinary editor.
 const cancellations = {
