@@ -500,9 +500,10 @@ the general seam JSON codec retains its format.
 A `graphql` source posts `{"query": <document>, "variables": <arguments>}`, the
 bytes the runner sends. A nonempty `errors` list fails the read or write even
 if the response includes `data`. The failure message names the source and
-includes the first error's `message`. The first nonempty string from that
-error's `extensions.code` or `extensions.errorCode` supplies both `reason`
-and `code`. If neither qualifies, `reason` is empty and `code` is `"error"`
+includes the first error's `message`. For an HTTP 2xx response, the first
+nonempty string from that error's `extensions.code` or `extensions.errorCode`
+supplies both `reason` and `code`. If neither qualifies, `reason` is empty
+and `code` is `"error"`
 ([GraphQL response format](https://spec.graphql.org/October2021/#sec-Response-Format)).
 A page with a GraphQL read runs the transactional turn. The document's
 operation is not parsed or named here: it holds one operation, and a mutation
