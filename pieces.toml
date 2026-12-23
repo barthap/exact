@@ -2287,6 +2287,7 @@ grow = [
   [38, "Mount new rows in one order and keep the rows under a condition that still holds (LLP 1190)."],
   [54, "Direct item-0 key evaluation, pre-sized std duplicate numbering, and SizeIndex ReplaceSummary for keyed virtualized list filtering."],
   [22, "Resolve automatic safe-area padding for Apple and share it with the style inspector (LLP 1123 D11)."],
+  [3, "A form label reserves only the lines it paints and stays inside its padding, so a long word leaves no gap below a one-line label."],
 ]
 
 [[piece]]
@@ -3804,6 +3805,7 @@ grow = [
   [19, "Build the Notes executable with its matching editor and search plans while retaining separate plans for the form runner (LLP 1197 D6)."],
   [17, "Restore the original note names with their directory handle after a group search without reopening the folder (LLP 1197 D6)."],
   [82, "Search saved text on the directory worker and keep only the confirmed group of matching snapshots and the next position (LLP 1197 D6)."],
+  [17, "A form label reserves only the lines it paints and stays inside its padding, so a long word leaves no gap below a one-line label."],
 ]
 
 [[piece]]
