@@ -85,6 +85,27 @@ fn a_field_of_another_type_asks_for_a_migration() {
     assert_eq!(reported.err().unwrap().to_string(), RETYPED);
 }
 
+#[test]
+fn a_migration_must_read_the_saved_field_type() {
+    struct Upgrade;
+    impl Game for Upgrade {
+        type Args = ();
+        fn registration() -> Registration {
+            let old = Identity::default();
+            Release::<wider::Quest>::registration().continues(
+                Identity { logic: 1, ..old },
+                old,
+                vec![data::migrate::<wider::Quest, wider::Quest>(Some)],
+            )
+        }
+        fn setup(_: &mut World, _: &()) {}
+        fn tick(_: &mut World, _: &Input, _: &()) {}
+    }
+    let old = Sim::new::<Release<first::Quest>>((), 0, Identity::default()).unwrap();
+    let error = Sim::load::<Upgrade>(&old.save()).err().unwrap();
+    assert_eq!(error.to_string(), RETYPED);
+}
+
 /// The hazard the guide warns of: nothing refuses a moved tag whose types match.
 #[test]
 fn a_field_added_between_fields_of_its_type_takes_the_next_ones_value() {
@@ -163,6 +184,13 @@ fn a_steps_refusal_is_not_given_the_builds_field_names() {
     assert!(expected(Sim::load::<Migrates>(&save).err().unwrap()));
     let reported = Sim::load_reported::<Migrates>(&save);
     assert!(expected(reported.err().unwrap()));
+
+    // The build has the field that the step's source type lacks.
+    let longer = Sim::new::<Release<tail::Quest>>((), 0, Migrates::OLD).unwrap();
+    assert!(matches!(
+        Sim::load::<Migrates>(&longer.save()).err().unwrap(),
+        LoadError::Decode(data::DecodeError::UnknownField { tag: 2, .. })
+    ));
 }
 
 mod nested {

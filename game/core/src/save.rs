@@ -91,20 +91,48 @@ pub enum LoadError {
     Links { entity: Entity, rule: LinkRule },
 }
 
+macro_rules! refusals {
+    ($( $name:ident ($($arg:ident : $ty:ty),*) = $code:literal : $message:literal; )*) => {
+        $(pub(crate) fn $name($($arg: $ty),*) -> crate::data::refusal::Fragment {
+            #[cfg(not(all(target_arch = "wasm32", not(debug_assertions))))]
+            { crate::data::refusal::Fragment::new(format!($message), $code, vec![$($arg.into()),*]) }
+            #[cfg(all(target_arch = "wasm32", not(debug_assertions)))]
+            { crate::data::refusal::Fragment::delivery($code, vec![$($arg.into()),*]) }
+        })*
+    };
+}
+
+#[cfg(not(all(target_arch = "wasm32", not(debug_assertions))))]
+refusals! {
+    reshaped(ty: &'static str, field: String, tag: u32, fix: &'static str) = "E0147": "`{ty}` was saved in a shape it no longer has: field `{field}` (tag {tag}) is the first the save does not fit; {fix}";
+    unknown_field(ty: &'static str, field: String) = "E0148": "`{ty}` has no field tag `{field}` in this build, but the save holds one; keep each saved field and variant in its place, or register a migration";
+}
+
+// A published page has no names. Leave the conversion to LoadError at the
+// caller so a page needs no extra copy of the error on each shape check.
+#[cfg(all(target_arch = "wasm32", not(debug_assertions)))]
+type Named = DecodeError;
+#[cfg(not(all(target_arch = "wasm32", not(debug_assertions))))]
+type Named = LoadError;
+
 /// Checks a saved shape against the build's, as [`Shape::evolved`] does, and names
 /// what it refuses.
-fn evolved(saved: &Shape, now: &Shape, id: u64, wire: &mut Wire) -> Result<(), LoadError> {
+#[inline(always)]
+fn evolved(saved: &Shape, now: &Shape, id: u64, wire: &mut Wire) -> Result<(), Named> {
     let checked = saved.evolved(now, id, wire);
     checked.map_err(|error| named(error, saved, now))
 }
 
-/// Why a value saved as `saved` does not load as `now`, the build's shape. A build
-/// that has names refuses a changed type by its name and field; a delivery, which has
-/// none, by the type's id.
-fn named(error: DecodeError, saved: &Shape, now: &Shape) -> LoadError {
-    if cfg!(all(target_arch = "wasm32", not(debug_assertions))) {
-        return error.into();
-    }
+#[cfg(all(target_arch = "wasm32", not(debug_assertions)))]
+#[inline(always)]
+fn named(error: DecodeError, _: &Shape, _: &Shape) -> Named {
+    error
+}
+
+/// Why a value saved as `saved` does not load as `now`, the build's shape, by the
+/// name of the type and field.
+#[cfg(not(all(target_arch = "wasm32", not(debug_assertions))))]
+fn named(error: DecodeError, saved: &Shape, now: &Shape) -> Named {
     let at = match error {
         DecodeError::Reshaped { .. } => saved.reshaped(now, None),
         DecodeError::MissingField { ty, tag } | DecodeError::UnknownField { ty, tag } => {
@@ -116,14 +144,14 @@ fn named(error: DecodeError, saved: &Shape, now: &Shape) -> LoadError {
         return error.into();
     };
     if matches!(error, DecodeError::UnknownField { .. }) {
-        return LoadError::Content(crate::content::unknown_field(at.ty, at.field));
+        return LoadError::Content(unknown_field(at.ty, at.field));
     }
     let fix = if at.grew {
         "put a new field last and mark the new field `#[data(default)]`; for any other change, register a migration"
     } else {
         "register a migration"
     };
-    LoadError::Content(crate::content::reshaped(at.ty, at.field, at.tag, fix))
+    LoadError::Content(reshaped(at.ty, at.field, at.tag, fix))
 }
 
 impl From<DecodeError> for LoadError {

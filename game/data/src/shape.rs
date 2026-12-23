@@ -482,9 +482,10 @@ impl Shape {
             }))
         };
         match (self, current) {
-            (Shape::Seq(a, _), Shape::Seq(b, _))
-            | (Shape::Option(a), Shape::Option(b))
-            | (Shape::Array(a, _), Shape::Array(b, _)) => a.reshaped(b, lacks),
+            (Shape::Seq(a, _), Shape::Seq(b, _)) | (Shape::Option(a), Shape::Option(b)) => {
+                a.reshaped(b, lacks)
+            }
+            (Shape::Array(a, n), Shape::Array(b, m)) if n == m => a.reshaped(b, lacks),
             (Shape::Record(a), Shape::Record(b)) if a.id == b.id => {
                 within(a.id, &a.fields, &b.fields, &|field, tag| Reshaped {
                     ty: b.name,
