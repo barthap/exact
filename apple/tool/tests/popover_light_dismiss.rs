@@ -13,7 +13,9 @@
 //!    the dismissal animation ends so a mid-dismissal `show` is never clobbered by a late `.close`.
 //! 5. `presentationControllerDidDismiss(_:)` reconciles any remaining detached popover, drains queued
 //!    `pendingShows`, and notifies waiting modals.
-//! 6. Paired W1 negative controls fail on the real simulator.
+//! 6. A tap outside a `.pageSheet` posts `.requestclose` for `closedby="any"` only, and a touch in
+//!    the sheet is not a tap outside.
+//! 7. Paired W1 negative controls fail on the real simulator.
 
 #[path = "navigation/applier_helpers.rs"]
 mod applier_helpers;
@@ -169,7 +171,7 @@ const POPOVER_DISMISS_HARNESS: &str = r##"
 import Foundation
 import UIKit
 
-enum SceneTable: UInt32 { case dialog = 1, dialogpart = 2, invocation = 3 }
+enum SceneTable: UInt32 { case dialog = 1, dialogpart = 2, invocation = 3, paint = 4 }
 enum SceneKind: UInt32 { case box = 1, text = 2, button = 3, field = 4 }
 enum SceneFlag { static let disabled: UInt32 = 1 << 0 }
 enum SceneNativeEvent: UInt32 { case activate = 1, close = 2, requestclose = 3 }
@@ -180,7 +182,9 @@ struct ExactSceneAcknowledgement { var session: UInt64 = 1; var revision: UInt64
 struct ExactSceneNode {
   var node: UInt32 = 0; var generation: UInt32 = 1; var kind: UInt32 = 1; var flags: UInt32 = 0
   var width: Float = 200; var height: Float = 160
+  var frame: CGRect { CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)) }
 }
+struct ExactScenePaint { var background_light: UInt32 = 0; var background_dark: UInt32 = 0 }
 struct ExactSceneDialog {
   var node: UInt32 = 0; var kind: UInt32 = 0; var commanded: UInt32 = 1
   var closedby: UInt32 = 1; var has_detents: UInt32 = 0; var grabber: UInt32 = 0
@@ -238,7 +242,7 @@ final class Snapshot {
     switch table {
     case .dialog: return dialogs[id] as? T
     case .dialogpart: return parts[id] as? T
-    case .invocation: return nil
+    case .invocation, .paint: return nil
     }
   }
 }
@@ -321,12 +325,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     host.views[99] = invoker
 
     let snap = Snapshot()
-    snap.all = [1, 2, 3, 4, 5]
+    snap.all = [1, 2, 3, 4, 5, 6]
     snap.dialogs[1] = ExactSceneDialog(node: 1, kind: 3, commanded: 1, closedby: 2) // popover="auto"
     snap.dialogs[2] = ExactSceneDialog(node: 2, kind: 3, commanded: 1, closedby: 0) // popover="manual"
     snap.dialogs[3] = ExactSceneDialog(node: 3, kind: 1, commanded: 1, closedby: 1) // .pageSheet
     snap.dialogs[4] = ExactSceneDialog(node: 4, kind: 3, commanded: 1, closedby: 2) // queued popover="auto"
     snap.dialogs[5] = ExactSceneDialog(node: 5, kind: 3, commanded: 1, closedby: 1) // closedby="closerequest"
+    snap.dialogs[6] = ExactSceneDialog(node: 6, kind: 1, commanded: 1, closedby: 2) // .pageSheet closedby="any"
     host.snapshot = snap
     host.dialogues.refresh(replaced: [], animated: false)
 
@@ -436,6 +441,60 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     host.dialogues.show(4, invoker: 99, animated: false)
   }
 
+  final class Touch: UITouch {
+    let target: UIView
+    init(_ target: UIView) { self.target = target }
+    override var view: UIView? { target }
+  }
+
+  // Runs each tap recognizer that would take a touch on the dimmed page, next to the taps UIKit
+  // has there itself.
+  func tapOutside(_ presentation: UIPresentationController) {
+    guard let container = presentation.containerView,
+      let dimmed = container.hitTest(CGPoint(x: container.bounds.midX, y: 1), with: nil)
+    else { return check(false, "the page above the sheet takes no touch") }
+    let system = dimmed.gestureRecognizers ?? []
+    check(dimmed !== container && !system.isEmpty, "UIKit has no tap of its own above the sheet")
+    for case let tap as UITapGestureRecognizer in container.gestureRecognizers ?? []
+    where tap.delegate?.gestureRecognizer?(tap, shouldReceive: Touch(dimmed)) == true
+      && system.allSatisfy({
+        tap.delegate?.gestureRecognizer?(tap, shouldRecognizeSimultaneouslyWith: $0) == true
+      })
+    {
+      _ = (tap.delegate as? NSObject)?.perform(NSSelectorFromString("tappedOutside:"), with: tap)
+    }
+  }
+
+  func checkOutsideTap(host: SessionView) {
+    // 9. .pageSheet closedby="any" (closedby == 2) asks to close on a tap outside, as a swipe does.
+    host.dialogues.show(6, invoker: 99, animated: false)
+    waitUntil({
+      guard let vc = host.dialogues.controllers[6] else { return false }
+      return vc.presentingViewController != nil && !vc.isBeingPresented
+    }) {
+      guard let sheetVC = host.dialogues.controllers[6],
+        let sheetPres = sheetVC.presentationController
+      else {
+        self.check(false, "closedby=any pageSheet controller missing")
+        return self.finish()
+      }
+      self.check(
+        host.dialogues.presentationControllerShouldDismiss(sheetPres) == false,
+        "closedby=any pageSheet must keep returning false so Cancel answers first")
+      let taps = (sheetPres.containerView?.gestureRecognizers ?? []).filter {
+        $0.delegate?.gestureRecognizer?($0, shouldReceive: Touch(sheetVC.view)) == true
+      }
+      self.check(taps.isEmpty, "a touch in the pageSheet must not count as a tap outside")
+      host.nativeEvents.removeAll()
+      self.tapOutside(sheetPres)
+      self.check(
+        host.nativeEvents.map(\.0) == [6] && host.nativeEvents.first?.1 == .requestclose,
+        "a tap outside a closedby=any pageSheet must post .requestclose once")
+      host.dialogues.close(6)
+      self.finish()
+    }
+  }
+
   func checkManualCloseRequestAndSheet(rootVC: UIViewController, host: SessionView, snap: Snapshot) {
     rootVC.dismiss(animated: false) {
       if let pop4 = host.dialogues.controllers[4]?.popoverPresentationController {
@@ -509,12 +568,18 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                       host.dialogues.presentationControllerShouldDismiss(sheetPres) == false,
                       "pageSheet must keep returning false so swipe-down runs Cancel negotiation")
                     host.nativeEvents.removeAll()
+                    self.tapOutside(sheetPres)
+                    self.check(
+                      host.nativeEvents.isEmpty,
+                      "a tap outside must not ask a closedby=closerequest pageSheet to close")
                     host.dialogues.presentationControllerDidAttemptToDismiss(sheetPres)
                     self.check(
                       host.nativeEvents.contains(where: { $0.0 == 3 && $0.1 == .requestclose }),
                       "pageSheet didAttemptToDismiss must still post .requestclose")
                     host.dialogues.close(3)
-                    self.finish()
+                    self.waitUntil({ sheetVC.presentingViewController == nil }) {
+                      self.checkOutsideTap(host: host)
+                    }
                   }
                 }
               }
@@ -528,7 +593,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 "##;
 
 #[test]
-#[ignore = "runs a UIWindowScene probe on an owned ephemeral simulator to verify popover light-dismissal, closerequest and manual refusal, sheet Cancel preservation, mid-dismiss reopen, queue draining, and W1 seeds"]
+#[ignore = "runs a UIWindowScene probe on an owned ephemeral simulator to verify popover light-dismissal, closerequest and manual refusal, sheet Cancel preservation, taps outside a sheet, mid-dismiss reopen, queue draining, and W1 seeds"]
 fn popover_light_dismissal_and_w1_negative_controls() -> exact_apple_tool::Result<()> {
     let sim = Simulator::fresh_named("popover-light-dismiss")?;
     let root = repo_root();
@@ -587,7 +652,49 @@ fn popover_light_dismissal_and_w1_negative_controls() -> exact_apple_tool::Resul
         "W1 seed always-true must fail on closerequest, popover=manual, and pageSheet:\n{out}"
     );
 
-    // W1 seed 3: dropping presentationControllerWillDismiss leaves Close unposted at dismissal start.
+    // W1 seed 3: without the recognizer, UIKit reports no tap outside a sheet that refuses to dismiss.
+    let watch = "          self.watchOutside(controller.presentationController?.containerView)\n";
+    assert_eq!(dialogs_src.matches(watch).count(), 1);
+    let (ok, out) = run("seed_no_watch", &dialogs_src.replacen(watch, "", 1));
+    assert!(
+        !ok && out.contains("a tap outside a closedby=any pageSheet must post .requestclose once"),
+        "W1 seed dropping the outside tap must fail:\n{out}"
+    );
+
+    // W1 seed 4: a tap that ignores closedby also closes a closerequest sheet.
+    let any_only = ", row(id)?.closedby == 2,";
+    assert_eq!(dialogs_src.matches(any_only).count(), 1);
+    let (ok, out) = run("seed_any_closedby", &dialogs_src.replacen(any_only, ",", 1));
+    assert!(
+        !ok && out
+            .contains("a tap outside must not ask a closedby=closerequest pageSheet to close"),
+        "W1 seed ignoring closedby must fail:\n{out}"
+    );
+
+    // W1 seed 5: a recognizer that takes every touch closes the sheet from its own content.
+    let outside_only = "    return touch.view?.isDescendant(of: sheet) == false\n";
+    assert_eq!(dialogs_src.matches(outside_only).count(), 1);
+    let (ok, out) = run(
+        "seed_every_touch",
+        &dialogs_src.replacen(outside_only, "    return sheet.window != nil\n", 1),
+    );
+    assert!(
+        !ok && out.contains("a touch in the pageSheet must not count as a tap outside"),
+        "W1 seed taking every touch must fail:\n{out}"
+    );
+
+    // W1 seed 6: without simultaneous recognition, the tap of UIKit's dimming view wins.
+    let together =
+        "shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer\n  ) -> Bool { true }\n";
+    assert_eq!(dialogs_src.matches(together).count(), 1);
+    let alone = together.replace("true", "false");
+    let (ok, out) = run("seed_alone", &dialogs_src.replacen(together, &alone, 1));
+    assert!(
+        !ok && out.contains("a tap outside a closedby=any pageSheet must post .requestclose once"),
+        "W1 seed refusing simultaneous recognition must fail:\n{out}"
+    );
+
+    // W1 seed 7: dropping presentationControllerWillDismiss leaves Close unposted at dismissal start.
     let will_block = "  func presentationControllerWillDismiss(_ presentation: UIPresentationController) {\n    let vc = presentation.presentedViewController\n    guard presentation is UIPopoverPresentationController, !hasActiveDismiss(vc),\n      vc.transitionCoordinator?.isInteractive != true,\n      let id = controllerIDs[ObjectIdentifier(vc)], pending?.1 != id, let target = detach(id)\n    else { return }\n    reportStack()\n    retire(target)\n  }";
     assert_eq!(dialogs_src.matches(will_block).count(), 1);
     let seed_no_will = dialogs_src.replacen(
@@ -601,7 +708,7 @@ fn popover_light_dismissal_and_w1_negative_controls() -> exact_apple_tool::Resul
         "W1 seed dropping willDismiss must fail:\n{out}"
     );
 
-    // W1 seed 4: dropping retryPendingShows() + presentWaitingModals() stalls queued presentations.
+    // W1 seed 8: dropping retryPendingShows() + presentWaitingModals() stalls queued presentations.
     let did_block = "  func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {\n    reconcilePresented(report: true)\n    retryPendingShows()\n    #if NAVIGATION\n      host?.presentWaitingModals()\n    #endif\n  }";
     assert_eq!(dialogs_src.matches(did_block).count(), 1);
     let seed_no_drain = dialogs_src.replacen(
