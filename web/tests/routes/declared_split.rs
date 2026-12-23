@@ -166,6 +166,7 @@ fn declared_split_regression_publication() {
             .replacen("testId=\"detail-scroll\"", "tabindex=0 testId=\"detail-scroll\"", 1),
         "modal-tabs" => MODAL_TABS.to_owned(),
         "empty-tabs" => EMPTY_TABS.to_owned(),
+        "shared-root" => EMPTY_TABS.replacen("split Two ", "split One ", 1),
         tabs @ ("authored-tabs" | "flat-tabs") => {
             let visits = r#"for visit in tab.stack key=visit.id:
             column navigationKey=`${visit.id}` position="absolute" inset=0:

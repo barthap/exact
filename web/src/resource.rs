@@ -740,6 +740,9 @@ impl<'a> NodeContext<'a> {
                         });
                         if split {
                             attrs.push(format!("'data-route-top':{value}==={outlet}"));
+                            if !plan.route_splits.is_empty() {
+                                attrs.push(format!("'data-exact-visit':{value}"));
+                            }
                             modal_key = value.clone();
                             if crate::routes::split::pane_width(plan, node_site, &mut attrs) {
                                 split_key = Some(value.clone());

@@ -826,16 +826,16 @@ component NotFound
             [3, 'note', '/folders/1/notes/2'],
           ],
         }};
-        const fNode = makeEl('div'); fNode.dataset.k = '[[0,"1:0"]]'; fNode.dataset.routeTop = 'false'; host.appendChild(fNode);
-        const nNode = makeEl('div'); nNode.dataset.k = '[[0,"2:0"]]'; nNode.dataset.routeTop = 'false'; host.appendChild(nNode);
-        const dNode = makeEl('div'); dNode.dataset.k = '[[0,"3:0"]]'; dNode.dataset.routeTop = 'true'; host.appendChild(dNode);
-
         const api = new Function('r', 'nav', 'routeRows', {rt} + `
-          return {{ routeSplitKeyPrefix, routeSplitNodes, routeSplitDeclCommit, routeSplitSaveW }};
+          return {{ routeSplitKeyPrefix, routeSplitRemember, routeSplitDeclCommit }};
         `)(r, nav, routeRows);
-        api.routeSplitNodes.set(fNode, {{ attrs: {{ 'data-route-top': 'false' }} }});
-        api.routeSplitNodes.set(nNode, {{ attrs: {{ 'data-route-top': 'false' }} }});
-        api.routeSplitNodes.set(dNode, {{ attrs: {{ 'data-route-top': 'true' }} }});
+        const [fNode, nNode, dNode] = nav.stack.map(([id]) => {{
+          const node = makeEl('div');
+          node.dataset.routeTop = String(id === nav.stack.at(-1)[0]);
+          host.appendChild(node);
+          api.routeSplitRemember(node, {{ attrs: {{ 'data-exact-visit': String(id) }} }});
+          return node;
+        }});
 
         store.set(api.routeSplitKeyPrefix + 'folders', '500');
         store.set(api.routeSplitKeyPrefix + 'notes', '500');

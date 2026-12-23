@@ -147,6 +147,59 @@ export function declaredSplitTests({ test, afterAll }) {
       document.querySelector('[role=separator]:focus')?.closest('[role=tabpanel]').id,
     ]);
   }
+
+  async function sharedRoot(page, url) {
+    await page.goto(url.href);
+    for (const name of ['two', 'one']) {
+      await press(page, name === 'two' ? 'Two' : 'One');
+      const panel = 'panel-' + name;
+      assert.deepEqual(await activePanels(page), [panel, panel], 'only the selected tab has a separator');
+      const visible = page.locator('[data-testid=press]:visible');
+      assert.deepEqual(await visible.evaluateAll(buttons => buttons.map(b => b.closest('[role=tabpanel]').id)),
+        [panel], 'only the selected list paints');
+      await page.keyboard.press('ArrowRight');
+      assert.equal((await visible.boundingBox()).width, 256, 'each tab resizes its own list');
+      await visible.click();
+      assert.equal(await visible.textContent(), '1', 'each visit has its own count');
+    }
+  }
+  regressionTest('shared-root', 900, 'separates visits to the same list', async (page, url, errors) => {
+    await sharedRoot(page, url);
+    assert.deepEqual(errors, []);
+    await page.goto(new URL('/two?cold', url).href);
+    assert.equal(await page.locator('#panel-one').getByTestId('press').isVisible(), false);
+    assert.equal((await page.locator('#panel-two').getByTestId('press').boundingBox()).width, 240);
+  }, engines);
+
+  test('declared split rejects a shared visit id', async () => {
+    await fixtures('shared-root');
+    const server = serve('same-visit', join(root, 'shared-root', 'release'), source =>
+      once(source, 'function patch(parent,rows){', `function patch(parent,rows){
+        for(const {attrs} of rows)if(attrs['data-exact-visit']!==undefined)attrs['data-exact-visit']=0;`));
+    await assert.rejects(() => withPage('chromium', 900, page => sharedRoot(page, server.url)),
+      error => error.code === 'ERR_ASSERTION' && error.message.startsWith('only the selected tab has a separator'));
+  }, 45_000);
+
+  regressionTest('field-tab', 900, 'restores width across a form with a field named style', async (page, url, errors) => {
+    await page.goto(url.href);
+    const list = page.locator('#panel-one').getByTestId('press');
+    await page.getByRole('separator').press('ArrowRight');
+    assert.equal((await list.boundingBox()).width, 256);
+    await press(page, 'Two');
+    assert.deepEqual(errors, []);
+    const field = page.getByLabel('Search');
+    assert.ok(await field.isVisible(), 'the tab switch reaches the form');
+    assert.ok(await field.evaluate(input => input.form.style === input));
+    await field.fill('draft');
+    await press(page, 'One');
+    await frames(page);
+    assert.deepEqual(errors, []);
+    assert.equal((await list.boundingBox()).width, 256, 'the returning list keeps its width');
+    await page.reload();
+    await frames(page);
+    assert.equal((await list.boundingBox()).width, 256, 'the saved width survives a reload');
+  }, engines);
+
   for (const variant of ['empty-tabs', 'shared-detail', 'field-tab', 'guarded-tab']) {
     regressionTest(variant, 900, `gives the active tab its input and separator (${variant})`, async (page, url, errors) => {
       let admit;
