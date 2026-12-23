@@ -91,14 +91,14 @@ ${item}`;
 
   test(`${mode} children that a component shows in rows keep the typed text of their row`, async () => {
     const row = 'text name\n        children';
+    const part = 'for part in ["p", "q"] key=part:\n          ';
     const cases = {
       'a field': {},
       'a field in a condition': {row: 'if name != "":\n          text name\n          children'},
-      'a list': {fill: 'for part in ["p", "q"] key=part:\n          input aria-label=part', each: 2},
-      'a list in a list': {row: 'for part in ["p", "q"] key=part:\n          text part\n          children', each: 2},
+      'a list': {fill: `${part}input aria-label=part`, each: 2},
+      'a list in a list': {row: `${part}text part\n          children`, each: 2},
       'an element around the children': {row: 'column:\n          text name\n          children'},
-      // The first script of a page rendered for each request writes the short form of the keys.
-      'a route rendered for each request': {routes: `routes nav:
+      'a route rendered for each request': {row: `${part}children\n        ${part}children`, fill: `${part}input aria-label=part`, each: 8, routes: `routes nav:
   home "/" render=build
   item "/item/:id" render=request
 
@@ -172,7 +172,7 @@ component App:
     });
   }, 60000);
 
-  if (mode === 'release') test('a flat list keeps the fields of a shared component', async () => {
+  if (mode === 'release') test('a flat list keeps the fields of shared components', async () => {
     const source = `component App:
   view:
     column:
@@ -181,11 +181,25 @@ component App:
           text name
       for name in ["x", "y"] key=name:
         Item(label=name)
+      Twice(names=["a", "b"]):
+        for part in ["1", "2"] key=part:
+          input aria-label=part testId=part
       Item(label="end")
 
+component Twice(names: string[]):
+  slot
+  view:
+    column:
+      for name in names key=name:
+        for first in names key=first:
+          children
+        for second in names key=second:
+          children
+
 ${item}`;
+    const labels = ['x', 'y', ...Array(8).fill('1,2'), 'end'].join();
     await page(mode, source, async p => {
-      expect(await read(p)).toEqual(['x,y,end', 'typed0,typed1,typed2', 0, 0]);
+      expect(await read(p)).toEqual([labels, labels.split(',').map((_, index) => `typed${index}`).join(), 0, 0]);
     }, {seed});
   });
 }
