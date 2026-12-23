@@ -36,10 +36,7 @@ impl Reader {
 
 impl Hooks {
     pub(super) fn text_writer_script(&self) -> String {
-        pick(self.text_writer, include_str!("textarea.js"))
-            .lines()
-            .map(str::trim_start)
-            .collect()
+        crate::events::compact_script(pick(self.text_writer, include_str!("textarea.js")))
     }
 
     pub(super) fn single_line(&self) -> bool {
@@ -261,15 +258,9 @@ impl Hooks {
             self.activates_early(),
             "if(adopting)controlAdopt(node,value);else ",
         );
-        let reader = self.reader.and_then(Reader::input).unwrap_or_else(|| "row.events?row.events.find(e=>e.event[0]==='input')?.press:!row.event||row.event[0]==='input'?row.press:null".into());
-        let has_reader = if matches!(
-            self.reader,
-            Some(Reader::Multi(_) | Reader::Either(_) | Reader::Single)
-        ) {
-            ""
-        } else {
-            "node._input&&"
-        };
+        let reader = self.reader.and_then(Reader::input);
+        let has_reader = pick(reader.is_none(), "node._input&&");
+        let reader = reader.as_deref().unwrap_or("row.events?row.events.find(e=>e.event[0]==='input')?.press:!row.event||row.event[0]==='input'?row.press:null");
         self.row_record(hooks, early, value, |early| {
             format!(
             "node._control=2;node._input={reader};if({has_reader}!node.oninput)controlEditor(node);\

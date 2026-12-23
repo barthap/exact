@@ -777,10 +777,7 @@ impl Hooks {
             && self.startup_restore
             && (self.checked || self.select)
         {
-            include_str!("control/quiet-publish.js")
-                .lines()
-                .map(str::trim)
-                .collect::<String>()
+            crate::events::compact_script(include_str!("control/quiet-publish.js"))
         } else {
             "controlRepair(n,true);".to_owned()
         };

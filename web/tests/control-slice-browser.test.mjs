@@ -58,6 +58,8 @@ async function typing(e, send, {paste = false} = {}) {
  await e(`{
    const n = ${field};
    globalThis.offeredEdits = [];
+   globalThis.pastes = [];
+   n.addEventListener('paste', e => pastes.push([e.isTrusted, e.clipboardData.files.length, e.defaultPrevented]));
    n.addEventListener('beforeinput', event => offeredEdits.push([event.inputType, event.isTrusted]));
    n.focus();
    n.setSelectionRange(n.value.length, n.value.length);
@@ -81,12 +83,7 @@ async function typing(e, send, {paste = false} = {}) {
    await expectDraft('Initialab');
    edits.push('deleteContentBackward');
    await browser.cdp.send('Browser.grantPermissions', {origin:server.url.origin, browserContextId:browser.browserContextId, permissions:['clipboardReadWrite','clipboardSanitizedWrite']});
-   await e(`{
-     const n = ${field};
-     n.setSelectionRange(7,9);
-     globalThis.pastes = [];
-     n.addEventListener('paste', e => pastes.push([e.isTrusted, e.clipboardData.files.length, e.defaultPrevented]));
-   }`);
+   await e(`${field}.setSelectionRange(7,9)`);
    const png = "new Promise(done => document.createElement('canvas').toBlob(done))";
    const params = {key:'v', code:'KeyV', windowsVirtualKeyCode:86, modifiers:process.platform==='darwin'?4:2};
    async function pasteItem(contents, count) {
