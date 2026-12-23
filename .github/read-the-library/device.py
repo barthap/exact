@@ -86,7 +86,7 @@ class Device:
         assert re.fullmatch(r"[A-Za-z0-9_.]+", receipt["activity"])
         assert sha256(apk.read_bytes()).hexdigest() == receipt["apk"]
         assert not self.shell("pm", "list", "packages", package)
-        assert b"Success" in self.adb("install", str(apk))
+        assert b"Success" in self.adb("install", "--no-streaming", str(apk))
         try:
             path = self.shell("pm", "path", package).removeprefix("package:")
             assert re.fullmatch(r"/data/app/[A-Za-z0-9_./+=~-]+/base\.apk", path)
