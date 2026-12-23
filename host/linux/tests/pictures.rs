@@ -180,6 +180,12 @@ fn seeded_still_provider_blends_both_axes_inside_a_rounded_mask() {
                 *pixel = TILE[y % 2][x % 2];
             }
         }
+        // At nine pixels wide, two cell centres land on mirrored edges
+        // at source columns 7 and 105.
+        for row in pixels.chunks_exact_mut(112).skip(16).take(16) {
+            row[6] = 0xffff_ffff;
+            row[105] = 0xffff_ffff;
+        }
         Some(Picture {
             width: 112,
             height: 80,
@@ -189,6 +195,8 @@ fn seeded_still_provider_blends_both_axes_inside_a_rounded_mask() {
     let frame = host.frame().unwrap();
     let row = [0, 1, 2].map(|x| frame.pixel(x, 0).unwrap() & 0xff_ffff);
     assert_eq!(row, [0xff_ffff, 0x40_4040, 0x00_0000]);
+    assert_eq!(frame.pixel(0, 6), Some(0xff20_2020));
+    assert_eq!(frame.pixel(8, 6), Some(0xff20_2020));
 }
 
 #[test]

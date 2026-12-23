@@ -350,15 +350,16 @@ fn axis(step: u64, size: usize, i: usize) -> (usize, usize, u32) {
     (left, (left + 1).min(size - 1), position as u32 & 255)
 }
 
-/// Sample the centres of eight equal cells. At a source pixel boundary,
-/// break ties towards the middle of the footprint so a 16-fold reduction
-/// samples both colours of alternating stripes.
+/// Sample at odd sixteenths of the footprint. Resolve ties towards its
+/// middle so a 16-fold reduction keeps both colours of alternating stripes.
 #[cfg(feature = "smooth-pictures")]
-fn taps(step: u64, i: usize) -> [usize; 8] {
-    let first = step * i as u64 + step / 16;
+fn taps(size: u32, dest: i32, i: usize) -> [usize; 8] {
+    let (size, dest) = (u64::from(size), dest as u64);
+    let start = i as u64 * size;
+    // Scale only the remainder by 16 to keep the exact numerator in u64.
     std::array::from_fn(|k| {
-        let centre = first + k as u64 * (step / 8);
-        ((centre - u64::from(k >= 4)) >> 32) as usize
+        let offset = 16 * (start % dest) + (2 * k + 1) as u64 * size;
+        (start / dest + (offset - u64::from(k >= 4)) / (16 * dest)) as usize
     })
 }
 
@@ -612,9 +613,9 @@ impl Frame {
                 let j = (y - dest.y) as usize;
                 let pixels = ((x - dest.x) as usize..).zip(row);
                 if dx.min(dy) >= 8 << 32 {
-                    let rows = taps(dy, j).map(|y| y * w);
+                    let rows = taps(src.height, dest.h, j).map(|y| y * w);
                     for (i, pixel) in pixels {
-                        let columns = taps(dx, i);
+                        let columns = taps(src.width, dest.w, i);
                         let samples =
                             std::array::from_fn(|n| src.pixels[rows[n / 8] + columns[n % 8]]);
                         blend(pixel, faded(filtered(samples, [1024; 64]), alpha));
