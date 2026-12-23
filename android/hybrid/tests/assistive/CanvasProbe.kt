@@ -268,8 +268,41 @@ class CanvasProbe : Instrumentation() {
         var blur = false
         val scene = SceneState()
         lateinit var view: ExactCanvasView
+        lateinit var fields: ExactFieldHost
+        lateinit var content: FrameLayout
         onMain {
-            scene.roots = intArrayOf(1, 4, 2)
+            content = FrameLayout(activity)
+            scene.roots = intArrayOf(1, 4, 5, 2, 6, 7)
+            scene.nodes[6] = SceneNode(6).apply {
+                width = 100f
+                height = 16f
+                opacity = 0.8f
+                bgColor = Color.RED
+                backdrop = MaterialBackdrop(20f, 0x80ff0000.toInt(), bgColor)
+            }
+            scene.nodes[7] = SceneNode(7).apply {
+                width = 100f
+                height = 16f
+                y = 16f
+                opacity = 0.8f
+                children = intArrayOf(8)
+            }
+            scene.nodes[8] = SceneNode(8).apply {
+                parentId = 7
+                width = 100f
+                height = 16f
+                bgColor = Color.RED
+                backdrop = MaterialBackdrop(20f, 0x80ff0000.toInt(), bgColor)
+            }
+            scene.nodes[5] = SceneNode(5).apply {
+                kind = KIND_FIELD
+                fieldHints = FieldHints(0, 0)
+                x = 92f
+                y = 102f
+                width = 40f
+                height = 32f
+            }
+            scene.editableIds.add(5)
             scene.nodes[4] = SceneNode(4).apply {
                 flags = FLAG_PRESSABLE
                 x = 40f
@@ -305,10 +338,18 @@ class CanvasProbe : Instrumentation() {
                 ImageStore(activity, activity.assets, HttpTransport({ error("no requests") }, false), { it }, {}),
                 ExactVectorRenderer(activity.assets), ExactThemeState(),
                 onPress = { _, _, _ -> }, onScrollReport = { _, _ -> },
-                onGestureCommit = { _, _, _, _, _ -> }, onLocalScroll = {},
+                onGestureCommit = { _, _, _, _, _ -> }, onLocalScroll = { fields.sync(false) },
             )
             view.setBackgroundColor(Color.WHITE)
-            activity.setContentView(view)
+            content.addView(view)
+            fields = ExactFieldHost(
+                activity, activity.packageName, content, scene, view,
+                onDispatchText = { _, _, _, _, _, _ -> error("unexpected edit") },
+                onDispatchSubmit = { _, _, _, _, _, _ -> error("unexpected submit") },
+                onDispatchFocus = { _, _, _, _ -> },
+            )
+            fields.sync(false)
+            activity.setContentView(content)
             if (Build.VERSION.SDK_INT >= 37 && Build.VERSION.SDK_INT_FULL >= 3_700_002) {
                 blur = activity.windowManager.isCrossWindowBlurEnabled &&
                     checkNotNull(activity.getSystemService(UiModeManager::class.java)).contrast <= 0f &&
@@ -334,7 +375,13 @@ class CanvasProbe : Instrumentation() {
         check(if (blur) left in 10..110 && right in 10..110 else left == 0 && right == 0) {
             "Glass over a black and white edge with blur=$blur gave green channels $left and $right"
         }
+        val faded = Color.green(at(92, 8))
+        val grouped = Color.green(at(92, 24))
+        check(faded in 50..52 && grouped in 50..52) {
+            "Expected 20% white behind faded glass, got green=$faded on the panel and $grouped in the group"
+        }
         fun checkExposure(visible: Boolean) = onMain {
+            check((5 in fields.bindings) == visible) { "Expected the field under glass to be mounted=$visible" }
             check((4 in view.exposedAccessibilityIds()) == visible) {
                 "Expected the button under the glass to be exposed=$visible"
             }
@@ -347,7 +394,7 @@ class CanvasProbe : Instrumentation() {
             panel.renderDirty = false
             activity.setContentView(View(activity))
             check(panel.renderDirty) { "Detaching the canvas must retire its blur" }
-            activity.setContentView(view)
+            activity.setContentView(content)
         }
         fun shell(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(
             uiAutomation.executeShellCommand(command),
@@ -356,7 +403,9 @@ class CanvasProbe : Instrumentation() {
             val limit = SystemClock.uptimeMillis() + 5000
             while (true) {
                 var painted = false
-                onMain { painted = (panel.bgColor ushr 24 < 255) == enabled }
+                onMain {
+                    painted = (panel.bgColor ushr 24 < 255) == enabled && (5 in fields.bindings) == enabled
+                }
                 if (painted) break
                 check(SystemClock.uptimeMillis() < limit) { "No repaint for $key with blur enabled=$enabled" }
                 SystemClock.sleep(50)

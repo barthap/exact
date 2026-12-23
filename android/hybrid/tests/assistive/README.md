@@ -9,9 +9,11 @@ check uses the hybrid host's no-image selection. Its activity renders a small
 shop scene in a separate process. The test reads Android's tree, presses through
 a label's parent and scrolls through the containing panel. It also checks a
 revealed item painted outside its row. A hardware frame checks the edge behind
-tinted glass, its rounded clip and the foreground colour. Run with blur enabled
-and disabled on API 37.2 or later to check both paints. Older systems check
-the opaque fallback. The probe needs no native library or network.
+tinted glass, its rounded clip and the foreground colour. Two more
+panels check the solid fill with 80% opacity on the panel or its parent.
+Run with blur enabled and disabled on API 37.2 or later to check both
+paints. Older systems check the opaque fallback. The probe needs no native
+library or network.
 
 On a fresh API 37.2 emulator with blur enabled, add `-e toggleGlass true`
 after `am instrument -w` to detach and reattach the canvas, then toggle
@@ -19,8 +21,9 @@ window blur and high-contrast text on the same view. Android can recreate
 the activity when display contrast changes. Run the probe separately with
 raised display contrast to check that fallback.
 The probe requires each setting to be unset and restores it after the check.
-A button under the panel must leave the accessibility tree when the panel
-becomes solid and return when blur resumes.
+When the panel becomes solid, the covered button must leave the accessibility
+tree and the native field must unmount. Both must return when blur resumes
+without waiting for a scroll.
 
 ```sh
 set -eu

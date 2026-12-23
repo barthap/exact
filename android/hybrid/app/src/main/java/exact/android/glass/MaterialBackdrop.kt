@@ -20,10 +20,22 @@ internal const val MATERIAL_BACKDROPS = true
 open class BackdropNode : ChildOrder() {
     internal var backdrop: MaterialBackdrop? = null
     internal var paintStamp = 0L
+    internal var inAlphaLayer = false
 
     internal fun resetBackdrop(stamp: Long) {
         backdrop = null
         paintStamp = stamp
+    }
+}
+
+// saveLayerAlpha starts transparent. Its children cannot sample the destination behind the group.
+internal fun SceneNode.updateBackdropLayer(scene: SceneState, gestureOpacity: Float) {
+    if (backdrop == null && children.isEmpty()) return
+    val isolated = opacity < 0.999f || gestureOpacity < 0.999f ||
+        (!isDialogRoot && parentId != 0 && scene.nodeById(parentId)?.inAlphaLayer == true)
+    if (isolated != inAlphaLayer) {
+        inAlphaLayer = isolated
+        renderDirty = true
     }
 }
 
@@ -105,7 +117,7 @@ internal open class BackdropCanvas {
     fun drawBackdrop(canvas: Canvas, node: SceneNode, density: Float, width: Float, height: Float, path: Path?): Boolean {
         val glass = checkNotNull(node.backdrop)
         val setter = effect
-        val blurred = setter != null && canvas.isHardwareAccelerated &&
+        val blurred = setter != null && !node.inAlphaLayer && canvas.isHardwareAccelerated &&
             glass.draw(canvas, setter, density, width, height, path)
         // Sheets share a scene. Only the canvas presenting this node knows which fill succeeded.
         val color = if (blurred) glass.tint else glass.solid
