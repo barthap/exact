@@ -153,7 +153,8 @@ func deliverySessionRefusal(_ plan: Data) -> String? {
     } else {
         swift.push_str(
             "@inline(__always) func macMarkdownCommand(_ key: String) -> String? { nil }\n\
-             @inline(__always) func macEditsMarkdown(_ editor: NSTextView?) -> Bool { false }\n",
+             @inline(__always) func macEditsMarkdown(_ editor: NSTextView?) -> Bool { false }\n\
+             @inline(__always) func macMarkdownText(_: NSTextView, _: NSPasteboard) -> String? { nil }\n",
         );
     }
     if selected.field {
@@ -345,8 +346,8 @@ func refreshShownAuthority(_ session: UnsafeMutableRawPointer, _ snapshot: Snaps
                 ", acceptRun: kind == EXACT_GEOMETRY_RESIZE || kind == EXACT_GEOMETRY_INTERSECT",
             );
             swift.push_str(&format!(
-                r#"func postAppNativeEventWithRequest(_ session: UnsafeMutableRawPointer, _ target: ExactSceneTarget, _ kind: UInt32, _ request: UInt64, _ value: String, _ snapshot: Snapshot) -> Bool {{
-  postShownInput(session, target, snapshot{accept}) {{ t, authority, queued in
+                r#"func postAppNativeEventWithRequest(_ session: UnsafeMutableRawPointer, _ target: ExactSceneTarget, _ kind: UInt32, _ request: UInt64, _ value: String, _ snapshot: Snapshot, requireRun: Bool = false) -> Bool {{
+  postShownInput(session, target, snapshot, requireRun: requireRun{accept}) {{ t, authority, queued in
     Array(value.utf8).withUnsafeBufferPointer {{
       exact_session_native(session, &t, authority, kind, request, $0.baseAddress, $0.count, &queued)
     }}

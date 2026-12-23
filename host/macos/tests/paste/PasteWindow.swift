@@ -14,7 +14,8 @@ extension ExactMacAppDelegate {
     defer { board.releaseGlobally() }
 
     applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
-    guard let window, let host = sessionView else { fatalError("missing window") }
+    guard let window, let host = sessionView, macCoreOffMain == expectsWorker
+    else { fatalError("missing window or wrong owner") }
     func find(_ name: String) -> UInt32? { host.testIds.first { $0.value == name }?.key }
     func text(_ name: String) -> String { find(name).flatMap { host.snapshot?.text($0) } ?? "" }
     func settle(_ label: String, _ ready: () -> Bool) {
@@ -27,6 +28,8 @@ extension ExactMacAppDelegate {
     settle("missing editors") { find("other") != nil }
     guard let area = (host.views[find("note")!] as? SceneTextAreaScroll)?.textArea,
       let line = host.views[find("line")!] as? SceneTextField,
+      let counted = host.views[find("counted")!] as? SceneTextField,
+      let failed = host.views[find("failed")!] as? SceneTextField,
       let other = host.views[find("other")!] as? SceneTextField
     else { fatalError("missing editors") }
     window.makeKeyAndOrderFront(nil)
@@ -51,13 +54,14 @@ extension ExactMacAppDelegate {
       }
       precondition(NSApp.sendAction(action, to: editor, from: item))
     }
-    /// Pastes the board and returns the files that reached the handler.
+    func bound() -> String { text("noteState") + text("lineState") }
+    /// Pastes the board and returns the files that reached the handler, which sees the old value.
     func paste(
       _ editor: NSTextView, _ carried: String, files: Int,
       with action: Selector = #selector(NSText.paste(_:))
     ) -> [URL] {
+      log += "[\(carried)|\(files)|\(bound())]"
       perform(editor, action)
-      log += "[\(carried)|\(files)]"
       settle("expected \(log)") { text("log") == log }
       let shown = Set(host.testIds.values.filter { $0.hasPrefix("file ") }.map { $0.dropFirst(5) })
       let added = shown.map(String.init).filter { seen.insert($0).inserted }.sorted()
@@ -122,6 +126,42 @@ extension ExactMacAppDelegate {
       typed += " cells"
       settle("\(label) cells") { editor.string == typed && text("\(label)State") == typed }
 
+      // The files are still copying when the text goes in. The handler hears the files first.
+      put { board.writeObjects([chart as NSURL]) }
+      let name = board.string(forType: .string) ?? ""
+      perform(editor, #selector(NSText.paste(_:)))
+      put { board.setString(" next", forType: .string) }
+      perform(editor, #selector(NSText.paste(_:)))
+      typed += " next"
+      settle("\(label) next") { editor.string == typed && text("\(label)State") == typed }
+      log += "[\(name)|1|\(bound())][ next|0|\(bound())]"
+      settle("\(label) order") { text("log") == log }
+
+      // One file is gone, so neither arrives. The text pasted next still does.
+      let gone = folder.appendingPathComponent("gone.txt")
+      try! Data("gone".utf8).write(to: gone)
+      put { board.writeObjects([gone as NSURL, chart as NSURL]) }
+      try! FileManager.default.removeItem(at: gone)
+      perform(editor, #selector(NSText.paste(_:)))
+      put { board.setString(" after", forType: .string) }
+      perform(editor, #selector(NSText.paste(_:)))
+      typed += " after"
+      settle("\(label) after") { editor.string == typed && text("\(label)State") == typed }
+      log += "[ after|0|\(bound())]"
+      settle("\(label) missing file") { text("log") == log }
+
+      if macEditsMarkdown(editor) {
+        put {
+          let styled = NSAttributedString(string: " styled")
+          let all = NSRange(location: 0, length: styled.length)
+          board.setData(styled.rtf(from: all, documentAttributes: [:])!, forType: .rtf)
+          board.setData(picture.tiffRepresentation!, forType: .tiff)
+        }
+        _ = paste(editor, " styled", files: 0)
+        typed += " styled"
+        settle("\(label) styled") { editor.string == typed && text("\(label)State") == typed }
+      }
+
       precondition(editor.tryToPerform(Selector(("undo:")), with: nil))
       settle("\(label) undo") { editor.string != typed }
       if label == "note" {
@@ -129,8 +169,30 @@ extension ExactMacAppDelegate {
       }
     }
 
-    // A field without a handler keeps the shared editor and AppKit's paste.
     let listener = window.firstResponder as! NSTextView
+    put { board.writeObjects([chart as NSURL]) }
+    precondition(window.makeFirstResponder(counted))
+    perform(window.firstResponder as! NSTextView, #selector(NSText.paste(_:)))
+    settle("a handler without a parameter") { text("count") == "1" }
+
+    // A direct session knows at once that the handler failed, and drops the copies.
+    if !expectsWorker {
+      let picked = FileManager.default.temporaryDirectory
+        .appendingPathComponent(Bundle.main.bundleIdentifier!).appendingPathComponent("picked")
+      func copies() -> Int {
+        try! FileManager.default.contentsOfDirectory(atPath: picked.path).count
+      }
+      let before = copies()
+      precondition(window.makeFirstResponder(failed))
+      perform(window.firstResponder as! NSTextView, #selector(NSText.paste(_:)))
+      let deadline = Date().addingTimeInterval(3)
+      while copies() == before, Date() < deadline {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.001))
+      }
+      settle("the failed copies") { copies() == before }
+    }
+
+    // A field without a handler keeps the shared editor and AppKit's paste.
     precondition(window.makeFirstResponder(other))
     guard let shared = window.firstResponder as? NSTextView, shared !== listener,
       shared === window.fieldEditor(true, for: nil),

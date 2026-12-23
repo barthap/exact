@@ -25,10 +25,14 @@ fn pastes(plan: &Plan, node: &exact_plan::NodesRow) -> bool {
     use exact_core_plan::{vocab::PropId, BindingKey};
     node.node_type == NodeType::TextInput as u8
         && exact_core_plan::node_bindings(plan, node).all(|b| {
-            let mut plain = !b.is_prop(PropId::Multiple);
+            let single = exact_plan::Value::Bool(false);
+            let mut plain = !b.is_prop(PropId::Multiple)
+                || exact_core_plan::literal_value(plan, &b) == Some(single);
             let closed = !b.is_prop(PropId::Type)
                 || exact_core_plan::closed_string_words(plan, &b, |word| {
-                    plain &= !matches!(word, "password" | "search");
+                    plain &= !["password", "search"]
+                        .iter()
+                        .any(|own| word.eq_ignore_ascii_case(own));
                 });
             closed && plain
         })

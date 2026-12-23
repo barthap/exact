@@ -6,7 +6,7 @@ use exact_macos::{
 };
 
 #[test]
-fn paste_needs_an_editor_that_can_report_it() {
+fn mac_editor_reports_a_paste_only_where_it_can() {
     let app = |field: &str| {
         contract::compile(&format!(
             r#"component App:
@@ -26,13 +26,16 @@ fn paste_needs_an_editor_that_can_report_it() {
     for (field, admitted) in [
         (r#"textarea aria-label="Note" paste=pasted"#, true),
         (r#"input aria-label="Title" paste=pasted"#, true),
-        (r#"input type="email" aria-label="Mail" paste=pasted"#, true),
+        (
+            r#"input type="email" multiple=false aria-label="Mail" paste=pasted"#,
+            true,
+        ),
         (
             r#"input type="password" aria-label="Key" paste=pasted"#,
             false,
         ),
         (
-            r#"input type="search" aria-label="Find" paste=pasted"#,
+            r#"input type="SEARCH" aria-label="Find" paste=pasted"#,
             false,
         ),
         (
@@ -65,7 +68,7 @@ fn paste_needs_an_editor_that_can_report_it() {
         (r#"textarea aria-label="Note""#, false),
     ] {
         let (_, swift) = emit_links(&select_for_plan(&app(field), &config, true));
-        assert_eq!(swift.contains("enum MacPaste"), linked, "{field}");
+        assert_eq!(swift.contains("class MacPastes"), linked, "{field}");
     }
 }
 
@@ -92,7 +95,10 @@ fn paste_hands_over_files_and_types_text() {
             app.path(),
             &ws.join(format!("target/macos-{}", name.to_lowercase())),
             name,
-            include_str!("PasteWindow.swift"),
+            &format!(
+                "private let expectsWorker = {worker}\n{}",
+                include_str!("PasteWindow.swift")
+            ),
             false,
         );
     }

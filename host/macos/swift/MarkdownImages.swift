@@ -321,6 +321,14 @@ class MacMarkdownArea: SceneTextAreaView {
   }
 }
 
+/// The text a Markdown editor pastes from a board without a plain string. A picture's HTML names the picture.
+@MainActor func macMarkdownText(_ editor: NSTextView, _ board: NSPasteboard) -> String? {
+  guard macEditsMarkdown(editor) else { return nil }
+  let picture = board.availableType(from: [.png, .tiff]) != nil
+  let types = [MacMarkdownPaste.markdown, .rtf] + (picture ? [] : [.html])
+  return board.availableType(from: types).flatMap { MacMarkdownPaste.read(board, type: $0) }
+}
+
 // Never ask a document importer to load resources from the text being copied.
 @MainActor private func macMarkdownHTML(_ text: NSAttributedString) -> String {
   var html = "<meta charset=\"utf-8\"><div style=\"white-space:pre-wrap\">"

@@ -963,9 +963,8 @@ pub(super) fn uses_pointer(uses: &exact_core_plan::Counts) -> bool {
 
 #[cfg(all(exact_native, exact_host_appkit))]
 pub(super) fn keyboard_hints(
-    plan: &exact_plan::Plan,
-    site: exact_core_plan::Site,
     carried: Option<&dyn Set>,
+    paste: bool,
     node: u32,
     sides: &mut exact_scene::Sides,
 ) {
@@ -983,12 +982,6 @@ pub(super) fn keyboard_hints(
         }),
         _ => 0,
     };
-    let paste = site.node_type == exact_schema::NodeType::TextInput as u8
-        && exact_core_plan::handles(
-            plan,
-            &plan.node(exact_plan::NodesId(site.declaration)),
-            exact_plan::EventKind::Paste,
-        );
     let flags = explicit | (u32::from(retain) << 1) | (activation << 2) | (u32::from(paste) << 4);
     if flags != 0 {
         crate::publication::side(sides, exact_scene::KeyboardHints::new(node, flags, rank));
