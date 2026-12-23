@@ -79,6 +79,10 @@ enum FoldHost {
 
 final class SceneContent: UIView {}
 
+@MainActor func sceneContentDidLayoutHook(_ host: SessionView, _ page: SceneContent) {
+  host.scheduleOwnerReport(page)
+}
+
 final class SessionView: UIView {
   struct Sheets { var resizingSheet = false }
   var modals = Sheets()

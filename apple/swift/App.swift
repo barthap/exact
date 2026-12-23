@@ -633,6 +633,7 @@ class ScreenController: WindowScreen {
       override func safeAreaInsetsDidChange() {
         super.safeAreaInsetsDidChange()
         if let host { sceneContentDidLayoutHook(host, self) }
+        host?.setNeedsLayout()
       }
     #endif
     private func exposedElements(_ read: (SessionView) -> [Any]) -> [Any]? {
@@ -673,7 +674,7 @@ private func rowAccessElement<T: UIView, N>(_: T, _: N, _ parent: UIView) -> UIA
   UIAccessibilityElement(accessibilityContainer: parent)
 }
 private func applyWindowAccent(_: some UIView) {}
-private func sceneContentDidLayoutHook(_: some UIView, _: UIView, layout: Bool = false) {}
+@inline(__always) func sceneContentDidLayoutHook(_: some UIView, _: UIView, layout: Bool = false) {}
 private func keepsViewportHeight(_: some UIView) -> Bool { false }
 private func installIbexCarrier<S: UIViewController, V: UIView>(_: S, _: V) {}
 private func flushWindowOwner(_: some UIView) {}

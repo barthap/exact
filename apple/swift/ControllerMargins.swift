@@ -30,4 +30,3 @@ func syncControllerMargins(_ host: SessionView, _ revision: Revision, _ moved: B
 }
 
 @inline(__always) private func syncSearchMinimums(_: some UIView) {}
-@inline(__always) private func sceneContentDidLayoutHook<T: UIView>(_: T, _: UIView) {}
