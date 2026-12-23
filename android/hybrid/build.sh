@@ -851,16 +851,10 @@ for f in "$host_dir"/*.kt; do
     if [ "$base" = "WindowFont.kt" ] && [ "$material_sp" != 0 ]; then
         f="$stage/WindowFont.kt"
     fi
-    if [ "$has_images" = "1" ] && [ "$base" = "ExactSymbolStub.kt" ]; then
-        continue
-    fi
-    if [ "$has_image_events" = "1" ] && [ "$base" = "ImageEventsStub.kt" ]; then
-        continue
-    fi
-    if [ "$has_image_sizes" = "1" ] && [ "$base" = "ImageSizesStub.kt" ]; then
-        continue
-    fi
-    if [ "$has_images" = "1" ] && [ "$base" = "ImageStoreStub.kt" ]; then
+    if [ "$has_images:$base" = 1:ExactSymbolStub.kt ] ||
+        [ "$has_images:$base" = 1:ImageStoreStub.kt ] ||
+        [ "$has_image_events:$base" = 1:ImageEventsStub.kt ] ||
+        [ "$has_image_sizes:$base" = 1:ImageSizesStub.kt ]; then
         continue
     fi
     if [ "$has_paragraphs" = 1 ] && [ "$base" = ParagraphStub.kt ]; then
@@ -1226,10 +1220,17 @@ compile_host() {
         # facade class so D8 fallback builds also ship zero native-view or stub classes (P9).
         rm -f "$stage/classes/exact/android/ExactNativeViewHostStubKt.class"
     fi
-    for stub in ExactPickerHost FieldCommands ListReveals ExactLocalCalls OffsetWake ExactWallClock \
-        ExactPage Progress ChildOrder InputEditText GrowingField; do
-        rm -f "$stage/classes/exact/android/${stub}StubKt.class"
-    done
+    rm -f "$stage/classes/exact/android/ExactPickerHostStubKt.class" \
+        "$stage/classes/exact/android/FieldCommandsStubKt.class" \
+        "$stage/classes/exact/android/ListRevealsStubKt.class" \
+        "$stage/classes/exact/android/ExactLocalCallsStubKt.class" \
+        "$stage/classes/exact/android/OffsetWakeStubKt.class" \
+        "$stage/classes/exact/android/ExactWallClockStubKt.class" \
+        "$stage/classes/exact/android/ExactPageStubKt.class" \
+        "$stage/classes/exact/android/ProgressStubKt.class" \
+        "$stage/classes/exact/android/ChildOrderStubKt.class" \
+        "$stage/classes/exact/android/InputEditTextStubKt.class" \
+        "$stage/classes/exact/android/GrowingFieldStubKt.class"
     (cd "$stage/classes" && zip -q -r "$stage/app-classes.jar" .)
 }
 
