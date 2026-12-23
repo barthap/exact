@@ -490,6 +490,7 @@ fn changed_paint(
     } else {
         None
     };
+    let _theme_tables = exact_plan_kernel_helpers::bridge::hold_theme_tables(old);
     let old_web = tokens.as_ref().map(|_| WebPlan::new(old));
     let mut changed = BTreeMap::new();
     let mut accounted = HashMap::<Code, usize>::new();

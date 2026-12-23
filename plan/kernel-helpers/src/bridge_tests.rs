@@ -1,5 +1,6 @@
-use super::{pinned, window_with};
+use super::{hold_theme_tables, pinned, theme_table_at, window_with};
 use exact_plan::builder::PlanBuilder;
+use std::sync::Arc;
 
 fn reference_window_with(
     plan: &exact_plan::Plan,
@@ -89,4 +90,41 @@ fn window_with_and_pinned_match_reference_across_small_and_large_axis_tables() {
     );
     assert_eq!(pinned(many_plan, "a64=y", 0), None);
     assert_eq!(pinned(many_plan, "a63=y", 0), Some(1 << 4));
+}
+
+#[test]
+fn a_plan_changed_in_place_reads_its_new_theme() {
+    let mut b = PlanBuilder::new(0, 0);
+    b.theme_entry("ink", "", "#123456");
+    let mut plan = b.finish().unwrap();
+    assert_eq!(*theme_table_at(&plan, 0)[0].value, *"#123456");
+
+    // The next plan a thread reads may stand in the buffers of the last one.
+    let value = plan.theme[0].value.0 as usize;
+    plan.strings.set(value, "#654321");
+    assert_eq!(*theme_table_at(&plan, 0)[0].value, *"#654321");
+}
+
+#[test]
+fn held_theme_tables_are_built_once_until_the_last_holder_ends() {
+    let mut b = PlanBuilder::new(0, 0);
+    b.theme_entry("ink", "", "#123456");
+    let mut plan = b.finish().unwrap();
+    let other = plan.clone();
+
+    let first = hold_theme_tables(&plan);
+    let table = theme_table_at(&plan, 0);
+    let second = hold_theme_tables(&plan);
+    let beside = hold_theme_tables(&other);
+    assert!(!Arc::ptr_eq(&table, &theme_table_at(&other, 0)));
+    // Holders may end in any order.
+    drop(first);
+    assert!(Arc::ptr_eq(&table, &theme_table_at(&plan, 0)));
+    drop(second);
+    drop(beside);
+
+    let value = plan.theme[0].value.0 as usize;
+    plan.strings.set(value, "#654321");
+    let _held = hold_theme_tables(&plan);
+    assert_eq!(*theme_table_at(&plan, 0)[0].value, *"#654321");
 }
