@@ -499,6 +499,13 @@ where
         self.engine.node_generation(node)
     }
 
+    /// Use bilinear sampling for scaled stills supplied by this provider.
+    #[cfg(feature = "smooth-pictures")]
+    pub fn smooth_pictures_with(&mut self, pictures: Pictures) {
+        self.pictures_with(pictures);
+        self.sampling = crate::frame::Sampling::Linear;
+    }
+
     /// A platform that returns true for a node draws its face over the frame.
     pub fn stage_with(&self, native: impl FnMut(u32, Kind, Rect) -> bool) -> Painted {
         self.stage_in(Vec::new(), native)
@@ -531,6 +538,7 @@ where
     ) -> Painted {
         paint_with::<HARDWARE>(
             &self.view(),
+            self.sampling,
             &self.navigation,
             self.palette(),
             None,
@@ -577,6 +585,7 @@ where
         let previous = self.presented.as_ref().filter(|_| self.unshown.is_none());
         crate::paint::paint_static::<HARDWARE>(
             &self.view(),
+            self.sampling,
             &self.navigation,
             self.palette(),
             pixels,

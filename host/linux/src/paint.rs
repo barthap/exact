@@ -208,6 +208,7 @@ impl Painted {
 
 pub(crate) fn paint_static<const HARDWARE: bool>(
     view: &View<'_>,
+    sampling: crate::frame::Sampling,
     navigation: &Navigation,
     palette: Palette,
     pixels: Vec<u32>,
@@ -229,6 +230,7 @@ pub(crate) fn paint_static<const HARDWARE: bool>(
     });
     let mut painted = paint_with::<HARDWARE>(
         view,
+        sampling,
         navigation,
         palette,
         None,
@@ -269,6 +271,7 @@ pub struct View<'a> {
 /// What a subtree inherits from above it.
 #[derive(Clone, Copy)]
 struct Inherited {
+    sampling: crate::frame::Sampling,
     palette: Palette,
     surface: Option<Surface>,
     moving: bool,
@@ -302,11 +305,21 @@ fn paint_surface(view: &View<'_>, surface: Option<Surface>, native: &mut impl Na
         dark: surface.is_some_and(|s| s.dark),
         ..Palette::default()
     };
-    let nav = Navigation::read(view.snapshot, view.companion, None, palette);
-    let effect = |_| Effect::default();
-    let pixels = Vec::new();
     paint_with::<false>(
-        view, &nav, palette, None, pixels, native, None, &effect, None, surface,
+        view,
+        #[cfg(feature = "smooth-view-pictures")]
+        crate::frame::Sampling::Linear,
+        #[cfg(not(feature = "smooth-view-pictures"))]
+        Default::default(),
+        &Navigation::read(view.snapshot, view.companion, None, palette),
+        palette,
+        None,
+        Vec::new(),
+        native,
+        None,
+        &|_| Effect::default(),
+        None,
+        surface,
     )
 }
 
@@ -468,6 +481,7 @@ pub struct Effect {
 
 pub(crate) fn paint_with<const HARDWARE: bool>(
     view: &View<'_>,
+    sampling: crate::frame::Sampling,
     navigation: &Navigation,
     palette: Palette,
     base: Option<Frame>,
@@ -510,6 +524,7 @@ pub(crate) fn paint_with<const HARDWARE: bool>(
         rows: None,
     };
     let whole = Inherited {
+        sampling,
         palette,
         surface: presentation,
         moving: false,
@@ -693,7 +708,8 @@ fn node<'scene, const HARDWARE: bool>(
         let [x, y, w, h] = crate::frame::image_box(fit, rect.w, rect.h, iw, ih).map(|n| n as f32);
         let dest = grid.rect(Rect::snap(rect.x as f32 + x, rect.y as f32 + y, w, h));
         let clip = grid.clip(from.clip);
-        out.frame.blit(picture, dest, mask, clip, alpha);
+        out.frame
+            .blit(picture, dest, mask, clip, alpha, from.sampling);
     }
     if !HARDWARE && (kind.drawn_by_role() || kind == Kind::Text) {
         finish::<HARDWARE>(&mut out.frame, batch, native);
