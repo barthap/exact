@@ -234,6 +234,7 @@ final class SessionView: UIView {
   var composingFields: [UInt32: FieldComposition] = [:]
   var postedRuns = 0
   weak var caretRequest: UIView?
+  var caretRequests = 0
   let textAreaSelections = TextAreaSelections()
   var commits: [String] = []
   var selections: [(UInt32, UInt64, String)] = []
@@ -327,6 +328,7 @@ func acknowledgeFieldCommands(
 @MainActor enum KeyboardHost {
   static func revealInsertionPoint(_ input: UIView & UITextInput, in owner: SessionView) {
     owner.caretRequest = input
+    owner.caretRequests += 1
   }
   static func owns(_ input: UIView, in view: SessionView) -> Bool { input.isDescendant(of: view) }
   static func firstResponder(in view: UIView) -> UIView? {

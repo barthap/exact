@@ -118,6 +118,34 @@ extension TextAreaProbeMain {
       field.active = true
       guard let field = field as? UITextField else { continue }
       if let line = field as? SelectionField {
+        #if SCROLL
+          line.text = ""
+          line.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0))
+          edit()
+          host.settleFields()
+          // Silence the delegates so only the run-loop fallback can report confirmation.
+          line.delegate = nil
+          line.removeTarget(host, action: #selector(SessionView.edit(_:)), for: .editingChanged)
+          DispatchQueue.main.async {
+            host.caretRequests = 0
+            line.unmarkText()
+            host.installField(line)
+            for _ in 0..<2 {
+              let stop = CFRunLoopObserverCreateWithHandler(
+                nil, CFRunLoopActivity.beforeWaiting.rawValue, false, 1
+              ) { _, _ in CFRunLoopStop(CFRunLoopGetMain()) }
+              CFRunLoopAddObserver(CFRunLoopGetMain(), stop, .defaultMode)
+              CFRunLoopRunInMode(.defaultMode, 1, false)
+            }
+            check(
+              host.caretRequests == 1,
+              "one confirmation requested the caret \(host.caretRequests) times")
+          }
+          settleSelection()
+          settleSelection()
+          check(host.commits == ["12 かなかな"], "unchanged confirmation \(host.commits)")
+          host.commits.removeAll()
+        #endif
         line.text = "前"
         select(1, 1)
         line.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0))
@@ -149,6 +177,18 @@ extension TextAreaProbeMain {
         host.textInputDidChangeSelection(line)
         settleSelection()
         check(host.commits == ["0 "], "cleared mark \(host.commits)")
+        for (value, data) in [("a😀b", "8 😀"), ("😀b", "0 "), ("a😀", "0 ")] {
+          host.commits.removeAll()
+          line.text = "ab"
+          select(1, 1)
+          line.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
+          edit()
+          line.unmarkText()
+          line.text = value
+          host.textInputDidChangeSelection(line)
+          settleSelection()
+          check(host.commits == [data + value], "mark split a surrogate pair \(host.commits)")
+        }
       }
       for edits in [true, false] {
         host.listenEdits = edits

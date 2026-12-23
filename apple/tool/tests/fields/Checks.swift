@@ -173,6 +173,7 @@ final class FieldChecks {
       if step >= 7 { trace += "[かな仮名!|仮名]" }
       if step >= 9 { trace += "[かな仮名!|]" }
       if step >= 12 { trace += "[かな]" }
+      if step >= 14 { trace += "[仮名]" }
       let marked = [1, 2, 6, 8, 10].contains(step)
       // Input and completion can publish in separate revisions.
       if host.acknowledgement != nil || host.postedRuns > 0 || !labels.contains(trace)
@@ -191,19 +192,44 @@ final class FieldChecks {
       }
       comparisons += 1
     }
-    if step == 11,
+    func press(_ label: String) {
+      host.press(
+        host.views.values.compactMap { $0 as? UIButton }.first { $0.accessibilityLabel == label }!)
+    }
+    if step >= 11,
       let confirm = host.views.values.compactMap({ $0 as? UITextField }).first(where: {
         $0.accessibilityLabel == "Confirm"
       })
     {
-      confirm.becomeFirstResponder()
-      if !host.textInputPermitsEdit(confirm) {
-        failures.append("composition-only field refused editing")
+      switch step {
+      case 11, 12:
+        if step == 12 && confirm.text != "" {
+          failures.append("ignored confirmation kept \(confirm.text ?? "nil")")
+        }
+        confirm.becomeFirstResponder()
+        if !host.textInputPermitsEdit(confirm) {
+          failures.append("composition-only field refused editing")
+        }
+        confirm.selectAll(nil)
+        confirm.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0))
+        if step == 11 { confirm.unmarkText() } else { press("Assign") }
+      case 13:
+        guard let mark = confirm.markedTextRange, confirm.text == "かな",
+          host.fieldValues[UInt32(confirm.tag)] == "Assigned"
+        else {
+          failures.append("assignment did not wait for the marked edit")
+          return finish()
+        }
+        confirm.replace(mark, withText: "仮名")
+        confirm.unmarkText()
+        confirm.sendActions(for: .editingChanged)
+      default:
+        if confirm.text != "Assigned" {
+          failures.append("conversion lost the assignment, got \(confirm.text ?? "nil")")
+        }
+        return finish()
       }
-      confirm.selectAll(nil)
-      confirm.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0))
-      confirm.unmarkText()
-      DispatchQueue.main.async { self.checkWord(host, step: 12) }
+      DispatchQueue.main.async { self.checkWord(host, step: step + 1) }
       return
     }
     guard let field else { return finish() }
@@ -225,7 +251,7 @@ final class FieldChecks {
       field.unmarkText()
       field.sendActions(for: .editingChanged)
     case 10:
-      host.press(host.views.values.compactMap { $0 as? UIButton }.first!)
+      press("Remove")
       field.unmarkText()
       host.textInputDidChangeSelection(field)
     default:
