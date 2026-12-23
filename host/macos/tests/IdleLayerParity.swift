@@ -415,10 +415,12 @@ private func checkIdleLayerParity() {
     bottom_right_x: 8, bottom_right_y: 8, bottom_left_x: 8, bottom_left_y: 8)
   box.paint = emptyRounded
   panel.addSubview(box)
+  let backing = box.layer!
+  backing.masksToBounds = false
   box.updateLayer()
   precondition(
-    box.layer?.sublayers?.isEmpty != false,
-    "paintless rounded box allocated an empty fillLayer")
+    backing.sublayers?.isEmpty != false && backing.borderWidth == 0,
+    "paintless rounded box acquired a fill or border")
 
   // The last glyph can extend past its advance even when no text follows it.
   var slant = CGAffineTransform(a: 1, b: 0, c: 1.3, d: 1, tx: 0, ty: 0)
@@ -452,6 +454,18 @@ private func checkIdleLayerParity() {
     top_dark: .max, right_dark: .max, bottom_dark: .max, left_dark: .max,
     top_left_x: 8, top_left_y: 8, top_right_x: 8, top_right_y: 8,
     bottom_right_x: 8, bottom_right_y: 8, bottom_left_x: 8, bottom_left_y: 8)
+  box.applyClip(ExactSceneClipRect(width: 120, height: 32))
+  box.needsDisplay = true
+  for scale: CGFloat in [2, 1] {
+    window.scale = scale
+    box.viewDidChangeBackingProperties()
+    box.displayIfNeeded()
+    // Finish the pending display so only a new request can repaint the next scale.
+    CATransaction.flush()
+    precondition(backing.borderWidth == 1 / scale, "stale backing border at \(scale)×")
+  }
+  box.applyClip(nil)
+
   for profile: NSColorSpace in [.sRGB, .displayP3] {
     window.colorSpace = profile
     let space = profile.cgColorSpace!
@@ -468,14 +482,16 @@ private func checkIdleLayerParity() {
         glyph.updateLayer()
         icon.repaint()
 
+        // AppKit can restore clipping when the backing properties change.
+        backing.masksToBounds = false
         box.updateLayer()
-        precondition(box.fillLayer?.borderWidth == 1 / scale)
         let stroke = pixels(box, scale: scale, space: space)
         let w = Int(box.bounds.width * scale)
         let h = Int(box.bounds.height * scale)
         for (x, y) in [(w / 2, 0), (w / 2, h - 1), (0, h / 2), (w - 1, h / 2)] {
-          precondition(stroke[(y * w + x) * 4 + 3] == 255, "lost a side of the hairline")
+          precondition(stroke[(y * w + x) * 4 + 3] == 255, "faint edge at (\(x), \(y)), \(scale)×")
         }
+        precondition(box.fillLayer?.borderWidth == 1 / scale, "wrong rounded border width")
 
         let fullW = Int(ceil(520 * scale))
         let labelImg = label.layer!.contents as! CGImage

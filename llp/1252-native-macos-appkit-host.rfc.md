@@ -1426,7 +1426,9 @@ action tests check the native position after each appended page.
 
 Keep eligible grouped headers at the adjusted leading edge of their own clip view (LLP 1263.004 D1–D3). Update them synchronously on bounds changes and after inset layout, independently of scroll reports. Keep the label and its pointer and accessibility geometry in the moving view.
 
-Placement returns the absolute origin of the child, including offsets from flattened boxes. Snap the absolute leading and trailing edges. Subtract the snapped parent origin for local placement. Adjacent boxes must agree at a fractional boundary on both 1× and 2× displays. Paint a positive uniform box border at least one device pixel wide. Recompute that minimum when the display scale or page zoom changes. Keep layout and hit bounds in points.
+Placement returns the absolute origin of the child, including offsets from flattened boxes. Snap the absolute leading and trailing edges. Subtract the snapped parent origin for local placement. Adjacent boxes must agree at a fractional boundary on both 1× and 2× displays.
+
+Paint a positive uniform box border at least one device pixel wide. Recompute that minimum when the display scale or page zoom changes. Keep layout and hit bounds in points. For an opaque half-point border, check full opacity at the midpoint of each edge at 1× and 2×. Check the backing layer after a display change and at 25%, 200% and 100% zoom.
 
 #### Scroll indicators
 

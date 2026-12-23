@@ -234,7 +234,7 @@ class SceneBoxView: SceneLayerNode {
     super.viewDidChangeBackingProperties()
     if let window {
       let scale = macRasterScale(self, window.backingScaleFactor)
-      if let painted, painted.scale != scale, let p = painted.paint, p.top > 0 {
+      if let prev = painted, prev.scale != scale, prev.radius >= 0, (prev.paint?.top ?? 0) > 0 {
         needsDisplay = true
       }
       layer?.contentsScale = scale

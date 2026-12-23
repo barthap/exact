@@ -939,6 +939,17 @@ private func checkBoxLayerPixelParity() {
     box.needsDisplay = true
     assertMatchesFresh(box, paint: p, clip: nil, label: "\(name) unchanged redraw")
 
+    if name == "uniform-direct" {
+      let frame = box.frame
+      let hit = box.expandedHitBounds
+      for (zoom, width) in [(0.25, 4 / win.backingScaleFactor), (2, 1), (1, 1)] {
+        root.setBoundsSize(NSSize(width: root.frame.width / zoom, height: root.frame.height / zoom))
+        box.updateLayer()
+        precondition(box.layer?.borderWidth == width, "wrong border at zoom \(zoom)")
+        precondition(box.frame == frame && box.expandedHitBounds == hit)
+      }
+    }
+
     // Width resize: unclipped uniform rounded reuses fillLayer; square per-side reuses edges.
     box.frame = NSRect(x: 10, y: 10, width: 160, height: 32)
     assertMatchesFresh(box, paint: p, clip: nil, label: "\(name) width resize 80->160")
