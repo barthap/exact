@@ -124,17 +124,21 @@ fn seeded_still_provider_filters_coverage_before_opacity_and_keeps_the_crop() {
 #[test]
 #[cfg(feature = "smooth-pictures")]
 fn seeded_still_provider_blends_both_axes_inside_a_rounded_mask() {
+    const TILE: [[u32; 2]; 2] = [[0xff00_00ff, 0x00ff_00ff], [0x0000_ffff, BLACK]];
     let (mut host, _) = boot(
         r#"component App
   view
-    image "scope" width=7 height=5 object-fit="fill" border-radius=2 aria-label="Corners"
+    column
+      image "scope" width=7 height=5 object-fit="fill" border-radius=2 aria-label="Corners"
+      image "scope" width=9 height=5 object-fit="fill" aria-label="Wider"
+      image "scope" width=7 height=7 object-fit="fill" aria-label="Taller"
 "#,
     );
     host.smooth_pictures_with(Box::new(|_| {
         Some(Picture {
             width: 2,
             height: 2,
-            pixels: vec![0xff00_00ff, 0x00ff_00ff, 0x0000_ffff, 0x0000_00ff],
+            pixels: TILE.concat(),
         })
     }));
     let frame = host.frame().unwrap();
@@ -160,8 +164,31 @@ fn seeded_still_provider_blends_both_axes_inside_a_rounded_mask() {
             pixels,
         })
     }));
-    assert_eq!(at(&mut host, 3, 2), 0xff_4040);
-    assert_eq!(at(&mut host, 2, 2), 0xff_0000);
+    let frame = host.frame().unwrap();
+    assert_eq!(frame.pixel(3, 2), Some(0xffff_4040));
+    assert_eq!(frame.pixel(2, 2), Some(0xffff_0000));
+    // Either axis below eight keeps the bilinear taps inside the hole.
+    assert_eq!(frame.pixel(4, 7), Some(0xffff_ffff));
+    assert_eq!(frame.pixel(3, 13), Some(0xffff_ffff));
+
+    // The first visible pixel on the rounded top row spans a 16 by 16
+    // tile. A grid that always rounds ties up sees only black.
+    host.smooth_pictures_with(Box::new(|_| {
+        let mut pixels = vec![BLACK; 112 * 80];
+        for (y, row) in pixels.chunks_exact_mut(112).take(16).enumerate() {
+            for (x, pixel) in row[16..32].iter_mut().enumerate() {
+                *pixel = TILE[y % 2][x % 2];
+            }
+        }
+        Some(Picture {
+            width: 112,
+            height: 80,
+            pixels,
+        })
+    }));
+    let frame = host.frame().unwrap();
+    let row = [0, 1, 2].map(|x| frame.pixel(x, 0).unwrap() & 0xff_ffff);
+    assert_eq!(row, [0xff_ffff, 0x40_4040, 0x00_0000]);
 }
 
 #[test]

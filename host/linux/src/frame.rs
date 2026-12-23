@@ -336,7 +336,7 @@ pub(crate) enum Sampling {
     #[default]
     Nearest,
     #[cfg(feature = "smooth-pictures")]
-    Linear,
+    Smooth,
 }
 
 /// Map destination pixel centres to source centres, clamping both taps at
@@ -348,6 +348,18 @@ fn axis(step: u64, size: usize, i: usize) -> (usize, usize, u32) {
     let position = (centre.saturating_sub(1 << 31) + (1 << 23)) >> 24;
     let left = (position >> 8) as usize;
     (left, (left + 1).min(size - 1), position as u32 & 255)
+}
+
+/// Sample the centres of eight equal cells. At a source pixel boundary,
+/// break ties towards the middle of the footprint so a 16-fold reduction
+/// samples both colours of alternating stripes.
+#[cfg(feature = "smooth-pictures")]
+fn taps(step: u64, i: usize) -> [usize; 8] {
+    let first = step * i as u64 + step / 16;
+    std::array::from_fn(|k| {
+        let centre = first + k as u64 * (step / 8);
+        ((centre - u64::from(k >= 4)) >> 32) as usize
+    })
 }
 
 #[cfg(feature = "smooth-pictures")]
@@ -585,36 +597,39 @@ impl Frame {
         _sampling: Sampling,
     ) {
         let (w, h) = (src.width as usize, src.height as usize);
-        if dest.is_empty() || w == 0 || h == 0 || w.checked_mul(h) != Some(src.pixels.len()) {
+        if w == 0 || h == 0 || w.checked_mul(h) != Some(src.pixels.len()) {
             return;
         }
         let width = dest.w as usize;
         #[cfg(feature = "smooth-pictures")]
-        if matches!(_sampling, Sampling::Linear) && (w != width || h != dest.h as usize) {
+        if matches!(_sampling, Sampling::Smooth) && (w != width || h != dest.h as usize) {
+            if dest.is_empty() {
+                return;
+            }
             let dx = (u64::from(src.width) << 32) / dest.w as u64;
             let dy = (u64::from(src.height) << 32) / dest.h as u64;
-            // Each thumbnail pixel samples the centre of 64 equal cells.
-            // Keep the grid anchored to the picture when a clip cuts it.
-            let tap =
-                |i, step, j| ((i as u64 * step + step / 16 + j as u64 * (step / 8)) >> 32) as usize;
             self.rows(mask, clip.within(dest), |x, y, row| {
                 let j = (y - dest.y) as usize;
-                let (top, bottom, fy) = axis(dy, h, j);
-                let upper = &src.pixels[top * w..];
-                let lower = &src.pixels[bottom * w..];
-                for (i, pixel) in ((x - dest.x) as usize..).zip(row) {
-                    let rgba = if dx.min(dy) >= 8 << 32 {
-                        let samples = std::array::from_fn(|n| {
-                            src.pixels[tap(j, dy, n / 8) * w + tap(i, dx, n % 8)]
-                        });
-                        filtered(samples, [1024; 64])
-                    } else {
+                let pixels = ((x - dest.x) as usize..).zip(row);
+                if dx.min(dy) >= 8 << 32 {
+                    let rows = taps(dy, j).map(|y| y * w);
+                    for (i, pixel) in pixels {
+                        let columns = taps(dx, i);
+                        let samples =
+                            std::array::from_fn(|n| src.pixels[rows[n / 8] + columns[n % 8]]);
+                        blend(pixel, faded(filtered(samples, [1024; 64]), alpha));
+                    }
+                } else {
+                    let (top, bottom, fy) = axis(dy, h, j);
+                    let upper = &src.pixels[top * w..][..w];
+                    let lower = &src.pixels[bottom * w..][..w];
+                    for (i, pixel) in pixels {
                         let (l, r, fx) = axis(dx, w, i);
                         let colors = [upper[l], upper[r], lower[l], lower[r]];
                         let (x, y) = (256 - fx, 256 - fy);
-                        filtered(colors, [x * y, fx * y, x * fy, fx * fy])
-                    };
-                    blend(pixel, faded(rgba, alpha));
+                        let rgba = filtered(colors, [x * y, fx * y, x * fy, fx * fy]);
+                        blend(pixel, faded(rgba, alpha));
+                    }
                 }
             });
             return;
