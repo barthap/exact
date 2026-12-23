@@ -212,31 +212,36 @@ exact push --check --ios-build "$record_sha256:App.app/App" \
   --candidate next/manifest.json --json
 ```
 
-Before signing, require both `result.ios_expressions.status` and
-`result.ios_styles.status` to be `checked` for each installed build. Each
-invocation checks one build. The signer runs independently. Pass the same
-option and bootstrap to `--stage`. For a local set, supply the option to
-both `--check` and `--publish`. Coverage must pass before any route stages.
-Changing or dropping the record invalidates approval. An unchanged
-publication retry acknowledges the earlier check.
+Run the check for each installed build. When the recorded keys match,
+`result.ios_expressions.status` reads `checked` and `result.ios_styles.status`
+reads `partial`. The check covers generated style cases and selected readers.
+Other readers, including display scope and paint options, can still prevent
+the app from opening the plan. Test the signed update on each build through
+an isolated feed before rollout.
+
+Pass the same option and bootstrap to `--stage`. For a local set, supply
+the option to both `--check` and `--publish`. A missing key stops the
+command before any route stages. Changing or dropping the record
+invalidates approval. An unchanged publication retry acknowledges the
+earlier check.
 
 Use a version 2 record. A missing, mismatched or expression-only record
 stops the command with `not checked`.
 Dynamic world products and separate Canvas archives have no fixed record.
 Omitting the option skips the check and leaves the receipt unchanged.
 
-The check counts missing expression uses and bindings that need a
-style value or reader absent from the build. Changing `padding-top` from
+The check counts missing expression uses and style bindings that need
+a value or reader key absent from the record. Changing `padding-top` from
 `env(safe-area-inset-top)` to `env(safe-area-inset-bottom)` can keep the
 same expression bytes and still need a new style value. Reusing a text
-expression for padding can require a computed length reader. The check
-also covers the keyframe stops in linked animation values. If the check
-reports `evaluator.body-unlinked` or `style.value-unlinked`, ship a new
-binary or revert the edit.
+expression for padding can require a computed length reader. The check also
+catches a first `letter-spacing` without typography support, a computed
+border width on an unlinked edge and changes to linked keyframe stops.
+If the check reports `evaluator.body-unlinked` or `style.value-unlinked`,
+ship a new binary or revert the edit.
 
-Coverage cannot establish update safety. It excludes animation playback, runtime
-results of open style expressions, layout admission, native providers,
-imported modules,
+Coverage excludes animation playback, runtime results of open style
+expressions, layout admission, native providers, imported modules,
 `app.ibc` execution, origin collection writes, other builds and Android.
 Full `plan_decoding` stays `pending`.
 

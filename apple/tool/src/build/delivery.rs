@@ -83,7 +83,10 @@ impl BuildRecord {
             if last != Some(id) && self.links.styles.binary_search(&key).is_err() {
                 last = Some(id);
                 let row = plan.binding(id);
-                missing(row.style_id().unwrap().name(), row.expr.offset);
+                missing(
+                    row.style_id().map_or("style", |id| id.name()),
+                    row.expr.offset,
+                );
             }
         })
     }

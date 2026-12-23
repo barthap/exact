@@ -69,8 +69,10 @@ impl Build {
             out.result = json!({"plan_decoding":"pending"});
         }
         let exe = &self.record.executable_sha256;
-        let status = |missing| if missing == 0 { "checked" } else { "refused" };
+        let expressions_status = if bodies == 0 { "checked" } else { "refused" };
+        let style_status = if styles == 0 { "partial" } else { "refused" };
         let exclusions = [
+            "other style readers, including display scope and paint options",
             "runtime results of open style expressions, animation playback and layout admission",
             "native providers",
             "imported modules",
@@ -87,15 +89,16 @@ impl Build {
             "not_checked":exclusions
         });
         let mut expressions = coverage.clone();
-        expressions["status"] = json!(status(bodies));
+        expressions["status"] = json!(expressions_status);
         expressions["scope"] = json!("hello.plan evaluator wire bytes");
         expressions["missing_uses"] = json!(bodies);
         out.result["ios_expressions"] = expressions;
-        coverage["status"] = json!(status(styles));
-        coverage["scope"] = json!("hello.plan generated UIKit style values and readers");
+        coverage["status"] = json!(style_status);
+        coverage["scope"] =
+            json!("hello.plan generated UIKit style cases and selected reader keys");
         coverage["missing_bindings"] = json!(styles);
         out.result["ios_styles"] = coverage;
-        out.text.push_str(&format!(" iOS hello.plan expressions {}, style values {} for one build ({exe}) using the supplied build digest. The check excludes {}.", status(bodies), status(styles), exclusions.join(", ")));
+        out.text.push_str(&format!(" iOS hello.plan expressions {expressions_status}, style coverage {style_status} for one build ({exe}) using the supplied build digest. The check excludes {}.", exclusions.join(", ")));
         out
     }
 }
@@ -127,7 +130,15 @@ impl PlanCheck for Build {
             .each_missing_style(&plan, |name, offset| {
                 count += 1;
                 if names.len() < 4 {
-                    names.push(format!("{} at offset {offset}", name.replace('_', "-")));
+                    use contract_lower::{style_names::STYLE_NAMES, tags::AttrTarget};
+                    let property = STYLE_NAMES
+                        .iter()
+                        .find_map(|&(attr, _, ref target)| {
+                            matches!(target, AttrTarget::Styles([id]) if id.name() == name)
+                                .then_some(attr)
+                        })
+                        .unwrap_or(name);
+                    names.push(format!("{property} at offset {offset}"));
                 }
             })
             .map_err(|e| format!("iOS expressions and styles not checked. {e}"))?;

@@ -120,6 +120,24 @@ pub fn emit_apple_with_sites(
         .map(|(src, _, mask)| (src, mask))
 }
 
+pub(super) fn product_styles(
+    terminal_surface: bool,
+    literal_colours: bool,
+    host: AdmissionHost,
+) -> super::Links {
+    use super::{column_links, dynamic, terminal, APPKIT_LITERAL_COLOURS, BOUND_ROWS};
+    match (terminal_surface, literal_colours, host) {
+        (true, _, _) => terminal(),
+        (_, false, AdmissionHost::AndroidCanvas) => dynamic(StyleColumn::Web),
+        (_, false, _) => {
+            column_links::<BOUND_ROWS, true>(exact_kernel_style::style::metrics::column())
+        }
+        (_, true, AdmissionHost::AppKit) => APPKIT_LITERAL_COLOURS,
+        (_, true, AdmissionHost::UIKit) => DYNAMIC_LITERAL_COLOURS.in_column(StyleColumn::Web),
+        _ => DYNAMIC_LITERAL_COLOURS,
+    }
+}
+
 pub(super) fn math_source(d: &super::Declaration) -> Option<super::style::math::Source> {
     if let super::Declaration::Set(super::StyleValue::Math(id)) = d {
         Some(super::style::math::Source::Dimension(*id, None))
@@ -164,8 +182,7 @@ pub fn linked_styles(p: &Plan) -> Option<String> {
     .map(|(styles, _)| styles)
 }
 
-/// Visit each binding's shared style readers and generated cases before
-/// identical arms are coalesced. Reader keys are independent of the property.
+/// Visit generated cases and selected reader keys before coalescing identical arms.
 /// A calculation is identified by its own operations. Table indices depend
 /// on which other declarations the product links.
 pub fn each_uikit_style(p: &Plan, visit: &mut dyn FnMut(BindingsId, &str)) -> Result<(), String> {
@@ -179,7 +196,7 @@ pub fn each_uikit_style(p: &Plan, visit: &mut dyn FnMut(BindingsId, &str)) -> Re
         style_choices(p),
         false,
         false,
-        DYNAMIC_LITERAL_COLOURS,
+        product_styles(false, true, AdmissionHost::UIKit),
         AdmissionHost::UIKit,
         &mut gaps,
         |index, case, math| {

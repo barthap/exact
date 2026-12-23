@@ -483,19 +483,11 @@ fn link_product<const EMIT: bool>(
     let _batch = style::theme_batch::enter(p);
     let target = native_target.map_or(AdmissionHost::CURRENT, |t| t.host);
     let host = target.presenter();
-    // Admission and product emission must ask the same metric reader.
-    let (style_links, column) = match (terminal_surface, literal_colours, host) {
-        (true, _, _) => (terminal(), StyleColumn::Terminal),
-        // Computed choices use the parser directly. Give it the same column as the Android session.
-        (_, false, AdmissionHost::AndroidCanvas) => (dynamic(StyleColumn::Web), StyleColumn::Web),
-        (_, false, _) => {
-            let column = exact_kernel_style::style::metrics::column();
-            (column_links::<BOUND_ROWS, true>(column), column)
-        }
-        (_, true, AdmissionHost::AppKit) => (APPKIT_LITERAL_COLOURS, StyleColumn::Web),
-        _ => (DYNAMIC_LITERAL_COLOURS, StyleColumn::Web),
-    };
-    let mut base_links = style_links.in_column(column);
+    let style_links = native::product_styles(terminal_surface, literal_colours, host);
+    let mut base_links = style_links;
+    if base_links.style_column.is_none() {
+        base_links = base_links.in_column(StyleColumn::Web);
+    }
     let public_account = host == AdmissionHost::AndroidCanvas && p.account_call().is_some();
     if public_account {
         base_links = android_accounts(base_links, p);
@@ -851,6 +843,7 @@ fn style_entries<const EMIT: bool>(
     let mut metrics = BTreeSet::new();
     let mut styled = false;
     let mut borders = false;
+    let mut typography = false;
     let (grid_choices, mut baked) = exact_core_plan::grid_style_links(p);
     let mut bound_block = false;
     let mut bound_display = false;
@@ -885,6 +878,10 @@ fn style_entries<const EMIT: bool>(
             photo |= b.id == exact_kernel_style::PropId::TransformDragFor as u16;
             styled |= b.id == exact_kernel_style::PropId::FontShorthand as u16;
             continue;
+        }
+        if exact_core_plan::typography_style(&b) {
+            typography = true;
+            record(index, "typography", None)?;
         }
         if exact_core_plan::names_text_style(p, &b, base_links) {
             named = true;
@@ -1086,6 +1083,7 @@ fn style_entries<const EMIT: bool>(
             let mut decided = false;
             for &col in metric_cols {
                 if let Some(decl) = metric(p, &b, v, col) {
+                    debug_assert!(native::math_source(&decl).is_none());
                     named |= matches!(decl, Declaration::Set(v) if v.named_font().is_some());
                     lengths |= matches!(decl, Declaration::Set(StyleValue::LengthRamp(_)));
                     paints |= paint && matches!(decl, Declaration::Paint(_));
@@ -1252,6 +1250,7 @@ fn style_entries<const EMIT: bool>(
                     }
                     if edge {
                         painted_edges.insert(b.id);
+                        record(index, &format!("edge {}", b.id), None)?;
                         open_edge = true;
                     }
                 }
@@ -1271,9 +1270,6 @@ fn style_entries<const EMIT: bool>(
         computed |= !paint;
         paints |= paint;
         bound_paint |= paint;
-        if edge {
-            painted_edges.insert(b.id);
-        }
         for (v, d) in forms {
             if !baked
                 && !p.regions.is_empty()
@@ -1282,6 +1278,10 @@ fn style_entries<const EMIT: bool>(
                 table_choices.insert(exact_plan::BindingsId(index as u32));
             }
             arm(&v, d)?;
+        }
+        if edge {
+            painted_edges.insert(b.id);
+            record(index, &format!("edge {}", b.id), None)?;
         }
         record(index, if paint { "bound paint" } else { "bind" }, None)?;
     }
@@ -1294,7 +1294,7 @@ fn style_entries<const EMIT: bool>(
     let borders = selected(borders, "Some(exact_core_plan::read_border)");
     let scalar = arms.is_empty() && metrics.is_empty() && !open_scalar;
     let named = native::named_reader(named, lengths, body, scalar);
-    let typography_fn = exact_core_plan::measures_typography(p).then_some(if terminal_surface {
+    let typography_fn = typography.then_some(if terminal_surface {
         "exact_core_layout::terminal::with_typography"
     } else {
         "exact_core_layout::with_typography"

@@ -811,6 +811,7 @@ fn seeded_ios_expression_coverage_follows_the_release_linker() {
             if reason.contains("body-unlinked") {
                 assert_eq!(detail["status"], "refused");
                 assert_eq!(detail["missing_uses"], 3);
+                assert_eq!(out.result["ios_styles"]["status"], "partial");
             } else {
                 assert_eq!(detail["status"], "not checked");
                 assert_eq!(out.result["ios_styles"]["status"], "not checked");
@@ -867,11 +868,16 @@ fn seeded_ios_expression_coverage_follows_the_release_linker() {
             assert_eq!(out.result["plan_decoding"], "pending");
             let detail = &out.result["ios_expressions"];
             assert_eq!(detail["status"], "checked");
+            let styles = &out.result["ios_styles"];
+            assert_eq!(styles["status"], "partial");
+            assert_eq!(styles["not_checked"], detail["not_checked"]);
+            assert!(out.text.contains("style coverage partial"));
             assert_eq!(detail["builds"], 1);
             assert_eq!(detail["executable_sha256"], encode_hex(blob(exe).sha256));
             assert_eq!(
                 detail["not_checked"],
                 json!([
+                    "other style readers, including display scope and paint options",
                     "runtime results of open style expressions, animation playback and layout admission",
                     "native providers",
                     "imported modules",
@@ -1080,10 +1086,12 @@ component App:
       text (wide ? "2fr" : "1fr")
 "#;
     let spacing = scalar.replace("padding-top=24", r#"letter-spacing="2px""#);
+    let pixels = spacing.replace("letter-spacing", "padding-top");
     let gap = scalar.replace("padding-top=24", "gap=`calc(10vw + ${count}px)`");
     let moved = two.replace("inset-top", "inset-bottom");
     let wider = template.replace("10vw", "20vw");
     let padding = scalar.replace("24", "`${count}px`");
+    let edge = padding.replace("padding-top", "border-top-width");
     let height = padding.replace("padding-top", "line-height");
     let tracks = grid.replacen("=\"2fr\"", "=(wide ? \"2fr\" : \"1fr\")", 1);
     let stop = animation.replace("to opacity=1", "to opacity=0.5");
@@ -1093,11 +1101,13 @@ component App:
         (top.as_str(), bottom, "padding-top", 0, 1),
         (&template, wider, "padding-top", 0, 1),
         (&two, moved, "padding-top", 0, 2),
-        (&scalar, padding, "padding-top", 0, 1),
+        (&padding, edge, "border-top-width", 0, 1),
+        (&scalar, padding.clone(), "padding-top", 0, 1),
         (&scalar, height, "line-height", 0, 1),
         (grid, tracks, "grid-template-columns", 0, 1),
         (animation, stop, "animation", 0, 1),
         (&spacing, rem, "letter-spacing", 0, 1),
+        (&pixels, spacing.clone(), "letter-spacing", 0, 1),
         (&scalar, gap, "gap", 0, 0),
     ] {
         let prior = contract::compile(base).unwrap().encode();
@@ -1148,7 +1158,7 @@ component App:
             };
             let (ok, _) = run(&check, &linked);
             assert_eq!(ok.verdict, Verdict::Pass, "{:?}", ok.findings);
-            assert_eq!(ok.result["ios_styles"]["status"], "checked");
+            assert_eq!(ok.result["ios_styles"]["status"], "partial");
             let stage = format!(
                 "{stage} --expect {}",
                 ok.result["comparison"].as_str().unwrap()
