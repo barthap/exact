@@ -456,16 +456,28 @@ fn android_selects_a_palette_for_styled_controls_only_when_needed() {
     .unwrap();
     assert!(!exact_core_link::plan_uses_material(&plain));
     assert!(!exact_core_link::plan_uses_android_palette(&plain));
-    for control in ["progress", "button \"Go\" buttonStyle=\"filled\""] {
+    for (index, style) in std::iter::once(&"progress")
+        .chain(exact_schema::BUTTON_STYLES)
+        .enumerate()
+    {
+        let control = if index == 0 {
+            "progress".into()
+        } else {
+            format!(r#"button "Go" buttonStyle="{style}""#)
+        };
         let plan = contract::compile(&format!("component App:\n  view:\n    {control}\n")).unwrap();
-        assert!(
+        let needs = matches!(index, 0 | 2..=4 | 6..=8);
+        assert_eq!(
             exact_core_link::plan_uses_android_palette(&plan),
+            needs,
             "{control}"
         );
         assert_eq!(
             exact_core_link::plan_uses_android_progress(&plan),
-            control == "progress"
+            index == 0
         );
+        let refused = exact_android::check_colour_boot_admission(&plan, false, true).is_err();
+        assert_eq!(refused, needs, "{control}");
     }
 }
 
@@ -488,7 +500,14 @@ fn button_faces_and_progress_follow_the_scoped_accent() {
       button "Flip" press=flip appearance="auto" font-family="inherit" buttonStyle="bordered-prominent" testId="flip"
       button "Plain" press=flip testId="plain"
       button "Save" buttonStyle="filled" disabled=on testId="save"
-      progress value=(on ? 70 : 30) max=100 testId="bar"
+      button "Red" buttonStyle="filled" color="#ff0000" testId="red"
+      button disabled=on buttonStyle="filled" accent-color="#00000085" testId="contrast":
+        text "Contrast" color="AccentColorText"
+      button "Gray" buttonStyle="gray" height=(on ? 44 : 32) testId="gray"
+      button "Border" buttonStyle="bordered" disabled=on testId="border"
+      button "Tint" buttonStyle="tinted" testId="tint"
+      button "Soft" buttonStyle="bordered-tinted" testId="soft"
+      progress direction="rtl" value=(on ? 70 : 30) max=100 testId="bar"
       progress testId="ring"
 "##,
     )
@@ -506,6 +525,12 @@ fn button_faces_and_progress_follow_the_scoped_accent() {
         FixedMeasure,
     )
     .unwrap();
+    use exact_android::dynamic_colours::{MaterialRole, DYNAMIC_PALETTE_WORDS};
+    let mut palette = [0xff112233u32 as i32; DYNAMIC_PALETTE_WORDS];
+    palette[MaterialRole::Surface as usize] = -1;
+    palette[MaterialRole::SecondaryContainer as usize] = 0xff445566u32 as i32;
+    palette[MaterialRole::OutlineVariant as usize] = 0xff667788u32 as i32;
+    session.set_dynamic_palette(&palette).unwrap();
     let mut scene = wire::Mirror::default();
     for (accent, ink, fraction) in [
         (0xff1253a9, 0xffffffff, 300000),
@@ -526,6 +551,29 @@ fn button_faces_and_progress_follow_the_scoped_accent() {
         let ring = &scene.nodes[&id("ring")];
         assert_eq!((bar.kind, ring.kind), (10, 10));
         assert_eq!(bar.ax_value, fraction);
+        let red = &scene.nodes[&id("red")];
+        let gray = &scene.nodes[&id("gray")];
+        let border = &scene.nodes[&id("border")];
+        let tint = &scene.nodes[&id("tint")];
+        let enabled = fraction == 300000;
+        assert_ne!(bar.flags & exact_scene::flag::LAYOUTRTL, 0);
+        assert_eq!(red.text_color, 0xffff0000);
+        assert_eq!(
+            border.border_colors,
+            [if enabled { 0xff667788 } else { 0x1f112233 }; 4]
+        );
+        let caption = scene.nodes[&id("contrast")].children[0];
+        assert_eq!(
+            scene.nodes[&caption].text_color,
+            if enabled { 0xff000000 } else { 0xffffffff }
+        );
+
+        assert_eq!(gray.background, 0xff445566);
+        assert_eq!(gray.radii, [if enabled { 16. } else { 22. }; 4]);
+        assert_eq!(tint.background, accent & 0xffffff | 0x66000000);
+        assert_eq!(scene.nodes[&id("soft")].background, tint.background);
+        assert_eq!(border.border_widths, [1.; 4]);
+
         assert_eq!(bar.text_color, accent);
         assert_eq!(ring.text_color, accent);
         assert_eq!(ring.flags & exact_android::FLAG_AX_VALUED, 0);

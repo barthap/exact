@@ -502,13 +502,10 @@ fn set(
             return None;
         }
     }
-    // An authored family reset must cross the native control's inheritance boundary.
     if id == K::FontFamily
-        && binding.written
-        && value.as_str().is_some_and(|s| {
-            let s = s.trim();
-            s.is_empty() || s.eq_ignore_ascii_case("inherit") || s.eq_ignore_ascii_case("unset")
-        })
+        && value
+            .as_str()
+            .is_some_and(|s| exact_core_plan::inherits_family(binding, s))
     {
         return Some(Declaration::Set(StyleValue::Auto));
     }

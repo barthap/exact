@@ -127,7 +127,7 @@ theme
       text "Plain" font-size=16
       column font-family="family.display":
         button "Default" appearance="auto"
-        button "Inherited" appearance="auto" font-family="inherit" buttonStyle="filled"
+        button "Inherited" font-family="inherit"
 "#;
     let plan = compile_with_forma("used", forma, contract_src);
     assert!(

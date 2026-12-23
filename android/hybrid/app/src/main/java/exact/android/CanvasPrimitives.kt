@@ -69,6 +69,12 @@ internal class CanvasPrimitives(
     private val tmpPath = BoxPath()
     private val tmpRadii = FloatArray(8)
 
+    private fun captionInk(node: SceneNode, part: SceneNode, fallback: Int) = when {
+        part.hasTextColor -> part.textColor
+        node.hasTextColor -> node.textColor
+        else -> fallback
+    }
+
     private fun hasBorder(node: SceneNode): Boolean =
         node.borderLeft > 0f || node.borderTop > 0f || node.borderRight > 0f || node.borderBottom > 0f
 
@@ -90,8 +96,8 @@ internal class CanvasPrimitives(
             val caption = scene.buttonCaption(node)
             val part = caption.face ?: caption.symbol
             if (part != null) {
-                if (!part.hasTextColor) return if (node.hasTextColor) node.textColor else fallbackInk
-                if ((part.textColor ushr 24) != 0) return part.textColor
+                val ink = captionInk(node, part, fallbackInk)
+                if ((ink ushr 24) != 0) return ink
             }
         }
         if (node.kind == KIND_TEXT && node.text.isNotEmpty() && node.width > 0f && node.height > 0f) {
@@ -132,7 +138,7 @@ internal class CanvasPrimitives(
         val symbol = caption.symbol
         val face = caption.face ?: symbol ?: return
         fun tint(part: SceneNode): Int {
-            val color = if (part.hasTextColor) part.textColor else if (node.hasTextColor) node.textColor else fallbackInk
+            val color = captionInk(node, part, fallbackInk)
             val alpha = (color ushr 24) * (if (node.isDisabled) 0.38f else 1f)
             return (alpha.roundToInt() shl 24) or (color and 0xffffff)
         }

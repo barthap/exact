@@ -277,7 +277,6 @@ pub(crate) fn apply_paint_fallbacks(
         #[cfg(exact_dynamic_colours)]
         if face.style == 6 && *borders == [0.; 4] {
             *borders = [1.; 4];
-            *colors = [if dark { 0x938F_99FF } else { 0x7974_7EFF }; 4];
         }
         if *radii == [0.0; 4] {
             let r = if (face.flags & (1 << 5)) != 0 {

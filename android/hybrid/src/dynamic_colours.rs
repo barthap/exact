@@ -253,13 +253,30 @@ fn paint_roles(snap: &Snapshot, id: u32) -> Option<ColourRoles> {
                 2 => (R::ButtonFace, R::CanvasText),
                 3 | 7 => (R::Highlight, R::AccentColor),
                 4 | 8 => (R::AccentColor, R::AccentColorText),
-                6 => (R::None, R::AccentColor),
+                6 => {
+                    let (edge, ink) = if disabled {
+                        (R::QuaternaryLabel, R::CanvasText)
+                    } else {
+                        (R::Separator, R::AccentColor)
+                    };
+                    for side in [
+                        &mut roles.top,
+                        &mut roles.right,
+                        &mut roles.bottom,
+                        &mut roles.left,
+                    ] {
+                        if *side == R::None {
+                            *side = edge;
+                        }
+                    }
+                    (R::None, ink)
+                }
                 _ => return authored,
             };
             if roles.background == R::None {
                 roles.background = bg;
             }
-            if roles.text == R::None {
+            if roles.text == R::None && snap.row::<exact_scene::TextColour>(id).is_none() {
                 roles.text = ink;
             }
         } else {
@@ -343,7 +360,10 @@ pub(crate) fn collect_role_invalidations(
     }
     #[cfg(exact_native)]
     for row in &rev.nodes {
-        if row.kind == exact_scene::Kind::Button as u32 {
+        if row.kind == exact_scene::Kind::Button as u32
+            && snap.row::<ButtonFace>(row.node).is_some()
+        {
+            paint_changed.insert(row.node);
             record_whole_accent_text(snap, row.node, state);
         }
     }

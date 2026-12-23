@@ -54,13 +54,12 @@ const val FLAG_AX_INVALID = 1 shl 29
 const val FLAG_AX_VALUED = 1 shl 30
 const val FLAG_AX_COLLAPSED = 1 shl 31
 
-// Optional `AXVL` range-value tail magic (`"AXVL"`), range bound, and sheet presentation ordinal.
 const val AX_VALUE_TAIL_MAGIC = 0x4C565841
 const val AX_VALUE_MAX = 1_000_000
 const val PRESENTATION_SHEET = 1
 
 // Flags that affect HWUI canvas drawing so pure ARIA state flips do not dirty RenderNodes (P1).
-private const val VISUAL_FLAGS_MASK = FLAG_SCROLLS or FLAG_COVERED or FLAG_DIALOG_ROOT or FLAG_LAYOUT_RTL
+private const val VISUAL_FLAGS_MASK = FLAG_DISABLED or FLAG_SCROLLS or FLAG_COVERED or FLAG_DIALOG_ROOT or FLAG_LAYOUT_RTL
 // Bitmask flags recorded in `SceneState.axStateChanged` for targeted virtual accessibility
 // state-change events when accessibility services are active.
 const val AX_CHANGE_EXPANDED = 1 shl 0
@@ -296,7 +295,7 @@ class SceneNode(var id: Int) : ChildOrder() {
     }
 }
 
-class SceneState : PlacementOwner() {
+class SceneState : ProgressOwner() {
     internal val layoutMotion = LayoutMotion(this)
     internal val transforms = ExactTransforms()
     internal val gradients = ExactGradients()
@@ -464,6 +463,7 @@ class SceneState : PlacementOwner() {
     }
 
     private fun recycleNode(node: SceneNode) {
+        if (PROGRESS && node.kind == KIND_PROGRESS) trackRing(node, false)
         if (nodePool.size < 512) {
             node.reset(0)
             node.renderNode = null
@@ -1098,6 +1098,7 @@ class SceneState : PlacementOwner() {
                 oldUrl != node.imageUrl
 
             if (visualChanged) {
+                if (PROGRESS && (node.kind == KIND_PROGRESS || oldKind == KIND_PROGRESS)) trackRing(node, true)
                 node.renderDirty = true
                 dirtyVisual.add(id)
             } else if (oldX != node.x || oldY != node.y) {
