@@ -388,15 +388,6 @@ fn seeded_workspace_table_requires_a_rectangular_keyed_page() {
     let plain =
         contract::compile(&source.replace(" -exact-type-select=w.reading dblclick=edit(w.id)", ""))
             .unwrap();
-    let hello = contract::compile("component App:\n  view:\n    text \"Hello\"\n").unwrap();
-    for (plan, settings) in [
-        (&plain, config.clone()),
-        (&hello, MacosAppConfig::defaults_for("hello")),
-    ] {
-        let (selected, args) = preview_recipe_args(plan, &settings, true).unwrap();
-        assert!(!selected.workspace_activation && !selected.archive_plan.mac_type_select);
-        assert!(!args.iter().any(|s| s.contains("exact_mac_type_select")));
-    }
     for root in [Some("vocabulary"), Some("words"), None] {
         if let Some(id) = root {
             config.workspace.as_mut().unwrap().rows = id.into();
@@ -430,6 +421,37 @@ fn seeded_workspace_table_requires_a_rectangular_keyed_page() {
                 explicit
             );
         }
+    }
+}
+
+#[test]
+fn workspace_row_features_require_a_button_without_href() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/words");
+    let words = include_str!("words/app.contract");
+    for (tag, omit, feature) in [
+        (
+            "link href=\"/\"",
+            " -exact-type-select=w.reading",
+            "dblclick",
+        ),
+        (
+            "button href=w.id",
+            " dblclick=edit(w.id)",
+            "-exact-type-select",
+        ),
+    ] {
+        let source = words
+            .replace("button press=select", &format!("{tag} press=select"))
+            .replace(omit, "");
+        let plan = contract::compile(&source).unwrap();
+        let errors = exact_macos::admit_plan(&plan, &dir, false).unwrap_err();
+        assert!(
+            errors.iter().any(|e| e.message.contains(feature)
+                && e.guidance
+                    .as_deref()
+                    .is_some_and(|fix| fix.contains("without `href`"))),
+            "{errors:?}"
+        );
     }
 }
 

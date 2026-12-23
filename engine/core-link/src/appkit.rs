@@ -13,7 +13,7 @@ pub fn appkit_workspace_refusal(
             key: "prop.typeSelect".into(),
             message: "`-exact-type-select` needs the selection button in the workspace table."
                 .into(),
-            repair: "Move it to that button or remove it and use visible search text.".into(),
+            repair: "Use a row selection button with `press` and without `href`, or remove `-exact-type-select` and use visible search text.".into(),
         });
     }
     let id = table.unsupported_double_click(plan, true)?;
@@ -21,7 +21,7 @@ pub fn appkit_workspace_refusal(
         sites: [AdmissionSite::Node(id)].into(),
         key: "handlers.event.dblclick".into(),
         message: "On macOS, `dblclick` needs the selection button in the workspace table.".into(),
-        repair: "Move `dblclick` to that button or use an explicit Open button with `press`."
+        repair: "Use a row selection button with `press` and without `href`, or add an Open button outside the table."
             .into(),
     })
 }

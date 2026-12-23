@@ -316,6 +316,7 @@ pub unsafe extern "C" fn exact_mac_table_matches(
     identifiers: *const u8,
     count: usize,
     activation: bool,
+    type_select: bool,
 ) -> bool {
     use exact_core_plan::{native_tables::workspace_table, node_bindings, BindingKey};
     let bytes = core::slice::from_raw_parts(bytes, len);
@@ -333,9 +334,7 @@ pub unsafe extern "C" fn exact_mac_table_matches(
     tables.next().is_none()
         && workspace_table(plan, exact_plan::NodesId(i as u32)).is_ok_and(|table| {
             table.unsupported_double_click(plan, activation).is_none()
-                && table
-                    .unsupported_type_select(plan, cfg!(any(test, exact_mac_type_select)))
-                    .is_none()
+                && table.unsupported_type_select(plan, type_select).is_none()
                 && table.columns.iter().map(|s| s.as_bytes()).eq(ids)
         })
 }

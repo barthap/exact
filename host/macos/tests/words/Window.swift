@@ -162,15 +162,20 @@ extension ExactMacAppDelegate {
       click(table, rect, count: 2)
     }
     edits("0/")
-    doubleClick(0)
-    edits("1/rook")
+    // Deliver the second mouse-down while the detail editor still owns a draft.
+    let draft = host.views[id("draft")] as! SceneTextField
+    precondition(window.makeFirstResponder(draft))
+    draft.activeEditor!.insertText("new", replacementRange: NSRange(location: 0, length: 0))
+    precondition(draft.draftText == "new" && draft.lastAuthoredValue.isEmpty)
+    click(table, table.rect(ofRow: 0), count: 2)
+    edits("1/rook/new/true")
     // A double action without a clicked row must ignore the current selection.
     precondition(table.clickedRow == -1 && table.selectedRow == 0)
     precondition(table.sendAction(table.doubleAction, to: table.target))
     let rookID = id("word-rook")
     host.activateWorkspaceRow(rookID, generation: host.snapshot!.node(rookID)!.generation &+ 1)
     settle()
-    edits("1/rook")
+    edits("1/rook/new/true")
     func key(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
       window.sendEvent(
         NSEvent.keyEvent(
@@ -182,17 +187,17 @@ extension ExactMacAppDelegate {
     }
     key("\u{f701}", 125, [.function, .numericPad])
     precondition(workspace.text("word") == "fern")
-    edits("1/rook")
+    edits("1/rook/new/true")
     doubleClick(0)
-    edits("2/rook")
+    edits("2/rook/new/true")
     let empty = NSRect(
       x: 10, y: table.rect(ofRow: table.numberOfRows - 1).maxY + 5, width: 1, height: 1)
     click(table, empty, count: 2)
-    edits("2/rook")
+    edits("2/rook/new/true")
     precondition(host.performAccessiblePress(id("lock")))
     settle()
     doubleClick(0)
-    edits("2/rook")
+    edits("2/rook/new/true")
 
     table.moveColumn(1, toColumn: 0)
     click(3)
@@ -209,12 +214,15 @@ extension ExactMacAppDelegate {
       precondition(first === columns[1] && reading == expected && cells == today && label == "今日")
     }
     checkReading("kyou")
-    precondition(window.makeFirstResponder(table))
-    key("k", 40)
-    key("y", 16)
-    precondition(table.selectedRow == 0 && workspace.text("word") == "今日")
-    precondition(workspace.text("meaning") == "today")
-    report.append("Table ky selected 今日, detail today")
+    func typeReading(_ second: String, _ code: UInt16) {
+      precondition(window.makeFirstResponder(table))
+      key("k", 40)
+      key(second, code)
+      precondition(table.selectedRow == 0 && workspace.text("word") == "今日")
+      precondition(workspace.text("meaning") == "today")
+      report.append("Table k\(second) selected 今日, detail today")
+    }
+    typeReading("y", 16)
 
     table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
     settle()
@@ -236,6 +244,12 @@ extension ExactMacAppDelegate {
       workspace.tableWork.reloads == before.reloads && workspace.tableWork.patches == before.patches
     )
 
-    edits("2/rook")
+    typeReading("o", 31)
+    precondition(host.performAccessiblePress(id("reading")))
+    settle()
+    checkReading("today")
+    edits("2/rook/new/true")
+    doubleClick(0)
+    edits("3/今日/new/true")
   }
 }
