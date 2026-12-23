@@ -389,7 +389,7 @@ impl Session {
                 add_mask(row.node, MASK_GEOM);
             }
             #[cfg(exact_native)]
-            material::tab_changes(rev, &mut add_mask);
+            material::tab_changes(rev, snapshot, &mut add_mask);
             for row in &rev.paints {
                 add_mask(row.node, MASK_PAINT);
             }
@@ -763,7 +763,7 @@ impl Session {
                     | if is_dialog_root { FLAG_DIALOG_ROOT } else { 0 };
                 #[cfg(all(exact_native, feature = "material-tabs"))]
                 {
-                    wire_flags = material::tab_flags(&self.snapshot, id, wire_flags);
+                    wire_flags = material::tab_flags(&self.engine, &self.snapshot, id, wire_flags);
                 }
                 for &(src_bit, dst_bit) in &[
                     (state::SELECTED, FLAG_AX_SELECTED),

@@ -68,7 +68,7 @@ class NativeTabsTest {
     @After fun finish() { controller.pause().stop().destroy() }
 
     @Suppress("DEPRECATION")
-    private fun layout(keyboard: Int) {
+    private fun layout(keyboard: Int, width: Int = 393, height: Int = 820) {
         val builder = WindowInsets.Builder()
         if (Build.VERSION.SDK_INT >= 30) {
             builder.setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 24, 0, 0))
@@ -78,8 +78,8 @@ class NativeTabsTest {
         } else builder.setSystemWindowInsets(Insets.of(0, 24, 0, maxOf(24, keyboard)))
         root.dispatchApplyWindowInsets(builder.build())
         fun fixed(n: Int) = MeasureSpec.makeMeasureSpec(n, MeasureSpec.EXACTLY)
-        root.measure(fixed(393), fixed(820))
-        root.layout(0, 0, 393, 820)
+        root.measure(fixed(width), fixed(height))
+        root.layout(0, 0, width, height)
         page.viewTreeObserver.dispatchOnPreDraw()
     }
 
@@ -135,6 +135,25 @@ class NativeTabsTest {
         check(posted.size == 1)
         posted.removeFirst()()
         check(sent == listOf(30)) { "Expected only the spoken tab, got $sent" }
+    }
+
+    @Test fun lastRowMeetsTheBarOrKeyboardAfterRotation() {
+        scene.tabBar = row.id
+        row.height = 56f
+        root.sync()
+        val bar = root.getChildAt(1) as BottomNavigationView
+        for (slot in listOf(0, 56, 0)) {
+            row.flags = FLAG_TAB_BAR or if (slot > 0) FLAG_TAB_SLOT else 0
+            root.sync()
+            for ((w, h, ime) in listOf(Triple(393, 820, 0), Triple(393, 820, 328),
+                                      Triple(820, 393, 194), Triple(820, 393, 0))) {
+                layout(ime, w, h)
+                check(root.childCount == 2 && root.getChildAt(1) === bar && bar.bottom == h)
+                val window = samples.last()
+                val last = window.height - maxOf(window.bottom, window.keyboard) - slot
+                check(last == minOf(bar.top, h - ime).toFloat()) { "Last row ends at $last with $slot reserved, $window" }
+            }
+        }
     }
 
     @Test fun theKeyboardAndPageResizeInOneSample() {

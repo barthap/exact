@@ -166,6 +166,60 @@ component App:
           text "Search"
 "##;
 
+    #[cfg(feature = "material-tabs")]
+    #[test]
+    fn last_row_meets_the_native_tabs_before_and_after_rotation() {
+        let app = NATIVE_TABS_APP
+            .replace("state miniVisible = true", "state miniVisible = false")
+            .replace("height=56:", r#"height=56 position=(badge == 2 ? "relative" : "absolute") bottom=0 left=0 right=0:"#)
+            .replace(r#"button press=bumpBadge testId="bump-badge":
+                  text "BumpBadge""#, r#"scroll flex=1 min-height=0 overflow-y="auto" testId="list":
+                  row height=900 flex-shrink=0:
+                    text "Earlier"
+                  button height=44 flex-shrink=0 press=bumpBadge testId="last":
+                    text "Last""#);
+        let plan = contract::compile(&app).unwrap();
+        let mut session = Session::boot(
+            &plan.encode(),
+            1,
+            viewport(),
+            SafeAreaInsets::default(),
+            FixedMeasure,
+        )
+        .unwrap();
+        let mut scene = crate::wire::Mirror::default();
+        scene.apply(&session.take_and_acknowledge_delta().unwrap());
+        let [tabs, list, last] =
+            ["tabs", "list", "last"].map(|name| scene.by_test_id(name).unwrap());
+        for in_flow in [true, false] {
+            for (width, height) in [(390., 764.), (844., 194.), (390., 516.)] {
+                let bar = &scene.nodes[&tabs];
+                assert_ne!(bar.flags & exact_android::FLAG_TAB_BAR, 0);
+                assert_eq!(bar.flags & exact_android::FLAG_TAB_SLOT != 0, in_flow);
+                let slot = if in_flow { bar.frame[3] } else { 0. };
+                let page = Viewport {
+                    width,
+                    height: height + slot,
+                    ..viewport()
+                };
+                session.resize(page, SafeAreaInsets::default(), scene.revision + 1);
+                scene.apply(&session.take_and_acknowledge_delta().unwrap());
+                let port = &scene.nodes[&list];
+                let end = scene.nodes[&last].frame;
+                let offset = port.content_height - port.frame[3];
+                assert!(offset > 0. && end[3] == 44.);
+                assert_eq!(port.frame[1] + end[1] + end[3] - offset, height);
+            }
+            assert!(session.press(
+                scene.revision,
+                last,
+                scene.nodes[&last].generation,
+                scene.revision + 1
+            ));
+            scene.apply(&session.take_and_acknowledge_delta().unwrap());
+        }
+    }
+
     fn find_by_text(session: &Session, label: &str) -> (u32, u32) {
         // Use live `reading_order()` so we locate the button inside the currently active tab!
         for id in session.snapshot().reading_order() {

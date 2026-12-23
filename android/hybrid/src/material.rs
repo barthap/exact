@@ -8,13 +8,20 @@ use exact_scene::{ColourScope, Revision, ScopeAccent, ScopeScheme, Table};
 use std::collections::{BTreeSet, HashMap};
 
 /// Item selection affects paint. A supported native bar also changes geometry.
-pub(crate) fn tab_changes(rev: &exact_scene::Revision, mut mark: impl FnMut(u32, u8)) {
+pub(crate) fn tab_changes(
+    rev: &exact_scene::Revision,
+    _snapshot: &exact_scene::Snapshot,
+    mut mark: impl FnMut(u32, u8),
+) {
     if !crate::core_engine::TABS {
         return;
     }
     #[cfg(feature = "material-tabs")]
-    for row in &rev.tab_bars {
-        mark(row.node, crate::delta::MASK_GEOM);
+    if !rev.nodes.is_empty() || !rev.tab_bars.is_empty() {
+        // A wrapper can leave flow without moving the bar itself.
+        for (bar, _) in _snapshot.rows::<exact_scene::TabBar>().values() {
+            mark(bar.node, crate::delta::MASK_GEOM);
+        }
     }
     for row in &rev.tab_bar_items {
         mark(row.node, crate::delta::MASK_PAINT);
@@ -22,17 +29,26 @@ pub(crate) fn tab_changes(rev: &exact_scene::Revision, mut mark: impl FnMut(u32,
 }
 
 #[cfg(feature = "material-tabs")]
-pub(crate) fn tab_flags(snapshot: &Snapshot, id: u32, flags: u32) -> u32 {
+pub(crate) fn tab_flags(
+    engine: &crate::core_engine::CoreEngine,
+    snapshot: &Snapshot,
+    id: u32,
+    flags: u32,
+) -> u32 {
     if !crate::core_engine::TABS {
         return flags;
     }
-    if snapshot
-        .row::<exact_scene::TabBar>(id)
-        .is_some_and(|(bar, _)| bar.hidden == 0 && bar.accessory == 0)
-    {
-        flags | crate::FLAG_TAB_BAR
+    let Some((bar, _)) = snapshot.row::<exact_scene::TabBar>(id) else {
+        return flags & !crate::FLAG_TAB_BAR;
+    };
+    if bar.hidden != 0 || bar.accessory != 0 {
+        return flags & !crate::FLAG_TAB_BAR;
+    }
+    let flags = flags | crate::FLAG_TAB_BAR;
+    if engine.tab_bar_in_flow(bar) {
+        flags | crate::FLAG_TAB_SLOT
     } else {
-        flags & !crate::FLAG_TAB_BAR
+        flags & !crate::FLAG_TAB_SLOT
     }
 }
 

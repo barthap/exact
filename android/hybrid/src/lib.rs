@@ -97,6 +97,10 @@ const _: () = assert!(
 pub const FLAG_TAB_BAR: u32 = exact_scene::flag::NATIVEHOVER;
 const _: () = assert!(FLAG_TAB_BAR == 1 << 15);
 
+/// A tab list has no field editor. This bit marks space already taken by the row.
+pub const FLAG_TAB_SLOT: u32 = exact_scene::flag::FIELDEDITABLE;
+const _: () = assert!(FLAG_TAB_SLOT == 1 << 8);
+
 /// Wire flag bit (`1 << 17`, repurposing `AUTHOREDINERT`, which travels in `inert: u8`)
 /// forwarding `exact_scene::flag::FIELDBARE` onto Android `SceneNode.flags`.
 pub const FLAG_FIELD_BARE: u32 = 1 << 17;

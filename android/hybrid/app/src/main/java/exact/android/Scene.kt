@@ -35,6 +35,7 @@ const val FLAG_FIELD_INPUT = 1 shl 10
 const val FLAG_FIELD_CHANGE = 1 shl 11
 const val FLAG_FIELD_FOCUS = 1 shl 12
 const val FLAG_FIELD_BLUR = 1 shl 13
+const val FLAG_TAB_SLOT = 1 shl 8
 const val FLAG_TAB_BAR = 1 shl 15
 const val FLAG_FIELD_SUBMIT = 1 shl 16
 const val FLAG_FIELD_BARE = 1 shl 17

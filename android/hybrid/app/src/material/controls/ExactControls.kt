@@ -50,7 +50,8 @@ internal class ExactControls(
     }
 
     private fun deliverInsets() {
-        val local = window?.inset(0, 0, 0, height - page.bottom) ?: return
+        // The IME overlaps the full native bar, including any shared row space.
+        val local = window?.inset(0, 0, 0, tabs.view?.measuredHeight ?: 0) ?: return
         if (delivered != local) {
             delivered = local
             page.dispatchApplyWindowInsets(local)

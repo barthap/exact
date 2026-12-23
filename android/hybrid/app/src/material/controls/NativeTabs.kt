@@ -17,6 +17,7 @@ import androidx.core.view.ViewCompat
 import com.google.android.material.R as Material
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.navigation.NavigationBarView
+import kotlin.math.roundToInt
 
 /** The engine selects a root tab bar. Local tab lists and accessories keep their canvas layout. */
 internal class NativeTabs(
@@ -160,6 +161,14 @@ internal class NativeTabs(
     private var surface = 0
 
     private fun update(bar: BottomNavigationView, next: List<Face>, row: SceneNode) {
+        // Let the hidden in-flow row occupy the same space as its replacement.
+        val slot = if (row.flags and FLAG_TAB_SLOT != 0) row.height else 0f
+        val margin = -(slot * bar.resources.displayMetrics.density).roundToInt()
+        val layout = bar.layoutParams as LinearLayout.LayoutParams
+        if (layout.topMargin != margin) {
+            layout.topMargin = margin
+            bar.requestLayout()
+        }
         if (bar.contentDescription != row.label) bar.contentDescription = row.label
         if (next == faces && surface == row.bgColor) return
         val selected = next.indexOfFirst { it.selected }

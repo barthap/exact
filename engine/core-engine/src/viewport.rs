@@ -165,6 +165,33 @@ where
         })
     }
 
+    /// An absolutely positioned tab list or wrapper takes no height from the outlet.
+    pub fn tab_bar_in_flow(&self, bar: &exact_scene::TabBar) -> bool {
+        let Some(session) = self.session.as_ref() else {
+            return false;
+        };
+        let reader = session.reader();
+        let scene = self.view.scene.snapshot();
+        let mut node = bar.node;
+        while node != bar.outlet {
+            let Some(slot) = self.view.numbers.resolve(&reader, node) else {
+                return false;
+            };
+            if session
+                .core()
+                .computed_style(slot)
+                .is_none_or(|s| s.position == 2)
+            {
+                return false;
+            }
+            let Some(parent) = scene.parent(node) else {
+                return false;
+            };
+            node = parent;
+        }
+        true
+    }
+
     fn published_scroll(&self, revision: u64, node: u32) -> Option<exact_core::SlotId> {
         if self.view.status.dirty() || self.view.status.recovering() || revision == 0 {
             return None;
