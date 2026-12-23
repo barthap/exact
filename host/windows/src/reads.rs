@@ -67,16 +67,6 @@ fn web_pictures<C: Sources>(_plan: &Plan, _calls: &C) -> bool {
     false
 }
 
-/// The loose player has no data provider. It can sample a split from its own window.
-pub(crate) fn split_only(plan: &Plan) -> bool {
-    let [source] = &*plan.sources else {
-        return false;
-    };
-    plan.mutations.is_empty()
-        && plan.split_source(source.name)
-        && plan.resources.iter().all(|r| r.source == source.name)
-}
-
 /// Whether the window can run without a network worker or its wake.
 pub(crate) fn offline<C: Sources>(plan: &Plan, calls: &C) -> bool {
     plan.fetches.is_empty() && !web_pictures(plan, calls)

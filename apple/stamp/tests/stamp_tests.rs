@@ -444,7 +444,7 @@ fn loaded_scroll_policies_require_a_capable_template() {
 }
 
 #[test]
-fn development_hosts_select_split_reads_and_refuse_unlinked_features() {
+fn development_hosts_refuse_unlinked_features() {
     let app = TempDir::new().unwrap();
     write_hello_app(
         app.path(),
@@ -469,7 +469,11 @@ fn development_hosts_select_split_reads_and_refuse_unlinked_features() {
         )
         .unwrap();
         let split = classify(&request).unwrap();
-        assert!(split.stampable, "{sdk:?} {:?}", split.native_reasons);
+        assert!(!split.stampable, "{sdk:?}");
+        assert!(split
+            .native_reasons
+            .iter()
+            .any(|r| r.kind == "split_reader_unlinked" && r.detail.contains("splitCollapsed")));
         for (start, extra, refusal) in [
             ("start", "", None),
             ("end", "", Some("list_placement_unlinked")),

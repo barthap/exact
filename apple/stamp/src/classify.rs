@@ -650,6 +650,13 @@ pub fn unlinked_list_placement(plan: &Plan) -> Option<(&'static str, &'static st
     ))
 }
 
+pub fn unlinked_split_reader(plan: &Plan) -> Option<(&'static str, &'static str)> {
+    plan.reads_split().then_some((
+        "splitCollapsed",
+        "To use splitCollapsed, build a standalone UIKit app with the split presenter.",
+    ))
+}
+
 pub fn unlinked_audio(plan: &Plan) -> Option<(&'static str, &'static str)> {
     exact_core_plan::native_tables::uses_audio(plan).then_some((
         "node.Audio",
@@ -745,6 +752,7 @@ fn classify_plan(
         ("delivery_check_unlinked", unlinked_delivery(plan)),
         ("audio_unlinked", unlinked_audio(plan)),
         ("list_placement_unlinked", unlinked_list_placement(plan)),
+        ("split_reader_unlinked", unlinked_split_reader(plan)),
         ("orientationlock_unlinked", unlinked_orientationlock(plan)),
         ("wakelock_unlinked", unlinked_wakelock(plan)),
     ] {

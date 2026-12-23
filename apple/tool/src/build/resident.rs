@@ -328,16 +328,17 @@ fn inspect(
             admission.push(error, located(node.0 as usize, &message));
         }
     }
-    let command = sharing::command_refusal(plan, !canvas.drawers.is_empty(), false);
-    let placement = exact_apple_stamp::classify::unlinked_list_placement(plan);
-    let wake = exact_apple_stamp::classify::unlinked_wakelock(plan);
-    let audio = exact_apple_stamp::classify::unlinked_audio(plan);
-    let orientation = exact_apple_stamp::classify::unlinked_orientationlock(plan);
-    let delivery = exact_apple_stamp::classify::unlinked_delivery(plan);
-    for (_, message) in [command, placement, wake, orientation, audio, delivery]
-        .into_iter()
-        .flatten()
-    {
+    use exact_apple_stamp::classify;
+    let checks = [
+        sharing::command_refusal(plan, !canvas.drawers.is_empty(), false),
+        classify::unlinked_list_placement(plan),
+        classify::unlinked_wakelock(plan),
+        classify::unlinked_audio(plan),
+        classify::unlinked_orientationlock(plan),
+        classify::unlinked_delivery(plan),
+        classify::unlinked_split_reader(plan),
+    ];
+    for (_, message) in checks.into_iter().flatten() {
         admission.push(message.into(), message.into());
     }
     if swift_hooks::needs_gesture_bridge(plan) {

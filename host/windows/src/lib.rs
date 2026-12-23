@@ -541,7 +541,10 @@ impl Program {
         let mut links = LINKS;
         if !C::NAMES.is_empty() || !offline {
             links = exact_core_link::dynamic_window(StyleColumn::Neutral, pictures);
-        } else if reads::split_only(&plan) {
+        } else if plan.mutations.is_empty()
+            && matches!(&*plan.sources, [s] if plan.split_source(s.name)
+                && plan.resources.iter().all(|r| r.source == s.name))
+        {
             links.data = Some(&const { exact_core_plan::READS.with_split_reads() });
         }
         #[cfg(feature = "copy-text")]
@@ -631,11 +634,7 @@ impl Program {
         } else {
             links
         };
-        let admission = if links.data.is_none() {
-            links.admit_selected::<false>(&plan)?
-        } else {
-            links.admit_selected::<true>(&plan)?
-        };
+        let admission = links.admit(&plan)?;
         #[cfg(feature = "fields")]
         if C::INPUTS != 0 {
             field::admit::inputs(&plan, C::INPUTS, C::FIND_KEYS)?;

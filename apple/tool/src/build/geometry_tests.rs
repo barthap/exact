@@ -861,7 +861,25 @@ component App:
             .unwrap();
         assert!(err.to_string().contains("splitCollapsed"), "{err}");
     }
-    let plain = contract::compile(&source.replace(query, "true")).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path();
+    std::fs::write(
+        app.join("app.json"),
+        r#"{"app":{"id":"com.example.inbox","name":"Inbox"}}"#,
+    )
+    .unwrap();
+    let preflight = |src: &str| {
+        std::fs::write(app.join("app.contract"), src).unwrap();
+        crate::build::resident::Resident::preflight("inbox", app)
+    };
+    let nonreader = source.replace(query, "true");
+    preflight(&nonreader).unwrap();
+    let err = preflight(source).unwrap_err().to_string();
+    assert!(
+        err.contains("splitCollapsed") && err.contains("standalone"),
+        "{err}"
+    );
+    let plain = contract::compile(&nonreader).unwrap();
     let reader = contract::compile(source).unwrap();
     let plan = Plan::decode(&reader.encode()).unwrap();
     assert!(plain.resources.is_empty());
