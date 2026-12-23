@@ -10,9 +10,9 @@ final class Snapshot {
   var options: [UInt32] = [2, 3]
   var disabled: Set<UInt32> = [2]
   var values: [UInt32: String] = [2: "l", 3: "p"]
-  var portraitTitle = "Portrait"
+  var titles: [UInt32: String] = [2: "Landscape", 3: "Portrait"]
   func children(_ id: UInt32) -> [UInt32] { options }
-  func text(_ id: UInt32) -> String { id == 1 ? value : id == 2 ? "Landscape" : portraitTitle }
+  func text(_ id: UInt32) -> String { id == 1 ? value : titles[id]! }
   func name(_ id: UInt32) -> String { values[id] ?? "" }
   func font(_ id: UInt32) -> Float? { size }
   func node(_ id: UInt32) -> ExactSceneNode? {
@@ -33,9 +33,16 @@ final class SessionView: UIView {
   var views: [UInt32: UIView] = [:]
   var snapshot: Snapshot?
   var choices: [String] = []
-  func deliverSelectValue(_ id: UInt32, _ value: String) {
+  var queued = true
+  var posted: ((Bool) -> Void)?
+  func deliverSelectValue(_ id: UInt32, _ value: String) -> Bool {
     precondition(id == 1)
+    if !queued { return false }
     choices.append(value)
+    return true
+  }
+  func runPosted(shown: Bool, completion: @escaping (Bool) -> Void) {
+    posted = completion
   }
   func packedControlColour(_ light: UInt32, _ dark: UInt32) -> UIColor { .purple }
 }
@@ -206,14 +213,14 @@ struct Probe {
     precondition(button.currentTitle == "Landscape", "all options are disabled")
     scene.disabled = []
     scene.values[3] = ""
-    scene.portraitTitle = ""
+    scene.titles[3] = ""
     sync()
     precondition(button.menu?.children.count == 2)
     button.sendAction(button.menu!.children[1] as! UIAction)
     precondition(host.choices == ["p", "", "Portrait", ""])
 
     let decomposed = "\u{304b}\u{3099}"
-    scene.portraitTitle = "Portrait"
+    scene.titles[3] = "Portrait"
     scene.values = [2: "\u{304c}", 3: decomposed]
     scene.value = decomposed
     sync()
@@ -221,5 +228,54 @@ struct Probe {
     precondition(button.currentTitle == "Portrait" && selected.state == .on)
     button.sendAction(selected)
     precondition(host.choices.last!.utf8.elementsEqual(decomposed.utf8))
+    controlledSelection()
+  }
+
+  static func controlledSelection() {
+    let host = SessionView()
+    let button = SceneSelect(type: .system)
+    let scene = Snapshot()
+    scene.value = "apple"
+    scene.options = [2, 3, 4]
+    scene.disabled = []
+    scene.titles = [2: "Apple", 3: "Pear", 4: "Other"]
+    scene.values = [2: "apple", 3: "pear", 4: "other"]
+    host.snapshot = scene
+    host.views[1] = button
+    host.syncSelectFace(1)
+    func pick(_ title: String) {
+      host.posted = nil
+      let actions = button.menu!.children.compactMap { $0 as? UIAction }
+      button.sendAction(actions.first { $0.title == title }!)
+    }
+    func check(_ title: String, _ choices: [String]) {
+      let checked = button.menu!.selectedElements.map(\.title)
+      precondition(
+        button.currentTitle == title && checked == [title],
+        "expected \(title), got \(button.currentTitle ?? "-"), checked \(checked)")
+      precondition(host.choices == choices)
+    }
+    pick("Other")
+    host.posted?(false)
+    check("Apple", ["other"])
+    pick("Other")
+    host.posted?(true)
+    check("Apple", ["other", "other"])
+    pick("Pear")
+    scene.value = "pear"
+    host.syncSelectFace(1)
+    let replacement = button.menu
+    host.posted?(true)
+    precondition(button.menu === replacement)
+    check("Pear", ["other", "other", "pear"])
+    host.queued = false
+    pick("Other")
+    precondition(host.posted == nil)
+    var drained = false
+    DispatchQueue.main.async { drained = true }
+    let limit = Date(timeIntervalSinceNow: 5)
+    while !drained && Date() < limit { _ = RunLoop.main.run(mode: .default, before: limit) }
+    precondition(drained)
+    check("Pear", ["other", "other", "pear"])
   }
 }

@@ -91,14 +91,36 @@ impl SwiftHooks {
 "#];
         }
         if self.select_control {
-            let deliver = if self.captured_shown || self.canvas_field_events {
-                "guard let shown = snapshot.shown(target) else { return }; var t = shown.target; var queued = false; let ok = Array(value.utf8).withUnsafeBufferPointer { exact_session_text(session, &t, shown.authority.raw, $0.baseAddress, $0.count, &queued) }; if !ok { refuse(sessionError()) }; if queued { runPosted(shown: true) }"
+            let post = if self.captured_shown || self.canvas_field_events {
+                r"guard let shown = snapshot.shown(target) else { return false }
+    var t = shown.target
+    var queued = false
+    let ok = Array(value.utf8).withUnsafeBufferPointer {
+      exact_session_text(session, &t, shown.authority.raw, $0.baseAddress, $0.count, &queued)
+    }
+    if !ok { refuse(sessionError()) }
+    return queued"
             } else {
-                "var t = target; let ok = Array(value.utf8).withUnsafeBufferPointer { exact_session_text(session, &t, $0.baseAddress, $0.count) }; if !ok { refuse(sessionError()) }; runPosted()"
+                r"var t = target
+    let ok = Array(value.utf8).withUnsafeBufferPointer {
+      exact_session_text(session, &t, $0.baseAddress, $0.count)
+    }
+    if !ok { refuse(sessionError()) }
+    return ok"
             };
             let _ = writeln!(
                 out,
-                "@MainActor @inline(__always) func resetRecycledSelectHook(_ view: SessionView, _ child: UIView) {{ view.resetRecycledSelect(child) }}\n                 extension SessionView {{ func deliverSelectValue(_ id: UInt32, _ value: String) {{ guard let session, let snapshot, let n = snapshot.node(id), !snapshot.inert(n.node), n.flags & SceneFlag.disabled == 0 else {{ return }}; let target = ExactSceneTarget(revision: snapshot.header.revision, node: n.node, generation: n.generation); {deliver} }} }}"
+                r"@MainActor @inline(__always) func resetRecycledSelectHook(_ view: SessionView, _ child: UIView) {{
+  view.resetRecycledSelect(child)
+}}
+extension SessionView {{
+  func deliverSelectValue(_ id: UInt32, _ value: String) -> Bool {{
+    guard let session, let snapshot, let n = snapshot.node(id), !snapshot.inert(n.node),
+      n.flags & SceneFlag.disabled == 0 else {{ return false }}
+    let target = ExactSceneTarget(revision: snapshot.header.revision, node: n.node, generation: n.generation)
+    {post}
+  }}
+}}"
             );
         }
         enum Face {

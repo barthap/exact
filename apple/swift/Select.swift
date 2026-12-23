@@ -1,6 +1,6 @@
 import UIKit
 
-/// UIKit owns the pop-up indicator, selection and menu transition.
+/// UIKit owns the pop-up indicator and menu transition. The scene owns the selection.
 final class SceneSelect: UIButton {
   weak var host: SessionView?
   fileprivate var faceDirection: UIUserInterfaceLayoutDirection?
@@ -48,7 +48,16 @@ extension SessionView {
           button.isEnabled, let menu = button.menu,
           menu.children.contains(where: { ($0 as? UIAction)?.identifier == action.identifier })
         else { return }
-        self.deliverSelectValue(id, option.value)
+        // UIKit selects the action even when the app keeps the previous value.
+        let reconcile = { [weak self] in
+          guard let self, (self.views[id] as? SceneSelect)?.menu === menu else { return }
+          self.syncSelectFace(id)
+        }
+        if self.deliverSelectValue(id, option.value) {
+          self.runPosted(shown: true) { _ in reconcile() }
+        } else {
+          DispatchQueue.main.async(execute: reconcile)
+        }
       }
     }
     select.semanticContentAttribute =

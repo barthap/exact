@@ -27,7 +27,7 @@ func postMacControlValue(
 
 class MacFormView: NSView, MacFormControl {
   private(set) var nodeId: UInt32
-  private weak var host: SessionView?
+  fileprivate weak var host: SessionView?
   let control: NSControl
   private var syncing = false
   private var lastAx: (String, String)?
@@ -153,7 +153,10 @@ final class SceneSelectView: MacFormView {
         popup.menu?.addItem(item)
       }
     }
-    let value = snapshot.text(nodeId)
+    updateSelection(snapshot.text(nodeId))
+  }
+
+  private func updateSelection(_ value: String) {
     if let index = choices.firstIndex(where: { $0.hasValue(value) })
       ?? choices.firstIndex(where: { $0.enabled }) ?? choices.indices.first,
       popup.indexOfSelectedItem != index
@@ -175,6 +178,9 @@ final class SceneSelectView: MacFormView {
     let index = popup.indexOfSelectedItem
     guard popup.isEnabled, choices.indices.contains(index), choices[index].enabled else { return }
     send(choices[index].value)
+    // A refused pick may leave the pop-up out of the revision entirely.
+    guard let host, host.views[nodeId] === self, let scene = host.snapshot else { return }
+    updateSelection(scene.text(nodeId))
   }
 }
 
