@@ -25,14 +25,13 @@ type Summary = {
 }
 
 type Rectangle = { row: number, col: number, height: number, width: number }
-type Group = {
-  keys: Rectangle, amounts: Rectangle, op: string | undefined, target: number | string,
-  count: number, total: number,
-}
+type Filter = { keys: Rectangle, op: string | undefined, target: number | string }
+type Group = { filters: Filter[], amounts: Rectangle, count: number, total: number }
 type Summaries = {
   ranges: Map<number, Summary>,
   counts?: Group,
   amounts?: Group,
+  lookup?: { keys: Rectangle, scanned: number, first: Map<number | string, number> },
 }
 
 // Shift the decimal point in the shortest spelling. Multiplying by a
@@ -67,6 +66,12 @@ function compare(left: number, op: string | undefined, right: number): boolean {
   return left !== right
 }
 
+function numeric(value: number | string): number {
+  if (typeof value === "number") return value
+  if (value === "") return 0
+  throw "#VALUE!"
+}
+
 function formula(
   source: string,
   rows: number,
@@ -75,7 +80,7 @@ function formula(
   summaries: Summaries | undefined,
 ): number {
   const text = source.toUpperCase()
-  const conditional = text.includes("IF(")
+  const conditional = text.includes("IF(") || text.includes("IFS(") || text.includes("XLOOKUP(")
   let pos = 1
   function take(token: string): boolean {
     while (text.charAt(pos) === " ") pos++
@@ -123,15 +128,50 @@ function formula(
     const cell = address(evaluate)
     return evaluate ? read(cell[0], cell[1]) : 0
   }
-  function grouped(kind: "count" | "sum" | "average", evaluate: boolean): number {
+  function lookup(depth: number, evaluate: boolean): number {
+    const key = criterion(evaluate)
+    if (!take(",")) throw "#ERROR!"
+    const keys = range(evaluate)
+    if (!take(",")) throw "#ERROR!"
+    const values = range(evaluate)
+    let found: number | undefined
+    if (evaluate) {
+      if (keys.height < 1 || keys.width < 1 || (keys.height > 1 && keys.width > 1) ||
+          keys.height !== values.height || keys.width !== values.width) throw "#REF!"
+      const target = typeof key === "string" ? key.trim().toUpperCase() : key
+      let index = summaries?.lookup
+      if (!index || index.keys.row !== keys.row || index.keys.col !== keys.col ||
+          index.keys.width !== keys.width || index.keys.height !== keys.height) {
+        index = { keys, scanned: 0, first: new Map<number | string, number>() }
+        if (summaries) summaries.lookup = index
+      }
+      // Stop at the first match. A later key can contain a failing formula.
+      const vertical = keys.width === 1
+      let offset = index.first.get(target)
+      while (offset === undefined && index.scanned < keys.height * keys.width) {
+        const i = index.scanned
+        const value = read(keys.row + (vertical ? i : 0), keys.col + (vertical ? 0 : i))
+        const label = typeof value === "string" ? value.toUpperCase() : value
+        if (!index.first.has(label)) index.first.set(label, i)
+        index.scanned++
+        if (label === target) offset = i
+      }
+      if (offset !== undefined) {
+        found = numeric(read(values.row + (vertical ? offset : 0), values.col + (vertical ? 0 : offset)))
+      }
+    }
+    const fallback = take(",") ? expression(depth, evaluate && found === undefined) : undefined
+    if (!take(")")) throw "#ERROR!"
+    if (!evaluate) return 0
+    if (found !== undefined) return found
+    if (fallback !== undefined) return fallback
+    throw "#N/A"
+  }
+  function filter(evaluate: boolean): Filter {
     const keys = range(evaluate)
     if (!take(",")) throw "#ERROR!"
     let target = criterion(evaluate)
-    const amounts = kind !== "count" && take(",") ? range(evaluate) : keys
-    if (!take(")")) throw "#ERROR!"
-    if (!evaluate) return 0
-    if (keys.height < 1 || keys.width < 1 ||
-        keys.height !== amounts.height || keys.width !== amounts.width) throw "#REF!"
+    if (!evaluate) return { keys, target, op: undefined }
     let op: string | undefined
     if (typeof target === "string") {
       const label = target.trim().toUpperCase()
@@ -142,35 +182,55 @@ function formula(
       else target = label
     }
     if (typeof target === "number" && !Number.isFinite(target)) throw "#NUM!"
+    return { keys, target, op }
+  }
+  function grouped(kind: "count" | "sum" | "average", evaluate: boolean, multiple = false): number {
+    const leading = multiple && kind !== "count" ? range(evaluate) : undefined
+    if (leading && !take(",")) throw "#ERROR!"
+    const first = filter(evaluate)
+    const filters = [first]
+    while (multiple && take(",")) filters.push(filter(evaluate))
+    const amounts = leading ?? (!multiple && kind !== "count" && take(",") ? range(evaluate) : first.keys)
+    if (!take(")")) throw "#ERROR!"
+    if (!evaluate) return 0
+    if (amounts.height < 1 || amounts.width < 1 ||
+        filters.some(({ keys }) => keys.height !== amounts.height || keys.width !== amounts.width)) throw "#REF!"
     // COUNTIF counts matching labels too. SUMIF and AVERAGEIF share
     // the sum and count of numeric amounts, in the original row order.
     const saved = kind === "count" ? summaries?.counts : summaries?.amounts
-    const prefix = saved && saved.op === op && saved.target === target &&
-      saved.keys.row === keys.row && saved.keys.col === keys.col &&
-      saved.keys.width === keys.width && saved.keys.height <= keys.height &&
-      saved.amounts.row === amounts.row && saved.amounts.col === amounts.col ? saved : undefined
+    const prefix = saved && saved.amounts.row === amounts.row && saved.amounts.col === amounts.col &&
+      saved.amounts.width === amounts.width && saved.amounts.height <= amounts.height &&
+      saved.filters.length === filters.length && filters.every(({ keys, op, target }, i) => {
+        const prior = saved.filters.at(i)!
+        return prior.op === op && prior.target === target && prior.keys.row === keys.row && prior.keys.col === keys.col
+      }) ? saved : undefined
     let total = prefix?.total ?? 0
     let count = prefix?.count ?? 0
-    for (let r = prefix?.keys.height ?? 0; r < keys.height; r++) {
-      for (let c = 0; c < keys.width; c++) {
-        const key = read(keys.row + r, keys.col + c)
-        const match = typeof target === "number"
-          ? typeof key === "number" && compare(key, op || "=", target)
-          : typeof key === "string" && key.toUpperCase() === target
+    for (let r = prefix?.amounts.height ?? 0; r < amounts.height; r++) {
+      for (let c = 0; c < amounts.width; c++) {
+        let match = true
+        let key: number | string = ""
+        for (const { keys, op, target } of filters) {
+          key = read(keys.row + r, keys.col + c)
+          match = typeof target === "number"
+            ? typeof key === "number" && compare(key, op || "=", target)
+            : typeof key === "string" && key.toUpperCase() === target
+          if (!match) break
+        }
         if (!match) continue
         if (kind === "count") {
           count++
           continue
         }
-        const amount = amounts === keys ? key : read(amounts.row + r, amounts.col + c)
+        const amount = amounts === first.keys ? key : read(amounts.row + r, amounts.col + c)
         if (typeof amount === "number") {
           total += amount
           count++
         }
       }
     }
-    if (summaries && prefix?.keys.height !== keys.height) {
-      const group = { keys, amounts, target, op, total, count }
+    if (summaries && prefix?.amounts.height !== amounts.height) {
+      const group = { filters, amounts, total, count }
       if (kind === "count") summaries.counts = group
       else summaries.amounts = group
     }
@@ -207,6 +267,7 @@ function formula(
       if (!take(")")) throw "#ERROR!"
       return result
     }
+    if (conditional && take("XLOOKUP(")) return lookup(depth + 1, evaluate)
     if (conditional && take("IF(")) {
       const matches = condition(depth + 1, evaluate)
       if (!take(",")) throw "#ERROR!"
@@ -223,6 +284,9 @@ function formula(
       if (!take(")")) throw "#ERROR!"
       return evaluate ? round(value, places) : 0
     }
+    if (conditional && take("COUNTIFS(")) return grouped("count", evaluate, true)
+    if (conditional && take("SUMIFS(")) return grouped("sum", evaluate, true)
+    if (conditional && take("AVERAGEIFS(")) return grouped("average", evaluate, true)
     if (conditional && take("COUNTIF(")) return grouped("count", evaluate)
     if (conditional && take("SUMIF(")) return grouped("sum", evaluate)
     if (conditional && take("AVERAGEIF(")) return grouped("average", evaluate)
@@ -267,11 +331,7 @@ function formula(
     }
     if (text.charAt(pos) === "$" || (text.charAt(pos) >= "A" && text.charAt(pos) <= "Z")) {
       const ref = address(evaluate)
-      if (!evaluate) return 0
-      const value = read(ref[0], ref[1])
-      if (typeof value === "number") return value
-      if (value === "") return 0
-      throw "#VALUE!"
+      return evaluate ? numeric(read(ref[0], ref[1])) : 0
     }
     const first = pos
     while (pos < text.length && "0123456789.".includes(text.charAt(pos))) pos++

@@ -1,14 +1,68 @@
 //! Observation recording and chunk-shared incremental patching for `simple_inline` flex.
 use super::solve_simple_flex;
 use super::support::{
-    all_zero_edges, needs_general_sizing, prebuilt_info, resolve_border_axis, ContainerMetrics,
-    PrebuiltGuard, SimpleItem,
+    all_zero_edges, height_sets_width, needs_general_sizing, prebuilt_info, resolve_border_axis,
+    ContainerMetrics, PrebuiltGuard, SimpleItem,
 };
 use crate::geometry::*;
 #[cfg(exact_core_no_std)]
 #[allow(unused_imports)]
 use crate::no_std_prelude::*;
 use exact_layout::*;
+
+/// The item's layout in `child_space` from its container's previous layout or the cache.
+#[inline(never)]
+fn earlier_layout(
+    it: &mut SimpleItem,
+    idx: usize,
+    child_space: &ConstraintSpace,
+    prev: Option<FragmentId>,
+    ctx: &StepContext<'_>,
+    cold: &mut ColdContext<'_>,
+) -> Option<FragmentId> {
+    let ch = it.node;
+    let cached = cold.has_cache(ch);
+    if prev.is_none() && !cached {
+        return None;
+    }
+    let cinfo = ctx.tree.node_info(ch);
+    if !cold.has_patched(ch) {
+        if let Some(reused) = prev.and_then(|pf| {
+            ctx.arena.reuse_child_if_matches(
+                pf,
+                idx,
+                ch,
+                cinfo.epoch,
+                child_space,
+                cinfo.deps,
+                cinfo.hints,
+            )
+        }) {
+            it.set_obs_reused_prev(true);
+            let taken = cold.prev_holds_taken;
+            cold.answers_taken += u32::from(taken);
+            it.set_holds_taken_answer(cold.answers_generally() && taken);
+            it.obs_serial = 0;
+            return Some(reused);
+        }
+    }
+    if !cached {
+        return None;
+    }
+    let found = cold.lookup_cached(
+        ctx.arena,
+        ch,
+        it.child_display.child_solver(),
+        child_space,
+        cinfo.deps,
+        cinfo.hints,
+        cinfo.epoch,
+    )?;
+    it.obs_serial = 0;
+    cold.answers_taken += 1;
+    it.set_holds_taken_answer(cold.answers_generally());
+    Some(found)
+}
 
 /// Resolve a nested container flex item: try `prev` verbatim reuse, then `TX` cache lookup,
 /// then synchronous cold-inline solve. Updates `it.obs_serial` and `it.obs_reused_prev`.
@@ -27,51 +81,18 @@ pub(super) fn resolve_flex_child_container(
     budget: &mut Budget,
     depth: u8,
 ) -> Option<FragmentId> {
-    let tree = ctx.tree;
     let ch = it.node;
     it.set_obs_reused_prev(false);
     if prev.is_some() || cold.has_caches() {
-        let cinfo = tree.node_info(ch);
-        if !cold.has_patched(ch) {
-            if let Some(reused) = prev.and_then(|pf| {
-                ctx.arena.reuse_child_if_matches(
-                    pf,
-                    idx,
-                    ch,
-                    cinfo.epoch,
-                    child_space,
-                    cinfo.deps,
-                    cinfo.hints,
-                )
-            }) {
-                it.set_obs_reused_prev(true);
-                let taken = cold.prev_holds_taken;
-                cold.answers_taken += u32::from(taken);
-                it.set_holds_taken_answer(cold.answers_generally() && taken);
-                it.obs_serial = 0;
-                return Some(reused);
-            }
-        }
-        let csolver = it.child_display.child_solver();
-        if let Some(cached) = cold.lookup_cached(
-            ctx.arena,
-            ch,
-            csolver,
-            child_space,
-            cinfo.deps,
-            cinfo.hints,
-            cinfo.epoch,
-        ) {
-            it.obs_serial = 0;
-            cold.answers_taken += 1;
-            it.set_holds_taken_answer(cold.answers_generally());
-            return Some(cached);
+        let earlier = earlier_layout(it, idx, child_space, prev, ctx, cold);
+        if earlier.is_some() {
+            return earlier;
         }
     }
     // Laid out again in a run that records nothing, the item reuses what its layout
     // earlier in the run can.
     let again = again.filter(|_| !cold.recording_obs());
-    if let Some(id) = again.filter(|_| it.holds_taken_answer()) {
+    if let Some(id) = again.filter(|_| cold.answers_generally()) {
         // Boxes above that are laid out again ask this again: without the answer, each
         // level would double the work.
         cold.keep_layout(ch, it.child_display.child_solver(), id);
@@ -232,7 +253,8 @@ pub(super) fn record_flex_child_obs(
     });
     main_ok |= intrinsic_main;
     // A container's fitted width comes from intrinsic widths this record cannot recheck.
-    let fitted_container = a == 1 && it.is_container() && !it.stretch() && !it.size[0].is_some();
+    let fitted_container =
+        a == 1 && it.is_container() && !(it.stretch() && single_line) && !it.size[0].is_some();
     let cross_ok = final_space.fixed[b].is_none()
         || (!fitted_container
             && (it.cross_known.is_some() || (single_line && c_inner[b].is_some())));
@@ -267,6 +289,7 @@ pub(super) fn auto_min_for_opt_base(
     max: [Option<U>; 2],
     cross_known: Option<U>,
     leaf_src: Option<&dyn MeasureLeaf>,
+    m: &ContainerMetrics,
     env: EnvRevision,
     ctx: &StepContext<'_>,
     cold: &mut ColdContext<'_>,
@@ -284,6 +307,9 @@ pub(super) fn auto_min_for_opt_base(
             .min(size[0].unwrap_or(U::MAX))
             .min(max[0].unwrap_or(U::MAX));
         return Some(((sugg - edges[0]).max(ZERO), None));
+    }
+    if height_sets_width(m, ctx, cold, ch) {
+        return None;
     }
     let min_w = crate::intrinsic::simple_min_content_width(ch, env, ctx, cold, budget, depth)?;
     let sugg = min_w
@@ -438,6 +464,7 @@ fn try_patch_prev_flex_inner(
     let c_inner0 = (target_w - c_edges[0]).max(ZERO);
     let item_basis = [Some(c_inner0), None];
     let m = ContainerMetrics {
+        node,
         a: usize::from(is_col),
         b: usize::from(!is_col),
         c_pad,
@@ -957,6 +984,9 @@ fn patch_row_wrap_flex(
             return None;
         }
         if cs.automatic_content_minimum(0) {
+            if height_sets_width(m, ctx, cold, ch) {
+                return None;
+            }
             let min_w =
                 crate::intrinsic::simple_min_content_width(ch, space.env, ctx, cold, budget, 4)?;
             if min_w > fb_w {
