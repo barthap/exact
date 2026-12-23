@@ -551,7 +551,10 @@ extension NSView {
   func acceptsPointerPress(at point: NSPoint) -> Bool { true }
 }
 
+func zoomMacPresentations(_ host: SessionView) {}
+
 final class SessionView: NSView {
+  var pageZoom = MacPageZoom()
   var geometryObservers: SessionView { self }
   func moved(_ host: SessionView, _ root: UInt32) {}
 
@@ -863,7 +866,7 @@ private func checkBoxLayerPixelParity() {
     contentRect: NSRect(x: 0, y: 0, width: 400, height: 200),
     styleMask: [.titled], backing: .buffered, defer: false)
   win.appearance = NSAppearance(named: .aqua)
-  let root = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
+  let root = SessionView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
   root.wantsLayer = true
   win.contentView = root
 
@@ -939,15 +942,20 @@ private func checkBoxLayerPixelParity() {
     box.needsDisplay = true
     assertMatchesFresh(box, paint: p, clip: nil, label: "\(name) unchanged redraw")
 
-    if name == "uniform-direct" {
+    if name == "uniform-direct" || name == "uniform-rounded" {
+      root.views[box.nodeId] = box
       let frame = box.frame
       let hit = box.expandedHitBounds
       for (zoom, width) in [(0.25, 4 / win.backingScaleFactor), (2, 1), (1, 1)] {
-        root.setBoundsSize(NSSize(width: root.frame.width / zoom, height: root.frame.height / zoom))
-        box.updateLayer()
-        precondition(box.layer?.borderWidth == width, "wrong border at zoom \(zoom)")
+        applyMacPageZoom(root, 74, UInt32(truncatingIfNeeded: zoom.bitPattern))
+        applyMacPageZoom(root, 75, UInt32(zoom.bitPattern >> 32))
+        box.displayIfNeeded()
+        CATransaction.flush()
+        let stroke = name == "uniform-direct" ? box.layer : box.fillLayer
+        precondition(stroke?.borderWidth == width, "wrong \(name) border at zoom \(zoom)")
         precondition(box.frame == frame && box.expandedHitBounds == hit)
       }
+      root.views[box.nodeId] = nil
     }
 
     // Width resize: unclipped uniform rounded reuses fillLayer; square per-side reuses edges.

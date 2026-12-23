@@ -239,7 +239,6 @@ fn appkit_hot_path_layer_placement_keys_and_scroll_extent_parity() {
     let focus = &host[host.find("  func acceptsMacEditor(").unwrap()
         ..host.find("  func deliverMacNodeFocus(").unwrap()];
     let text = include_str!("../swift/Text.swift");
-    let zoom = include_str!("../swift/PageZoom.swift");
     let appearance = &text[text.find("func macViewAppearance(").unwrap()..];
     let links = include_str!("../src/links_optional.rs");
     let alias = "typealias MacKeyListeners = MacProjectionIndex<UInt32>";
@@ -274,7 +273,7 @@ fn appkit_hot_path_layer_placement_keys_and_scroll_extent_parity() {
     std::fs::write(
         &source,
         [
-            &zoom[zoom.find("@MainActor func macRasterScale(").unwrap()..],
+            include_str!("../swift/PageZoom.swift"),
             include_str!("../swift/IdentifiedView.swift"),
             include_str!("../swift/Borders.swift"),
             include_str!("../swift/Controls.swift"),

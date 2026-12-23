@@ -334,6 +334,32 @@ private func checkAlphabeticEnd() {
   }
 }
 
+private final class BorderBox: SceneBoxView {
+  private(set) var updates = 0
+
+  override func updateLayer() {
+    updates += 1
+    super.updateLayer()
+  }
+
+  func displayBorder() {
+    displayIfNeeded()
+    // Complete the previous display before testing the next invalidation.
+    CATransaction.flush()
+  }
+}
+
+private func roundedBorder(_ width: Float, color: UInt32 = .max, radius: Float = 8)
+  -> ExactScenePaint
+{
+  ExactScenePaint(
+    top: width, right: width, bottom: width, left: width,
+    top_light: color, right_light: color, bottom_light: color, left_light: color,
+    top_dark: color, right_dark: color, bottom_dark: color, left_dark: color,
+    top_left_x: radius, top_left_y: radius, top_right_x: radius, top_right_y: radius,
+    bottom_right_x: radius, bottom_right_y: radius, bottom_left_x: radius, bottom_left_y: radius)
+}
+
 @MainActor
 private func checkIdleLayerParity() {
   _ = NSApplication.shared
@@ -409,14 +435,11 @@ private func checkIdleLayerParity() {
   ) { _, _, _ in nil }
   panel.addSubview(icon)
 
-  let box = SceneBoxView(nodeId: 3, frame: NSRect(x: 0, y: 120, width: 120, height: 32))
-  let emptyRounded = ExactScenePaint(
-    top_left_x: 8, top_left_y: 8, top_right_x: 8, top_right_y: 8,
-    bottom_right_x: 8, bottom_right_y: 8, bottom_left_x: 8, bottom_left_y: 8)
+  let box = BorderBox(nodeId: 3, frame: NSRect(x: 0, y: 120, width: 120, height: 32))
+  let emptyRounded = roundedBorder(0, color: 0)
   box.paint = emptyRounded
   panel.addSubview(box)
   let backing = box.layer!
-  backing.masksToBounds = false
   box.updateLayer()
   precondition(
     backing.sublayers?.isEmpty != false && backing.borderWidth == 0,
@@ -448,24 +471,51 @@ private func checkIdleLayerParity() {
   overhang.removeFromSuperview()
   host.font = font
 
-  box.paint = ExactScenePaint(
-    top: 0.5, right: 0.5, bottom: 0.5, left: 0.5,
-    top_light: .max, right_light: .max, bottom_light: .max, left_light: .max,
-    top_dark: .max, right_dark: .max, bottom_dark: .max, left_dark: .max,
-    top_left_x: 8, top_left_y: 8, top_right_x: 8, top_right_y: 8,
-    bottom_right_x: 8, bottom_right_y: 8, bottom_left_x: 8, bottom_left_y: 8)
-  box.applyClip(ExactSceneClipRect(width: 120, height: 32))
-  box.needsDisplay = true
-  for scale: CGFloat in [2, 1] {
-    window.scale = scale
-    box.viewDidChangeBackingProperties()
-    box.displayIfNeeded()
-    // Finish the pending display so only a new request can repaint the next scale.
-    CATransaction.flush()
-    precondition(backing.borderWidth == 1 / scale, "stale backing border at \(scale)×")
+  box.paint = roundedBorder(0.5)
+  for clipped in [true, false] {
+    box.applyClip(clipped ? ExactSceneClipRect(width: 120, height: 32) : nil)
+    box.needsDisplay = true
+    for scale: CGFloat in [2, 1, 2] {
+      window.scale = scale
+      box.viewDidChangeBackingProperties()
+      box.displayBorder()
+      let stroke = clipped ? backing : box.fillLayer
+      precondition(stroke?.borderWidth == 1 / scale, "stale border at \(scale)×, clip \(clipped)")
+    }
   }
-  box.applyClip(nil)
 
+  for paint in [roundedBorder(1), roundedBorder(0.5, color: 0x1122_3300)] {
+    window.scale = 2
+    box.paint = paint
+    box.needsDisplay = true
+    box.displayBorder()
+    let updates = box.updates
+    window.scale = 1
+    box.viewDidChangeBackingProperties()
+    box.displayBorder()
+    precondition(box.updates == updates, "repainted unchanged \(paint.top)pt border")
+  }
+
+  // A full pixel on each side would leave no stroke path in a one-pixel box.
+  let size = box.frame.size
+  window.scale = 2
+  box.paint = roundedBorder(0.5, radius: 0.5)
+  box.needsDisplay = true
+  box.displayBorder()
+  box.setFrameSize(NSSize(width: 1, height: 1))
+  box.layoutSubtreeIfNeeded()
+  box.displayBorder()
+  window.scale = 1
+  box.viewDidChangeBackingProperties()
+  box.displayBorder()
+  precondition(pixels(box, scale: 1, space: srgb)[3] > 0, "lost one-pixel box")
+  box.setFrameSize(size)
+  box.layoutSubtreeIfNeeded()
+  box.displayBorder()
+  precondition(box.fillLayer?.borderWidth == 1, "stale width after growing")
+
+  box.paint = roundedBorder(0.5)
+  box.needsDisplay = true
   for profile: NSColorSpace in [.sRGB, .displayP3] {
     window.colorSpace = profile
     let space = profile.cgColorSpace!
@@ -482,9 +532,7 @@ private func checkIdleLayerParity() {
         glyph.updateLayer()
         icon.repaint()
 
-        // AppKit can restore clipping when the backing properties change.
-        backing.masksToBounds = false
-        box.updateLayer()
+        box.displayBorder()
         let stroke = pixels(box, scale: scale, space: space)
         let w = Int(box.bounds.width * scale)
         let h = Int(box.bounds.height * scale)

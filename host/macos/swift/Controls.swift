@@ -141,10 +141,26 @@ class SceneBoxView: SceneLayerNode {
         ? fillLayer! : MacBoxBorder.suppress(CALayer()), in: layer, scale: scale)
   }
 
-  private func resizeUniformLayer(_ radius: CGFloat) -> Bool {
-    guard radius >= 0, borderLayers.isEmpty,
-      min(radius, min(bounds.width, bounds.height) * 0.5)
-        == min(radius, min(paintedBounds.width, paintedBounds.height) * 0.5)
+  private func uniformWidth(_ p: ExactScenePaint, _ dark: Bool, _ scale: CGFloat, in rect: CGRect)
+    -> CGFloat
+  {
+    let width = max(0, CGFloat(p.top))
+    guard width > 0, scale > 0, (dark ? p.top_dark : p.top_light) & 255 != 0 else { return width }
+    // A stroke as wide as a one-pixel rounded box can disappear entirely.
+    return max(width, min(1 / scale, min(rect.width, rect.height) * 0.5))
+  }
+
+  private func widthChanges(_ prev: BoxPaint, at scale: CGFloat, in rect: CGRect) -> Bool {
+    guard let p = prev.paint, p.top > 0 else { return false }
+    return uniformWidth(p, prev.dark, scale, in: rect)
+      != uniformWidth(p, prev.dark, prev.scale, in: paintedBounds)
+  }
+
+  private func resizeUniformLayer(_ prev: BoxPaint) -> Bool {
+    guard prev.radius >= 0, borderLayers.isEmpty,
+      min(prev.radius, min(bounds.width, bounds.height) * 0.5)
+        == min(prev.radius, min(paintedBounds.width, paintedBounds.height) * 0.5),
+      !widthChanges(prev, at: prev.scale, in: bounds)
     else { return false }
     if let fill = fillLayer {
       guard !(fill is CAShapeLayer) else { return false }
@@ -162,7 +178,7 @@ class SceneBoxView: SceneLayerNode {
     let clips = layer.masksToBounds || clipMaskLayer != nil
     if !hasLayerExtras, let prev = painted, prev.dark == dark, prev.clips == clips,
       prev.scale == scale, prev.header == headerFace, macPaintMatches(prev.paint, paint),
-      paintedBounds == bounds || resizeUniformLayer(prev.radius)
+      paintedBounds == bounds || resizeUniformLayer(prev)
     {
       return
     }
@@ -189,7 +205,7 @@ class SceneBoxView: SceneLayerNode {
     if border.uniform {
       MacBoxBorder.clear(&borderLayers)
       let clampedR = min(border.maxRadius, min(bounds.width, bounds.height) * 0.5)
-      let width = border.top > 0 && scale > 0 ? max(border.top, 1 / scale) : border.top
+      let width = uniformWidth(p, dark, scale, in: bounds)
       let bColor = width > 0 ? packedCGColor(border.colors[0]) : nil
       if clampedR > 0 && !clips && (bgColor != nil || bColor != nil || hasLayerExtras) {
         MacBoxBorder.paintUniform(layer)
@@ -234,8 +250,12 @@ class SceneBoxView: SceneLayerNode {
     super.viewDidChangeBackingProperties()
     if let window {
       let scale = macRasterScale(self, window.backingScaleFactor)
-      if let prev = painted, prev.scale != scale, prev.radius >= 0, (prev.paint?.top ?? 0) > 0 {
-        needsDisplay = true
+      if let prev = painted, prev.scale != scale, prev.radius >= 0 {
+        if widthChanges(prev, at: scale, in: paintedBounds) {
+          needsDisplay = true
+        } else {
+          painted?.scale = scale
+        }
       }
       layer?.contentsScale = scale
       fillLayer?.contentsScale = scale
@@ -332,7 +352,7 @@ class SceneBoxView: SceneLayerNode {
     super.layout()
     if let mask = clipMaskLayer, mask.frame != bounds { mask.frame = bounds }
     guard paintedBounds != bounds else { return }
-    if !hasLayerExtras, let prev = painted, resizeUniformLayer(prev.radius) { return }
+    if !hasLayerExtras, let prev = painted, resizeUniformLayer(prev) { return }
     if hasAuthoredPaint || NativeGradient.current(self) != nil { needsDisplay = true }
   }
 
