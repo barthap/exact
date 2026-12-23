@@ -97,6 +97,7 @@ extension ExactMacAppDelegate {
       var typed = ""
 
       put { board.setData(picture.tiffRepresentation!, forType: .tiff) }
+      _ = paste(editor, "", files: 1, with: #selector(NSTextView.pasteAsPlainText(_:)))
       let shot = paste(editor, "", files: 1)
       guard shot.count == 1, shot[0].lastPathComponent == "image.png",
         let copy = NSBitmapImageRep(data: try! Data(contentsOf: shot[0])),
@@ -183,6 +184,9 @@ extension ExactMacAppDelegate {
           typed += added
           settle("\(label) \(added)") { editor.string == typed && text("\(label)State") == typed }
         }
+        // Paste and Match Style inserts nothing without a plain string, so it reports nothing.
+        put { board.setData(html, forType: .html) }
+        editor.pasteAsPlainText(nil)
         // HTML beside a picture names the picture.
         put {
           board.setData(Data("<img src='cat.png'>".utf8), forType: .html)
@@ -207,12 +211,12 @@ extension ExactMacAppDelegate {
     settle("a handler without a parameter") { text("count") == "1" }
 
     // A direct session knows at once that the handler failed, and drops the copies.
+    let picked = FileManager.default.temporaryDirectory
+      .appendingPathComponent(Bundle.main.bundleIdentifier!).appendingPathComponent("picked")
+    func copies() -> Int {
+      try! FileManager.default.contentsOfDirectory(atPath: picked.path).count
+    }
     if !expectsWorker {
-      let picked = FileManager.default.temporaryDirectory
-        .appendingPathComponent(Bundle.main.bundleIdentifier!).appendingPathComponent("picked")
-      func copies() -> Int {
-        try! FileManager.default.contentsOfDirectory(atPath: picked.path).count
-      }
       let before = (listed: copies(), copied: FileManager.copied)
       precondition(window.makeFirstResponder(failed))
       perform(window.firstResponder as! NSTextView, #selector(NSText.paste(_:)))
@@ -230,5 +234,17 @@ extension ExactMacAppDelegate {
     let item = NSMenuItem(title: "", action: #selector(NSText.paste(_:)), keyEquivalent: "")
     guard !shared.validateUserInterfaceItem(item) else { fatalError("Paste offers a picture") }
     guard text("log") == log else { fatalError("the other field reported a paste") }
+
+    // The copy ends while the window closes, before the session lets its engine go.
+    if !expectsWorker {
+      put { board.writeObjects([chart as NSURL]) }
+      precondition(window.makeFirstResponder(line))
+      let before = copies()
+      perform(window.firstResponder as! NSTextView, #selector(NSText.paste(_:)))
+      while copies() == before { Thread.sleep(forTimeInterval: 0.01) }
+      Thread.sleep(forTimeInterval: 0.2)
+      host.retireWindow()
+      settle("the copies of a closed window") { copies() == before }
+    }
   }
 }

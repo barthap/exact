@@ -24,7 +24,7 @@ private final class MacPasteEditor: NSTextView {
   }
 
   override func pasteAsPlainText(_ sender: Any?) {
-    if !pastes.deliver(self, to: field) { super.pasteAsPlainText(sender) }
+    if !pastes.deliver(self, to: field, plain: true) { super.pasteAsPlainText(sender) }
   }
 
   override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
@@ -40,7 +40,7 @@ final class MacAreaView: MacPasteBase {
   }
 
   override func pasteAsPlainText(_ sender: Any?) {
-    if !pastes.deliver(self, to: self) { super.pasteAsPlainText(sender) }
+    if !pastes.deliver(self, to: self, plain: true) { super.pasteAsPlainText(sender) }
   }
 
   override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
@@ -56,7 +56,7 @@ final class MacAreaView: MacPasteBase {
   }
 
   private let queue = DispatchQueue(label: "exact.paste", qos: .userInitiated)
-  private var copying = 0
+  private var waiting = 0
 
   static func hears(_ field: (any MacTextDraft)?) -> Bool {
     guard let field,
@@ -69,33 +69,37 @@ final class MacAreaView: MacPasteBase {
   static func offers(
     _ item: any NSValidatedUserInterfaceItem, _ editor: NSTextView, to field: (any MacTextDraft)?
   ) -> Bool {
-    (item.action == #selector(NSText.paste(_:))
-      || item.action == #selector(NSTextView.pasteAsPlainText(_:)))
-      && accepts(editor, field) && !contents(.general, editor, reading: false).sources.isEmpty
+    let plain = item.action == #selector(NSTextView.pasteAsPlainText(_:))
+    return (plain || item.action == #selector(NSText.paste(_:))) && accepts(editor, field)
+      && !contents(.general, editor, plain: plain, reading: false).sources.isEmpty
   }
 
   /// Returns whether the handler took files, which leaves AppKit nothing to insert.
-  func deliver(_ editor: NSTextView, to field: (any MacTextDraft)?) -> Bool {
+  func deliver(_ editor: NSTextView, to field: (any MacTextDraft)?, plain: Bool = false) -> Bool {
     guard Self.accepts(editor, field), let field, let host = field.host,
       let node = host.snapshot?.node(field.nodeId)
     else { return false }
-    let (text, sources) = Self.contents(.general, editor)
+    let (text, sources) = Self.contents(.general, editor, plain: plain)
     guard !sources.isEmpty else {
       if text.isEmpty { return false }
-      if copying == 0 {
+      if waiting == 0 {
         host.post(paste: text, files: [], to: node)
-      } else {
-        queue.async { [weak host] in
-          DispatchQueue.main.async { _ = host?.post(paste: text, files: [], to: node) }
+        return false
+      }
+      waiting += 1
+      queue.async { [weak self, weak host] in
+        DispatchQueue.main.async {
+          self?.waiting -= 1
+          host?.post(paste: text, files: [], to: node)
         }
       }
       return false
     }
-    copying += 1
+    waiting += 1
     queue.async { [weak self, weak host] in
       let copied = Result { try Self.copy(sources) }
       DispatchQueue.main.async {
-        self?.copying -= 1
+        self?.waiting -= 1
         guard let copied = try? copied.get() else { return NSSound.beep() }
         if host?.post(paste: text, files: copied.paths, to: node) != true {
           try? FileManager.default.removeItem(at: copied.directory)
@@ -110,9 +114,10 @@ final class MacAreaView: MacPasteBase {
   }
 
   private static func contents(
-    _ board: NSPasteboard, _ editor: NSTextView, reading: Bool = true
+    _ board: NSPasteboard, _ editor: NSTextView, plain: Bool, reading: Bool = true
   ) -> (text: String, sources: [Source]) {
-    let text = board.string(forType: .string) ?? macMarkdownText(editor, board) ?? ""
+    let text =
+      board.string(forType: .string) ?? (plain ? nil : macMarkdownText(editor, board)) ?? ""
     let urls = board.readObjects(
       forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
     // A file that is gone still counts, so its copy fails and nothing arrives.
@@ -167,7 +172,7 @@ final class MacAreaView: MacPasteBase {
 extension SessionView {
   @discardableResult
   fileprivate func post(paste text: String, files: [String], to field: ExactSceneNode) -> Bool {
-    guard let session, let snapshot, let node = snapshot.node(field.node),
+    guard !retired, let session, let snapshot, let node = snapshot.node(field.node),
       node.generation == field.generation, acceptsMacEditor(node, snapshot),
       postAppNativeEventWithRequest(
         session,
