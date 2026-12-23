@@ -41,25 +41,11 @@ fn source_link_stages_the_custom_tab_only_when_reached() {
         .unwrap();
         stage_android_native_views(&plan, app, &out).unwrap()
     };
-    let hello = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/hello");
-    assert_eq!(stage(&hello), 0);
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    assert_eq!(stage(&root.join("apps/hello")), 0);
     assert!(!out.exists());
-
-    let app = dir.path().join("app");
-    std::fs::create_dir(&app).unwrap();
-    let manifest =
-        r#"{"app":{"id":"dev.exact.reader","name":"Reader"},"packages":["@exact/in-app-browser"]}"#;
-    std::fs::write(app.join("app.json"), manifest).unwrap();
-    let reader = r#"use openBrowser, BrowserResult from "@exact/in-app-browser"
-component App:
-  mutation reader as shape BrowserResult
-  action read:
-    send reader = openBrowser(url="https://example.org/")
-  view:
-    button "Source" press=read
-"#;
-    std::fs::write(app.join("app.contract"), reader).unwrap();
-    assert_eq!(stage(&app), 1);
+    let reader = root.join("modules/packages/in-app-browser/tests/reader");
+    assert_eq!(stage(&reader), 1);
     let read = |name: &str| std::fs::read_to_string(out.join(name)).unwrap();
     assert!(
         read("AndroidManifest.xml").contains("android.support.customtabs.action.CustomTabsService")

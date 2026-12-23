@@ -1,0 +1,4 @@
+test "Dismiss":
+  answer call "openBrowser" with {"dismissed":true}
+  tap "source"
+  expect text "status" == "Dismissed"

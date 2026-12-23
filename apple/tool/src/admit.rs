@@ -318,11 +318,11 @@ pub fn check_ios_plan(
         }) {
             refusals.push(app_error(
                 Some("modules.send".into()),
-                "openBrowser from @exact/in-app-browser requires a standalone UIKit app".into(),
-                Some(
-                    "Remove openBrowser or use it without collections, Canvas drawers or worlds."
-                        .into(),
+                format!(
+                    "openBrowser from {} requires a standalone UIKit app",
+                    exact_pkg_in_app_browser::PACKAGE_ID
                 ),
+                Some("Use openBrowser without collections, Canvas drawers or worlds.".into()),
             ));
         }
     }

@@ -4,26 +4,18 @@ use exact_apple_tool::{
 use std::{fs, path::Path};
 
 const ID: &str = "dev.exact.reader";
-const ENTRY: &str = r#"use openBrowser, BrowserResult from "@exact/in-app-browser"
-component App:
-  mutation reader as shape BrowserResult
-  action read:
-    send reader = openBrowser(url="https://example.org/")
-  view:
-    column:
-      button "Read" press=read
-"#;
 
 fn plan(app: &Path, host: &str, extra: &str, worlds: bool) -> exact_plan::Plan {
-    let mut manifest = serde_json::json!({
-        "app":{"id":ID,"name":"Reader"}, "packages":["@exact/in-app-browser"]
-    });
+    let reader = super::repo_root().join("modules/packages/in-app-browser/tests/reader");
+    let source = fs::read_to_string(reader.join("app.contract")).unwrap();
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(reader.join("app.json")).unwrap()).unwrap();
     if worlds {
         manifest["worlds"] = serde_json::json!({"world":"exact-game-plant-life"});
     }
     fs::write(app.join("app.json"), manifest.to_string()).unwrap();
     let entry = app.join("app.contract");
-    fs::write(&entry, format!("{ENTRY}{extra}")).unwrap();
+    fs::write(&entry, format!("{source}{extra}")).unwrap();
     let contract::PortCompiled::Ordinary(plan, _) =
         contract::compile_path_ported_for_target(&entry, host).unwrap()
     else {

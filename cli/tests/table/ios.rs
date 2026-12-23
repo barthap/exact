@@ -609,18 +609,9 @@ test "absent":
 
 #[test]
 fn source_link_returns_a_browser_result_on_supported_hosts() {
-    let entry = br#"use openBrowser, BrowserResult from "@exact/in-app-browser"
-component App:
-  mutation reader as shape BrowserResult
-  derive done = match reader { case some(r) => r.dismissed, case none => false }
-  action read:
-    send reader = openBrowser(url="https://example.org/")
-  view:
-    column:
-      button "Source" press=read testId="source"
-      text (done ? "Dismissed" : failed(reader) ? "Failed" : "Ready") testId="status"
-"#;
-    let manifest = br#"{"app":{"id":"dev.exact.reader","name":"Reader"},"packages":["@exact/in-app-browser"]}"#;
+    let entry =
+        include_bytes!("../../../modules/packages/in-app-browser/tests/reader/app.contract");
+    let manifest = include_bytes!("../../../modules/packages/in-app-browser/tests/reader/app.json");
     let files = [("app.json", &manifest[..]), ("app.contract", &entry[..])];
     for op in [
         "exact check ios",
@@ -631,11 +622,8 @@ component App:
         let (out, _) = run(op, &files);
         assert_eq!(out.exit_code, 0, "{op}: {:?}", out.findings);
     }
-    let tests = br#"test "Dismiss":
-  answer call "openBrowser" with {"dismissed":true}
-  tap "source"
-  expect text "status" == "Dismissed"
-"#;
+    let tests =
+        include_bytes!("../../../modules/packages/in-app-browser/tests/reader/app.test.contract");
     let (out, _) = run(
         "exact test",
         &[files[0], files[1], ("app.test.contract", tests)],
