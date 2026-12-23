@@ -620,7 +620,8 @@ fn build_target(request: &Request) -> Outcome {
     {
         return usage("--link-resources requires android --host-pack STAGE.");
     }
-    if contract::Manifest::declares_data_actor(&request.cwd) {
+    let ios_development = host_str == "ios" && !request.flag("release");
+    if contract::Manifest::needs_standalone_build(&request.cwd, ios_development) {
         let mut target = request.clone();
         target.host = Some(host_str);
         let checked = super::check::check_source(&target, "app.contract", false, None);

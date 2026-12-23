@@ -1140,3 +1140,42 @@ fn seeded_catalogue_and_stamper_agree_on_every_template_row() {
 
 #[path = "build_ios/data_actor.rs"]
 mod data_actor;
+
+#[test]
+fn frame_health_selects_a_standalone_link_only_for_core() {
+    let app = TempDir::new().unwrap();
+    let dir = app.path();
+    fs::write(
+        dir.join("app.contract"),
+        "component App:\n  view:\n    text \"Hello\"\n",
+    )
+    .unwrap();
+    for mode in ["core", "off"] {
+        let manifest = serde_json::json!({
+            "app": {"id": "org.example.health", "name": "Health"},
+            "host": {"ios": {"minimumOS": "18.0"}},
+            "frame_health": {"mode": mode}
+        });
+        fs::write(dir.join("app.json"), manifest.to_string()).unwrap();
+        let build = exact_cli::run(
+            &["build", "ios", "--plan", "--sdk", "simulator"].map(String::from),
+            dir,
+        );
+        assert!(build.findings.is_empty(), "{:?}", build.findings);
+        assert_eq!(build.result["stampable"], mode == "off");
+        if mode == "core" {
+            assert_eq!(build.result["build_mode"], "local-xcode");
+            let check = exact_cli::run(
+                &["check", "ios", "--host-pack", "pack"].map(String::from),
+                dir,
+            );
+            assert!(check
+                .findings
+                .iter()
+                .any(|f| f.message.contains("frame_health")));
+            let err =
+                exact_apple_tool::build::resident::Resident::preflight("health", dir).unwrap_err();
+            assert!(err.outcome().findings[0].message.contains("frame_health"));
+        }
+    }
+}

@@ -45,7 +45,7 @@
     },
     "frame_health": {
       "type": "object",
-      "description": "Frame callback timing: core collects bounded counters on existing app clocks from launch, off never collects. Without a mode, a development build collects from launch and a production build only while the frame-health card shows. Presentation remains unobserved.",
+      "description": "In a standalone iOS build with host.ios.minimumOS of 18.0 or later, core counts late UIKit updates without drawing an overlay. Tap with four fingers to read, copy or clear the counts. Omit the mode or use off to leave the observer out.",
       "additionalProperties": false,
       "properties": {
         "mode": {

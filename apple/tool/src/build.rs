@@ -969,6 +969,10 @@ fn build_at(
             );
         }
         own.emit_wall_clock(session_archive, worker_engine, &mut header, &mut registry);
+        if manifest.frame_health_core() {
+            registry += include_str!("../../frame-health/UIUpdateCounts.swift");
+            registry += include_str!("../../frame-health/FrameHealth.swift");
+        }
         own.emit_image_sizes(selected_inputs, worker_engine, &mut header, &mut registry);
         let captured_inputs = selected_inputs.filter(|_| origin.is_none());
         let captured = captured_inputs.is_some();

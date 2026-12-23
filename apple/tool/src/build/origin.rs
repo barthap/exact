@@ -101,8 +101,10 @@ pub(super) fn compile_for_build_in(
         PortCompiled::Collection(app) => (app.plan.plan(), &app.map),
     };
     if let Some((manifest, _)) = map.admitted_manifest() {
+        let standalone = !matches!(target, Target::Resident);
         manifest
-            .admit_data_actor(!matches!(target, Target::Resident), true)
+            .admit_data_actor(standalone, true)
+            .and_then(|_| manifest.admit_frame_health_host(standalone))
             .map_err(|why| Failure::finding(why, &["exact", "check", "ios"]))?;
     }
     contract::check_plan_target(plan, "ios", Some(map), source).map_err(compiler_error)?;
