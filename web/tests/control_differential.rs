@@ -1,3 +1,5 @@
+use exact_core_plan::ActionError;
+use exact_engine_api::Engine;
 use exact_kernel_style::style_tree::{StyleNodeRef as NodeRef, StyleTree as Kernel};
 use exact_kernel_style::PropId;
 use serde::Deserialize;
@@ -237,14 +239,39 @@ impl<'a> Model<'a> {
         self.native = None;
     }
 
+    fn deliver(&mut self, id: u32, kind: &str, event: Event) -> bool {
+        let result = self.runner.dispatch(id, event);
+        // An invalid choice never enters an action.
+        if matches!(&result, Err(e) if e.starts_with("InvalidValue:")) {
+            return false;
+        }
+        let f = self.fixture;
+        let refuses =
+            kind == "refuse" || (kind == "change" && f.change_result.as_deref() == Some("refuse"));
+        assert_eq!(result.is_err(), refuses, "{} {kind}: {result:?}", f.id);
+        if refuses {
+            // Both refusal fixtures divide by zero when writing count. A missing handler
+            // also leaves the model unchanged, but never reaches that write.
+            let engine = &self.runner.engine;
+            let error = engine
+                .action_refusal(engine.next_turn_index())
+                .map(|r| &r.error);
+            assert!(
+                matches!(error, Some(ActionError::NonFiniteValue { name }) if name == "count"),
+                "{} {kind}: {result:?}",
+                f.id
+            );
+        }
+        self.turns += 1;
+        result.is_ok()
+    }
+
     fn press(&mut self, kind: &str) {
         let id = node(self.runner.kernel(), kind).unwrap().id;
-        self.turns += 1;
         // A change reader still owns the offered value until delivery or a different model value.
         let pending_change = self.fixture.reader == "change" && self.native.is_some();
         let previous = pending_change.then(|| self.slot("value"));
-        let accepted = self.runner.dispatch(id, Event::Press).is_ok();
-        assert_eq!(accepted, kind != "refuse", "{kind}");
+        let accepted = self.deliver(id, kind, Event::Press);
         if accepted && previous.is_none_or(|value| value != self.slot("value")) {
             self.native = None;
         }
@@ -297,15 +324,7 @@ impl<'a> Model<'a> {
             } else {
                 Event::Change(raw)
             };
-            // The runner validates and sanitizes the payload before dispatch.
-            // An invalid choice never enters an action.
-            let result = self.runner.dispatch(id, event);
-            let invalid = matches!(&result, Err(e) if e.starts_with("InvalidValue"));
-            if !invalid {
-                let refuses = f.change_result.as_deref() == Some("refuse");
-                assert_eq!(result.is_err(), refuses, "{} {}: {result:?}", f.id, e.kind);
-                self.turns += 1;
-            }
+            self.deliver(id, &e.kind, event);
             self.native = None;
         } else if input {
             self.native = Some(raw);

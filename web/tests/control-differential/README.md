@@ -24,9 +24,12 @@ and reads accepted slots, bound text and control properties from its kernel.
 The generated text editors use the admitted plain and list placements. The
 publisher refuses the generated repeated-view and mutable conditional editor
 shapes.
-For authored buttons and routes, the replay dispatches the operation from the
-schedule at the point where the browser delivered its click. A missing DOM
-handler can therefore disagree with the oracle.
+Replay dispatches a button press at its captured click, before any `change`
+that removing a dragged range triggers. If the click is missing, replay still
+dispatches the scheduled press so the comparison can catch a missing button.
+Navigation follows the schedule. The refusal button and the refusing select
+must reach the division by zero in their actions. A missing handler fails the
+check even when the displayed value stays the same.
 The accepted slot on the web is read through its authored text projection.
 The windowed fixtures record whether their first keyed slot intersects its
 port before scrolling or focusing it. The synthetic input step records a
@@ -46,7 +49,7 @@ Rust publishes and replays in bounded batches and keeps the report order.
 | Unsolicited input and change | Assign a proposed value before an `input` or an authored `change` delivery. Without a change reader, dispatch the notification without making a second property assignment. HTML's user update algorithms notify with input before change. Making a different assignment and sending only a notification that Exact does not read invents a platform edit with no input for Exact to observe. [Input events](https://html.spec.whatwg.org/multipage/input.html#common-input-element-events), [select updates](https://html.spec.whatwg.org/multipage/form-elements.html#send-select-update-notifications) |
 | Pointer cancellation and Escape | Chromium owns the popup and drag. A cancelled pending observation is discarded. A gesture-free change is fresh after Escape on a closed select with no pending observation. After cancellation of a pending gesture, a bare change without another input or gesture has ambiguous provenance. LLP 1172.011 E16 specifies the observation boundary. [Select updates](https://html.spec.whatwg.org/multipage/form-elements.html#send-select-update-notifications) |
 | Focus and blur | Chromium owns the focus target. Blur retires the pending observation without reading a value. [Focus](https://html.spec.whatwg.org/multipage/interaction.html#focus) |
-| Disabled and inert controls | Real gestures follow the browser's gates. Synthetic discrete-control deliveries exercise Exact's mounted and enabled door. The same rule for synthetic text deliveries remains a design question. Contract refuses fieldsets, so the fixture adopts a real disabled fieldset at the HTML boundary. [Disabled controls](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#enabling-and-disabling-form-controls:-the-disabled-attribute), [inert](https://html.spec.whatwg.org/multipage/interaction.html#the-inert-attribute) |
+| Disabled and inert controls | Real gestures follow the browser's gates. Replay drops synthetic input on disabled and inert controls. Contract refuses fieldsets, so the fixture adds a disabled fieldset to the published HTML. [Disabled controls](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#enabling-and-disabling-form-controls:-the-disabled-attribute), [inert](https://html.spec.whatwg.org/multipage/interaction.html#the-inert-attribute) |
 | Route and Back | Check the runner's accepted location and projection. Chromium owns its history and the browser carrier may enter a turn for a repeated navigation attempt that creates no runner delivery. The control-turn count excludes navigation steps. The read count still includes them. [History](https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-history-interface) |
 | Range projection | Replay validates accepted numbers through the runner. The displayed number comes from assigning the runner's bound value to a separate native range with the fixture's authored attributes. The range-state algorithm constrains the native property to its bounds and step. The runner's nine-decimal calculation and the browser's property can differ even when the native element is correct. [Range state](https://html.spec.whatwg.org/dev/input.html#range-state-(type=range)) |
 
@@ -61,16 +64,11 @@ kernel's range or select rules.
 
 ## Causes in the ledger
 
-Counts are shortest observation prefixes. A fixture can contribute several
-observations and can contribute to more than one cause. ORACLE counts refer
-to the untriaged merged run.
-
-| Class | Cause | Shortest prefix | Fixtures × modes | Prefixes | Rule and likely repair |
-| --- | --- | --- | --- | --- | --- |
-| UNDECIDED | Synthetic text input reaches a closed gate | input | 1 × 2 | 4 | A text page drops the notification where the source can disable the field or make an ancestor inert. The test adds its fieldset after publication, so this page carries no gate. HTML gates user interaction. Specify whether a text page must also honor a fieldset that its source cannot author. [HTML disabled controls](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#enabling-and-disabling-form-controls:-the-disabled-attribute) |
-| ORACLE | The driver invents a property edit on an unread change | change, bump | 30 × 2 | 150 | Use the notification alone when there is no change reader. The input leg still makes the edit. [HTML input events](https://html.spec.whatwg.org/multipage/input.html#common-input-element-events) |
-| ORACLE | Native range property is compared to the runner number | Initial document | 8 × 2 | 16 | Use native range sanitization for the displayed property and retain exact runner equality for the accepted slot. [HTML range state](https://html.spec.whatwg.org/dev/input.html#range-state-(type=range)) |
-| ORACLE | Repeated navigation attempt counts as a runner control turn | away, away | 5 × 2 | 10 | Compare the accepted URL and state. Leave navigation attempt counts to the history matrix. [HTML history](https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-history-interface) |
+The four prefixes in `awaited.json` concern one text field in a windowed list.
+In both builds, synthetic input inside the added disabled fieldset costs one
+read and one turn. Replay expects zero of each. The page checks for a disabled
+field or an inert ancestor only when the source can supply one. Whether it
+must also check for a fieldset added after publication is undecided.
 
 ## Fixed regressions
 
@@ -81,13 +79,15 @@ at the last step.
 | Case | Prefix | Clean → seeded |
 | --- | --- | --- |
 | Range final clamp | Home | Accepted number `1e-10` → `0` |
-| Cancellation mark on a fresh gesture | input, Escape, Home | Seen choice `a` → `b` |
+| Cancellation mark on a fresh gesture | input, Escape, a | Seen choice `a` → `b` |
 | Unread checkbox repair | input, bump | Checked `false` → `true` |
 | Range with hexadecimal step | ArrowRight | Accepted number `1` → `0` |
 | Closed select Escape | Escape, change | Accepted choice `c` → `b` |
 | Count directly in an unvirtualized list | bump | Count text `1` → `0` |
+| Readonly field in a windowed list | input | Input offer `sent` → `readonly` |
+| First row below the visible window | Initial document | Row visible `true` → `false` |
 
-The six cases use unprobed release and development publications. The
+The eight cases use unprobed release and development publications. The
 paired-select excess-read seed also runs at both retained sizes and changes
 the count from one read to two. All seed anchors check their match counts
 before the browser runs. A loading error or incomplete trace fails the test.

@@ -438,7 +438,8 @@ fn root_all_published_artifacts_keep_main_bytes() {
         "retain at least 25 accepted apps and 80 published artifacts"
     );
     // An asset's published name carries a hash of its bytes.
-    let assets: Vec<_> = expected["apps/web-fixture"]
+    let fixture = &expected["apps/web-fixture"];
+    let assets: Vec<_> = fixture
         .keys()
         .map(String::as_str)
         .filter(|file| file.starts_with("assets/"))
@@ -448,9 +449,12 @@ fn root_all_published_artifacts_keep_main_bytes() {
         .into_iter()
         .chain(assets)
     {
+        let hash = fixture
+            .get(file)
+            .unwrap_or_else(|| panic!("missing static fixture file: {file}"));
         assert_eq!(
             actual["apps/web-fixture"].get(file),
-            expected["apps/web-fixture"].get(file),
+            Some(hash),
             "static fixture identity: {file}"
         );
     }
