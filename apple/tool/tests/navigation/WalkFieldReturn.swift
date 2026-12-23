@@ -451,6 +451,136 @@ extension FrameObserver {
       reading["navigation"] = controller(page.navigationController)
       reading["tab"] = controller(page.tabBarController)
     }
+    if steps.first?["check-keyboard-layout"] != nil,
+      let root = window.rootViewController?.viewIfLoaded
+    {
+      let guide = root.keyboardLayoutGuide
+      let rtl = root.effectiveUserInterfaceLayoutDirection == .rightToLeft
+      let edges: [NSDirectionalRectEdge] = [
+        .top, rtl ? .leading : .trailing, .bottom, rtl ? .trailing : .leading,
+      ]
+      var layout: [String: Any] = [
+        "near": edges.map {
+          guide.constraints(activeWhenNearEdge: $0).contains(where: { $0.isActive })
+        },
+        "away": edges.map {
+          guide.constraints(activeWhenAwayFrom: $0).contains(where: { $0.isActive })
+        },
+      ]
+      for (key, view) in h.views where view.window === window {
+        guard let id = h.testIdentifier(key),
+          id.hasPrefix("sa-tracking-") || id.hasPrefix("sa-composer-")
+        else { continue }
+        if id == "sa-composer-list", let list = view as? UIScrollView {
+          layout["accessible"] = rect(list.accessibilityFrame)
+          layout["automatic"] = list.contentInsetAdjustmentBehavior == .automatic
+        }
+        if id.hasSuffix("-field") || id == "sa-tracking-caption" || id == "sa-tracking-mode"
+          || id == "sa-composer-list" || id == "sa-composer-send" || id == "sa-composer-done"
+          || id == "sa-composer-message-23"
+          || id == "sa-composer-all" || id == "sa-composer-filter"
+        {
+          layout[id] = rect(view.convert(view.bounds, to: window))
+        }
+        guard id.hasSuffix("-field"), let edit = view as? UITextField,
+          let page = sequence(first: view as UIResponder, next: { $0.next })
+            .compactMap({ $0 as? UIViewController }).first?.viewIfLoaded
+        else { continue }
+        layout["focused"] = edit.isFirstResponder
+        layout["text"] = edit.text
+        layout["safe"] = rect(page.convert(page.safeAreaLayoutGuide.layoutFrame, to: window))
+        layout["owner"] = rect(page.convert(page.bounds, to: window))
+        layout["keyboard"] = rect(root.convert(guide.layoutFrame, to: window))
+      }
+      reading["keyboardLayout"] = layout
+    }
+    if steps.first?["check-ancestors"] != nil {
+      var edges: [String: [CGFloat]] = [:]
+      var widths: [String: CGFloat] = [:]
+      func record(_ id: String, _ e: UIEdgeInsets?) {
+        if let e { edges[id] = [e.top, e.right, e.bottom, e.left] }
+      }
+      for (key, view) in h.views where view.window === window {
+        guard let id = h.testIdentifier(key), id.hasPrefix("sa-anc-") else { continue }
+        if id.hasSuffix("-bar") { widths[id] = view.bounds.width }
+        guard id == "sa-anc-scroll" || id == "sa-anc-sheet-scroll",
+          let owner = sequence(first: view as UIResponder, next: { $0.next })
+            .compactMap({ $0 as? UIViewController }).first
+        else { continue }
+        let prefix = String(id.dropLast("scroll".count))
+        let parents = Array(sequence(first: owner, next: { $0.parent }))
+        for (index, controller) in parents.enumerated() {
+          record(prefix + "native-\(index + 1)", controller.viewIfLoaded?.safeAreaInsets)
+        }
+        let column = parents.first { $0.parent is UISplitViewController }
+        let tabs = owner.tabBarController
+        record(prefix + "owner", owner.viewIfLoaded?.safeAreaInsets)
+        record(prefix + "parent", owner.parent?.viewIfLoaded?.safeAreaInsets)
+        record(prefix + "navigation", owner.navigationController?.viewIfLoaded?.safeAreaInsets)
+        record(prefix + "tab", tabs?.viewIfLoaded?.safeAreaInsets)
+        record(prefix + "split", owner.splitViewController?.viewIfLoaded?.safeAreaInsets)
+        record(prefix + "column", column?.viewIfLoaded?.safeAreaInsets)
+        record(prefix + "presenter", owner.presentingViewController?.viewIfLoaded?.safeAreaInsets)
+        record(prefix + "session", h.safeAreaInsets)
+        record(prefix + "root", window.rootViewController?.viewIfLoaded?.safeAreaInsets)
+        record(prefix + "window", window.safeAreaInsets)
+        if #available(iOS 26.0, *), let tabs, let b = tabs.viewIfLoaded?.bounds {
+          let f = tabs.contentLayoutGuide.layoutFrame
+          record(
+            prefix + "tab-content",
+            UIEdgeInsets(
+              top: f.minY - b.minY, left: f.minX - b.minX,
+              bottom: b.maxY - f.maxY, right: b.maxX - f.maxX))
+        }
+      }
+      reading["controllerEdges"] = edges
+      reading["controllerBars"] = widths
+    }
+    if steps.first?["check-margins"] != nil, #available(iOS 26.0, *) {
+      func edges(_ e: UIEdgeInsets) -> [CGFloat] { [e.top, e.right, e.bottom, e.left] }
+      var regions: [String: Any] = [:]
+      for (key, view) in h.views where view.window === window {
+        guard let id = h.testIdentifier(key), id.hasPrefix("sa-margins-") else { continue }
+        switch id {
+        case "sa-margins-route", "sa-margins-plain", "sa-margins-preserving":
+          regions[id] = edges(view.edgeInsets(for: .margins()))
+          if id == "sa-margins-plain" {
+            let x = view.edgeInsets(for: .margins(cornerAdaptation: .horizontal))
+            let y = view.edgeInsets(for: .margins(cornerAdaptation: .vertical))
+            regions["sa-margins-corners"] = [y.top, x.right, y.bottom, x.left]
+          }
+        case "sa-margins-readable":
+          regions[id] = edges(view.edgeInsets(for: .readableContent()))
+          let frame = view.readableContentGuide.layoutFrame
+          let b = view.bounds
+          regions["sa-margins-guide"] = [
+            frame.minY - b.minY, b.maxX - frame.maxX, b.maxY - frame.maxY, frame.minX - b.minX,
+          ]
+        default: continue
+        }
+        regions[id + "-frame"] = rect(view.convert(view.bounds, to: window))
+      }
+      reading["viewRegions"] = regions
+    }
+    if steps.first?["check-panes"] != nil {
+      for (key, view) in h.views {
+        guard let id = h.testIdentifier(key), id == "panes-top" || id == "panes-bottom",
+          let scroll = view as? UIScrollView, let owner = scroll.superview, scroll.window === window
+        else { continue }
+        reading[id] =
+          [
+            "frame": rect(owner.convert(owner.bounds, to: window)),
+            "bottom": owner.safeAreaInsets.bottom, "content": scroll.contentSize.height,
+          ] as [String: Any]
+      }
+      if #available(iOS 27.1, *) { reading["nativePanes"] = true }
+    }
+    if steps.first?["check-regions"] != nil {
+      let nav = h.navigation.values.first {
+        $0.viewIfLoaded?.window === window && !$0.view.isHidden
+      }
+      reading["pageRegions"] = regionActivity(nav?.topViewController?.viewIfLoaded)
+    }
     if steps.first?["check-sheet-access"] != nil {
       let sheet = window.rootViewController?.presentedViewController as? UINavigationController
       reading["pageRegions"] = regionActivity(

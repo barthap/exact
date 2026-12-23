@@ -1,5 +1,5 @@
-use Strip, Carousel, VerticalBar, BottomToolbar, InlineTitle, LargeTitle, PushedTitle, HeaderSearch, More, StatusBar, FullScreen, FullScreenCover, NestedSheets, OuterSheet, InnerSheet, PageScreen, PageSheet, FittedScreen, FittedSheet, FormScreen, FormSheet, DetentScreen, DetentSheet from "./safe-areas.contract"
-use ScrollPolicies, MovingEdge from "./scroll-policies.contract"
+use KeyboardEdges, edgeNames, KeyboardTracking, Composer, Ancestors, AncestorSheet, FittedPanes, Camera, Segments, Strip, Carousel, VerticalBar, BottomToolbar, InlineTitle, LargeTitle, PushedTitle, HeaderSearch, More, StatusBar, FullScreen, FullScreenCover, NestedSheets, OuterSheet, InnerSheet, PageScreen, PageSheet, FittedScreen, FittedSheet, FormScreen, FormSheet, DetentScreen, DetentSheet from "./safe-areas.contract"
+use ScrollPolicies, MovingEdge, Margins from "./scroll-policies.contract"
 use ArrangementScreen from "./arrangement.contract"
 use ArrangementView, ArrangementSettings from "./arrangement-view.contract"
 
@@ -12,6 +12,7 @@ routes nav:
   tab reflow "/reflow"
   tab combos "/combos":
     note "/combos/note"
+    view-margins "/safe-areas/margins"
     scroll-policies "/safe-areas/scroll-policies"
     more "/safe-areas/more"
     status-bar "/safe-areas/status-bar"
@@ -22,6 +23,9 @@ routes nav:
     nav-toolbar "/safe-areas/nav-toolbar"
     strip "/safe-areas/strip"
     carousel "/safe-areas/carousel"
+    camera "/safe-areas/camera"
+    segments "/safe-areas/segments"
+    fitted-panes "/safe-areas/panes"
     vertical-bar "/safe-areas/vertical-bar"
     moving-edge "/safe-areas/moving-edge"
     sheet-page "/safe-areas/sheet-page":
@@ -33,6 +37,10 @@ routes nav:
       fitted-cover "/safe-areas/sheet-fitted/sheet" modal detents="fit-content"
     sheet-form "/safe-areas/sheet-form":
       form-cover "/safe-areas/sheet-form/sheet" modal sizing="form"
+    keyboard-tracking "/safe-areas/keyboard-tracking"
+    composer "/safe-areas/composer"
+    ancestors "/safe-areas/ancestors":
+      ancestor-sheet "/safe-areas/ancestors/sheet" modal
     sheet-nested "/safe-areas/sheet-nested":
       outer "/safe-areas/sheet-nested/outer" modal:
         inner "/safe-areas/sheet-nested/outer/inner" modal
@@ -81,7 +89,6 @@ type KeyboardRow = {
 }
 
 type KeyboardFrame = { x: number, y: number, width: number, height: number }
-type KeyboardEdges = { top: bool, right: bool, bottom: bool, left: bool }
 type KeyboardFacts = { guide: KeyboardFrame?, occupancy: KeyboardFrame?, near: KeyboardEdges?, away: KeyboardEdges? }
 type SideWidths = { left: number, right: number }
 type FoldObservations = { bar: SideWidths? }
@@ -110,12 +117,6 @@ fn keyboardDepth(box: EditorBox) -> string =
       case none => "Docked height unavailable"
     },
     case none => "Waiting for keyboard height"
-  }
-
-fn edgeNames(flags: KeyboardEdges?) -> string =
-  match flags {
-    case some(e) => (e.top || e.right || e.bottom || e.left) ? `${e.top ? " top" : ""}${e.right ? " right" : ""}${e.bottom ? " bottom" : ""}${e.left ? " left" : ""}` : " none",
-    case none => " unavailable"
   }
 
 fn keyboardEdges(box: EditorBox) -> string =
@@ -233,6 +234,14 @@ component DuoLab:
     nav = push(nav, path("sheet-form"))
   action presentForm:
     nav = push(nav, path("form-cover"))
+  action openTracking:
+    nav = push(nav, path("keyboard-tracking"))
+  action openComposer:
+    nav = push(nav, path("composer"))
+  action openAncestors:
+    nav = push(nav, path("ancestors"))
+  action showAncestorSheet:
+    nav = push(nav, path("ancestor-sheet"))
   action openNestedSheets:
     nav = push(nav, path("sheet-nested"))
   action openOuter:
@@ -255,6 +264,12 @@ component DuoLab:
     nav = push(nav, path("strip"))
   action openCarousel:
     nav = push(nav, path("carousel"))
+  action openCamera:
+    nav = push(nav, path("camera"))
+  action openFittedPanes:
+    nav = push(nav, path("fitted-panes"))
+  action openSegments:
+    nav = push(nav, path("segments"))
   action openVertical:
     nav = push(nav, path("vertical-bar"))
   action openToolbar:
@@ -265,6 +280,8 @@ component DuoLab:
     nav = push(nav, path("status-bar"))
   action openMovingEdge:
     nav = push(nav, path("moving-edge"))
+  action openMargins:
+    nav = push(nav, path("view-margins"))
   action openScrollPolicies:
     nav = push(nav, path("scroll-policies"))
   action openNote:
@@ -533,6 +550,8 @@ component DuoLab:
                   seed=arrangementSeed,
                   openNext=openArrangement
                 )
+              if entry.name == "view-margins":
+                Margins(routeKey=`${entry.id}`)
               if entry.name == "scroll-policies":
                 ScrollPolicies(routeKey=`${entry.id}`)
               if entry.name == "more":
@@ -549,6 +568,12 @@ component DuoLab:
                 Strip(routeKey=`${entry.id}`)
               if entry.name == "carousel":
                 Carousel(routeKey=`${entry.id}`)
+              if entry.name == "camera":
+                Camera(routeKey=`${entry.id}`)
+              if entry.name == "fitted-panes":
+                FittedPanes(routeKey=`${entry.id}`, native=viewport.arrangementAvailable)
+              if entry.name == "segments":
+                Segments(routeKey=`${entry.id}`)
               if entry.name == "vertical-bar":
                 VerticalBar(routeKey=`${entry.id}`)
               if entry.name == "nav-toolbar":
@@ -573,6 +598,14 @@ component DuoLab:
                 FormScreen(routeKey=`${entry.id}`, open=presentForm)
               if entry.name == "form-cover":
                 FormSheet(routeKey=`${entry.id}`, close=back)
+              if entry.name == "keyboard-tracking":
+                KeyboardTracking(routeKey=`${entry.id}`)
+              if entry.name == "composer":
+                Composer(routeKey=`${entry.id}`)
+              if entry.name == "ancestors":
+                Ancestors(routeKey=`${entry.id}`, open=showAncestorSheet)
+              if entry.name == "ancestor-sheet":
+                AncestorSheet(routeKey=`${entry.id}`, close=back)
               if entry.name == "sheet-nested":
                 NestedSheets(routeKey=`${entry.id}`, open=openOuter)
               if entry.name == "outer":
@@ -614,17 +647,24 @@ component DuoLab:
                           text "Push the note screen" font-size=16
                             font-weight=600
                             color="AccentColorText"
+                        button "Margins" press=openMargins buttonStyle="bordered" testId="open-margins"
                         button "Scroll Policies" press=openScrollPolicies buttonStyle="bordered" testId="open-scroll-policies"
                         button "Inline title" press=openInline buttonStyle="bordered" testId="open-nav-inline"
                         button "Large title" press=openLarge buttonStyle="bordered" testId="open-nav-large"
                         button "Strip" press=openStrip buttonStyle="bordered" testId="open-strip"
                         button "Carousel" press=openCarousel buttonStyle="bordered" testId="open-carousel"
+                        button "Camera" press=openCamera buttonStyle="bordered" testId="open-camera"
+                        button "Fitted panes" press=openFittedPanes buttonStyle="bordered" testId="open-fitted-panes"
+                        button "Segments" press=openSegments buttonStyle="bordered" testId="open-segments"
                         button "Vertical bar" press=openVertical buttonStyle="bordered" testId="open-vertical-bar"
                         button "Bottom toolbar" press=openToolbar buttonStyle="bordered" testId="open-nav-toolbar"
                         button "Header search" press=openSearch buttonStyle="bordered" testId="open-nav-search"
                         button "Moving Edge" press=openMovingEdge buttonStyle="bordered" testId="open-moving-edge"
                         button "Full Screen" press=openFullScreen buttonStyle="bordered" testId="open-fullscreen"
                         button "Sheet detents" press=openDetentScreen buttonStyle="bordered" testId="open-sheet-detents"
+                        button "Keyboard Tracking" press=openTracking buttonStyle="bordered" testId="open-keyboard-tracking"
+                        button "Composer" press=openComposer buttonStyle="bordered" testId="open-composer"
+                        button "Ancestors" press=openAncestors buttonStyle="bordered" testId="open-ancestors"
                         button "Nested sheets" press=openNestedSheets buttonStyle="bordered" testId="open-sheet-nested"
                         button "Fitted sheet" press=openFittedScreen buttonStyle="bordered" testId="open-sheet-fitted"
                         button "Form sheet" press=openFormScreen buttonStyle="bordered" testId="open-sheet-form"
@@ -688,7 +728,7 @@ component DuoLab:
                         line-height="22px"
       row role="tablist" testId="tab-bar"
         tab-bar-minimize=(current.name == "scroll-policies" ? "on-scroll-down" : "automatic")
-        display=(current.name == "note" || current.name == "nav-toolbar" ? "none" : "flex")
+        display=(current.name == "note" || current.name == "nav-toolbar" || current.name == "fitted-panes" ? "none" : "flex")
         padding-left=(twoAcross ? "env(viewport-segment-left 1 0)" : "0px")
         button role="tab" aria-controls="panel-fold" aria-selected=(nav.tab == "fold") press=selectTab("fold") testId="tab-fold" flex=1:
           image "symbol:book"
