@@ -13,8 +13,8 @@
 //!    the dismissal animation ends so a mid-dismissal `show` is never clobbered by a late `.close`.
 //! 5. `presentationControllerDidDismiss(_:)` reconciles any remaining detached popover, drains queued
 //!    `pendingShows`, and notifies waiting modals.
-//! 6. A tap outside a `.pageSheet` posts `.requestclose` for `closedby="any"` only, and a touch in
-//!    the sheet is not a tap outside.
+//! 6. Check the sheet tap's delegate and target for `closedby="any"`. The nested sheet in
+//!    `dialog_access` covers real touch delivery through UIKit.
 //! 7. Paired W1 negative controls fail on the real simulator.
 
 #[path = "navigation/applier_helpers.rs"]
@@ -170,6 +170,7 @@ fn run_app_probe(udid: &str, app_dir: &Path, bundle_id: &str) -> (bool, String) 
 const POPOVER_DISMISS_HARNESS: &str = r##"
 import Foundation
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 enum SceneTable: UInt32 { case dialog = 1, dialogpart = 2, invocation = 3, paint = 4 }
 enum SceneKind: UInt32 { case box = 1, text = 2, button = 3, field = 4 }
@@ -466,10 +467,21 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     check(
       delegate.gestureRecognizer?(tap, shouldReceive: Touch(content)) == false,
       "a touch in the pageSheet must not count as a tap outside")
-    guard delegate.gestureRecognizer?(tap, shouldReceive: Touch(dimmed)) == true,
-      delegate.gestureRecognizer?(tap, shouldRecognizeSimultaneouslyWith: UITapGestureRecognizer()) == true
-    else { return }
-    _ = (delegate as? NSObject)?.perform(NSSelectorFromString("tappedOutside:"), with: tap)
+    func shares(_ other: UIGestureRecognizer) -> Bool {
+      delegate.gestureRecognizer?(tap, shouldRecognizeSimultaneouslyWith: other) == true
+    }
+    let other = UITapGestureRecognizer()
+    container.window?.addGestureRecognizer(other)
+    check(!shares(other), "a window tap must not share the outside tap")
+    dimmed.addGestureRecognizer(other)
+    defer { dimmed.removeGestureRecognizer(other) }
+    check(shares(other), "the dimming view's tap must share the outside tap")
+    other.numberOfTapsRequired = 2
+    check(!shares(other), "a double tap must not share the outside tap")
+    check(!shares(UILongPressGestureRecognizer()), "a long press must not share the outside tap")
+    if delegate.gestureRecognizer?(tap, shouldReceive: Touch(dimmed)) == true {
+      tap.state = .ended
+    }
   }
 
   func checkOutsideTap(host: SessionView) {
@@ -480,7 +492,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
       return vc.presentingViewController != nil && !vc.isBeingPresented
     }) {
       guard let sheetVC = host.dialogues.controllers[6],
-        let sheetPres = sheetVC.presentationController
+        let sheetPres = sheetVC.presentationController, let container = sheetPres.containerView
       else {
         self.check(false, "closedby=any pageSheet controller missing")
         return self.finish()
@@ -497,11 +509,26 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
       host.dialogues.refresh(replaced: [], animated: false)
       host.nativeEvents.removeAll()
       self.tapOutside(sheetPres)
-      self.check(
-        host.nativeEvents.map(\.0) == [6] && host.nativeEvents.first?.1 == .requestclose,
-        "a tap outside a closedby=any pageSheet must post .requestclose once")
-      host.dialogues.close(6)
-      self.finish()
+      self.waitUntil({ !host.nativeEvents.isEmpty }) {
+        self.check(
+          host.nativeEvents.map(\.0) == [6] && host.nativeEvents.first?.1 == .requestclose,
+          "a tap outside a closedby=any pageSheet must post .requestclose once")
+        host.dialogues.close(6)
+        self.waitUntil({ sheetVC.presentingViewController == nil }) {
+          host.dialogues.show(6, invoker: 99, animated: false)
+          self.waitUntil({ sheetVC.presentingViewController != nil && !sheetVC.isBeingPresented }) {
+            let current = sheetVC.presentationController
+            self.check(current.map(self.outsideTaps)?.count == 1, "missing tap after reopening")
+            if current?.containerView !== container {
+              self.check(
+                container.gestureRecognizers?.contains { $0.delegate === sheetVC } != true,
+                "the previous container still has the tap")
+            }
+            host.dialogues.close(6)
+            self.finish()
+          }
+        }
+      }
     }
   }
 
@@ -670,8 +697,8 @@ fn popover_light_dismissal_and_w1_negative_controls() -> exact_apple_tool::Resul
         ),
         (
             "any_closedby",
-            "} else if enabled {",
-            "} else {",
+            "enabled ? configuredSheet?.containerView : nil",
+            "configuredSheet?.containerView",
             "a closedby=closerequest pageSheet must not watch outside taps",
         ),
         (
@@ -688,9 +715,15 @@ fn popover_light_dismissal_and_w1_negative_controls() -> exact_apple_tool::Resul
         ),
         (
             "alone",
-            "shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer\n    ) -> Bool { true }",
-            "shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer\n    ) -> Bool { false }",
-            "a tap outside a closedby=any pageSheet must post .requestclose once",
+            "other.view?.isDescendant(of: container) == true",
+            "false",
+            "the dimming view's tap must share the outside tap",
+        ),
+        (
+            "double_tap",
+            "(other as? UITapGestureRecognizer)?.numberOfTapsRequired == 1",
+            "other is UITapGestureRecognizer",
+            "a double tap must not share the outside tap",
         ),
     ] {
         assert_eq!(dialogs_src.matches(from).count(), 1, "{name}");

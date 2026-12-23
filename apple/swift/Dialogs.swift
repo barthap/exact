@@ -372,36 +372,36 @@ final class DialogHost: NSObject, UIPopoverPresentationControllerDelegate {
     var heights: String?
     private(set) var fitHeight: CGFloat?
 
-    // UIKit reports a refused swipe. Its dimming view handles taps without asking us.
+    // UIKit reports refused swipes but handles taps with the dimming view’s own recognizer.
     private weak var outsideTap: UITapGestureRecognizer?
     func watchOutside(_ enabled: Bool) {
-      guard let container = configuredSheet?.containerView else { return }
-      if let tap = outsideTap, tap.view === container {
-        if !enabled { container.removeGestureRecognizer(tap) }
-      } else if enabled {
-        let tap = UITapGestureRecognizer(target: self, action: #selector(tappedOutside))
-        tap.delegate = self
-        container.addGestureRecognizer(tap)
-        outsideTap = tap
-      }
+      let container = enabled ? configuredSheet?.containerView : nil
+      guard outsideTap?.view !== container else { return }
+      if let tap = outsideTap { tap.view?.removeGestureRecognizer(tap) }
+      guard let container else { return }
+      let tap = UITapGestureRecognizer(target: self, action: #selector(tappedOutside))
+      tap.delegate = self
+      container.addGestureRecognizer(tap)
+      outsideTap = tap
     }
     @objc private func tappedOutside(_ tap: UITapGestureRecognizer) {
-      guard let sheet = configuredSheet, sheet.containerView === tap.view,
-        let dialogs = sheet.delegate as? DialogHost,
-        let id = dialogs.controllerIDs[ObjectIdentifier(self)]
+      guard tap === outsideTap, let dialogs = presentationController?.delegate as? DialogHost,
+        let id = dialogs.controllerIDs[ObjectIdentifier(self)], dialogs.row(id)?.closedby == 2
       else { return }
       dialogs.requestClose(id)
     }
-    func gestureRecognizer(_: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-      guard presentedViewController == nil, let sheet = configuredSheet?.presentedView else {
-        return false
-      }
-      return touch.view?.isDescendant(of: sheet) == false
+    func gestureRecognizer(_ tap: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+      guard let sheet = configuredSheet?.presentedView else { return false }
+      return tap === outsideTap && presentedViewController == nil
+        && touch.view?.isDescendant(of: sheet) == false
     }
-    // Recognize alongside the dimming view’s own tap.
     func gestureRecognizer(
-      _: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer
-    ) -> Bool { true }
+      _ tap: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool {
+      guard tap === outsideTap, let container = tap.view else { return false }
+      return (other as? UITapGestureRecognizer)?.numberOfTapsRequired == 1
+        && other.view?.isDescendant(of: container) == true
+    }
 
     func updateFitHeight(_ content: CGFloat, invalidate: Bool = true) {
       guard let heights, heights.isEmpty || heights.contains("fit-content") else { return }
