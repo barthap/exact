@@ -1098,6 +1098,11 @@ fn only_images_missing_an_axis_select_natural_size_reporting() {
         ("height=36 aspect-ratio=2", false),
         (r#"height=36 aspect-ratio="2 / 1""#, false),
         (r#"width="100%" aspect-ratio="3 / 4""#, false),
+        (r#"width="100%" height=36"#, false),
+        (r#"width="100%" height="52%" aspect-ratio="4 / 3""#, false),
+        (r#"width="100%" height="52%""#, true),
+        (r#"width=150 height="52%""#, true),
+        (r#"width=150 height="calc(52% - 1px)""#, true),
         ("height=36", true),
         ("width=150", true),
         ("", true),
@@ -1110,7 +1115,7 @@ fn only_images_missing_an_axis_select_natural_size_reporting() {
         (r#"width=" min-content " height=36"#, true),
         (r#"height=36 aspect-ratio="Auto 2 / 1""#, true),
     ] {
-        let body = format!(r#"image "assets/logo.png" {dimensions}"#);
+        let body = format!("column:\n      image \"assets/logo.png\" {dimensions}");
         let plan = hello_plan(dir.path(), &body);
         let features = Features::for_plan(&plan);
         let root = crate::workspace().unwrap().join(android::KOTLIN);
@@ -1138,6 +1143,28 @@ fn only_images_missing_an_axis_select_natural_size_reporting() {
             "{dimensions}"
         );
     }
+}
+
+#[test]
+fn percentage_images_with_a_definite_height_basis_skip_reporting() {
+    let plan = contract::compile(
+        r#"component App:
+  view:
+    main height="100%":
+      column height="100%":
+        image "assets/card.jpg" width="100%" height="52%"
+      view height=240:
+        image "assets/card.jpg" width="100%" height="100%"
+      scroll position="absolute" inset=0:
+        row height="100%":
+          for i in range(2) key=i:
+            image "assets/card.jpg" width="100%" height="100%"
+"#,
+    )
+    .unwrap();
+    assert!(!Features::for_plan(&plan)
+        .link_flags
+        .contains(&"--cfg=exact_android_image_sizes"));
 }
 
 #[test]

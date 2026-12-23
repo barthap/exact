@@ -164,6 +164,10 @@ impl BoxStyle {
         self.style.apply_box(property, value);
     }
 
+    pub fn child_image_basis(&self) -> Option<bool> {
+        self.style.child_image_basis()
+    }
+
     // Inlining keeps products without the zero-minimum rule at their existing size.
     #[inline(always)]
     fn fills_viewport(&self) -> bool {

@@ -101,6 +101,13 @@ fn only_unsized_images_contribute_a_natural_flex_minimum() {
       button "toggle" press=toggle testId="toggle"
       image "assets/logo.webp" height=36 aspect-ratio="2 / 1" align-self="flex-start" testId="ratio"
       image "assets/logo.webp" height=36 aspect-ratio=(fixed ? "0 / 1" : "auto") align-self="flex-start" testId="changing"
+      column width=375 gap=14 align-items="center":
+        image "assets/logo.webp" width="100%" height=(fixed ? 60 : "52%") testId="percent"
+        text "Caption" testId="caption"
+      column width=375 height=(fixed ? 100 : "auto"):
+        column height="100%":
+          image "assets/logo.webp" width="100%" height="52%" flex-shrink=1 testId="nested"
+          view height=(fixed ? 52 : 0) flex-shrink=1
 "#,
     )
     .unwrap();
@@ -127,6 +134,8 @@ fn only_unsized_images_contribute_a_natural_flex_minimum() {
     let [logo, wide] = ["logo", "wide"].map(|id| scene.by_test_id(id).unwrap());
     let same = scene.by_test_id("same").unwrap();
     let changing = scene.by_test_id("changing").unwrap();
+    let [percent, caption, nested] =
+        ["percent", "caption", "nested"].map(|id| scene.by_test_id(id).unwrap());
     let revision = scene.revision;
     let record = |id, generation, source: &str| {
         let mut bytes = Vec::new();
@@ -136,11 +145,16 @@ fn only_unsized_images_contribute_a_natural_flex_minimum() {
         bytes.extend(source.as_bytes());
         bytes
     };
-    let measured = [logo, wide, fixed, natural, zero, ratio, same, changing]
-        .into_iter()
-        .filter(|id| scene.nodes[id].flags & FLAG_IMAGE_SIZE != 0)
-        .collect::<Vec<_>>();
-    assert_eq!(measured, [logo, wide, natural, zero, same, changing]);
+    let measured = [
+        logo, wide, fixed, natural, zero, ratio, same, changing, percent, nested,
+    ]
+    .into_iter()
+    .filter(|id| scene.nodes[id].flags & FLAG_IMAGE_SIZE != 0)
+    .collect::<Vec<_>>();
+    assert_eq!(
+        measured,
+        [logo, wide, natural, zero, same, changing, percent, nested]
+    );
     let source = "assets/logo.webp";
     let generation = scene.nodes[&logo].generation;
     for stale in [
@@ -168,6 +182,13 @@ fn only_unsized_images_contribute_a_natural_flex_minimum() {
     assert_eq!(widths(&scene, zero, third), [100., 100.]);
     assert_eq!(scene.nodes[&ratio].frame[2..], [72., 36.]);
     assert_eq!(scene.nodes[&changing].frame[2..], [150., 36.]);
+    let check_height = |scene: &wire::Mirror, height, resolved| {
+        let frame = scene.nodes[&percent].frame;
+        assert_eq!(frame[2..], [375., height]);
+        assert_eq!(scene.nodes[&caption].frame[1], frame[1] + height + 14.);
+        assert_eq!(scene.nodes[&nested].frame[2..], [375., resolved]);
+    };
+    check_height(&scene, 90., 90.);
 
     let toggle = scene.by_test_id("toggle").unwrap();
     for (expected, measure) in [([100., 100.], false), ([150., 50.], true)] {
@@ -180,7 +201,9 @@ fn only_unsized_images_contribute_a_natural_flex_minimum() {
         assert_eq!(scene.nodes[&same].frame[2..], [150., 36.]);
         assert_eq!(scene.nodes[&changing].frame[2..], [150., 36.]);
         assert_ne!(scene.nodes[&changing].flags & FLAG_IMAGE_SIZE, 0);
-        for id in [natural, same] {
+        let (height, resolved) = if measure { (90., 90.) } else { (60., 50.) };
+        check_height(&scene, height, resolved);
+        for id in [natural, same, percent, nested] {
             assert_eq!(scene.nodes[&id].flags & FLAG_IMAGE_SIZE != 0, measure);
         }
     }

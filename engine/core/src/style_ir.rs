@@ -1112,6 +1112,7 @@ impl ComputedStyle {
             && self.limits == other.limits
             && self.width == other.width
             && self.height == other.height
+            && (!ANDROID_IMAGE_SIZES || self.image_height_basis() == other.image_height_basis())
             && self.padding == other.padding
             && self.margin == other.margin
             && self.justify == other.justify
@@ -1190,8 +1191,11 @@ impl ComputedStyle {
     #[inline]
     pub fn needs_image_size(&self) -> bool {
         let ratio = self.extension(StylePropId::ASPECT_RATIO);
-        let size = [self.width, self.height, ratio.unwrap_or(StyleValue::Auto)];
-        image_needs_measurement(size.map(specifies_image_size))
+        image_needs_measurement([
+            specifies_image_size(self.width, true),
+            specifies_image_size(self.height, self.image_height_basis()),
+            ratio.is_some_and(|r| specifies_image_size(r, true)),
+        ])
     }
 
     /// Authored CSS `aspect-ratio` (`(auto, ratio)`). Initial value is `(true, None)`.
@@ -1269,6 +1273,7 @@ impl ComputedStyle {
             | u16::from(self.typography_changes(other)) << 10
             | u16::from((self.interactive() == Some(false)) != (other.interactive() == Some(false)))
                 << 11
+            | self.image_basis_changes(other)
             | (if self.inset_hidden != other.inset_hidden {
                 INHERITS_INSET_VISIBILITY
             } else {
@@ -1457,18 +1462,18 @@ impl ComputedStyle {
     }
 }
 
-/// Two specified values among width, height and ratio determine an image's box.
+/// Two resolved values among width, height and ratio determine an image's box.
 #[inline]
 pub fn image_needs_measurement([width, height, ratio]: [bool; 3]) -> bool {
     !(width && height || ratio && (width || height))
 }
 
 #[inline]
-pub fn specifies_image_size(value: StyleValue) -> bool {
+pub fn specifies_image_size(value: StyleValue, has_basis: bool) -> bool {
     match value {
         StyleValue::Ratio(pair) => valid_aspect_ratio(pair.map(f32::from_bits)),
         StyleValue::Auto | StyleValue::AutoRatio(_) | StyleValue::Keyword(_) => false,
-        _ => true,
+        _ => has_basis || !value.image_size_needs_basis(),
     }
 }
 

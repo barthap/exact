@@ -279,7 +279,63 @@ impl StyleSite {
             style.color = p.color;
             style.dark = p.dark;
         }
+        if super::ANDROID_IMAGE_SIZES && style.height.image_size_needs_basis() {
+            style.inherits |= if parent.is_none_or(ComputedStyle::supplies_image_height) {
+                DEFINITE_HEIGHT
+            } else {
+                INDEFINITE_HEIGHT
+            };
+        }
         Ok(style)
+    }
+}
+
+// The subscription records which answer the parent gave. Only a change
+// between definite and indefinite can change the need for a natural size.
+const DEFINITE_HEIGHT: u16 = 1 << 13;
+const INDEFINITE_HEIGHT: u16 = 1 << 14;
+
+impl StyleValue {
+    pub(super) fn image_size_needs_basis(self) -> bool {
+        use StyleValue::*;
+        match self {
+            Percent(_) | Math(_) | MathPx(..) => true,
+            Calc(c) => c.basis_points != 0,
+            _ => false,
+        }
+    }
+}
+
+impl ComputedStyle {
+    pub(super) fn image_height_basis(&self) -> bool {
+        self.inherits & DEFINITE_HEIGHT != 0
+    }
+
+    /// None means the box takes its answer from its own containing block.
+    pub(crate) fn child_image_basis(&self) -> Option<bool> {
+        use StyleValue::{Auto, Length};
+        match self.height {
+            // A grid area can size itself from its contents.
+            _ if self.display == Display::Grid => Some(false),
+            Auto => Some(self.position == 2 && matches!(self.insets, [Length(_), _, Length(_), _])),
+            h if h.image_size_needs_basis() => None,
+            h => Some(super::specifies_image_size(h, false)),
+        }
+    }
+
+    fn supplies_image_height(&self) -> bool {
+        self.child_image_basis()
+            .unwrap_or(self.image_height_basis())
+    }
+
+    pub(super) fn image_basis_changes(&self, other: &Self) -> u16 {
+        if super::ANDROID_IMAGE_SIZES
+            && self.supplies_image_height() != other.supplies_image_height()
+        {
+            DEFINITE_HEIGHT | INDEFINITE_HEIGHT
+        } else {
+            0
+        }
     }
 }
 

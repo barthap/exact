@@ -675,6 +675,36 @@ fn root_view(root: &NodesRow) -> bool {
         && root.node_type == NodeType::View as u8
 }
 
+/// Follow percentage heights to a fixed height, an absolute fill or the
+/// viewport. A component body can have callers with different heights.
+pub(super) fn image_height_basis(p: &Plan, image: &NodesRow) -> bool {
+    use exact_core::layout_seam::eligibility::BoxStyle;
+    use StyleId::{Bottom, Display, Height, PositionType, Top};
+    let mut node = *image;
+    while let Some(parent) = crate::sites::enclosing_row(p, &node) {
+        node = p.node(parent);
+        let mut style = BoxStyle::default();
+        for (key, b) in crate::sites::styles(p, &node) {
+            if !matches!(key, Height | Display | PositionType | Top | Bottom) {
+                continue;
+            }
+            let Some(property) = style_operand(key) else {
+                return false;
+            };
+            let Some(value) =
+                unthemed_literal(p, &b).and_then(|v| crate::baked::scalar(property, &v, None))
+            else {
+                return false;
+            };
+            style.apply(property, value);
+        }
+        if let Some(definite) = style.child_image_basis() {
+            return definite;
+        }
+    }
+    node.arm.is_none() && node.surface.is_none()
+}
+
 /// Only block flow is proven here. A grid item resolves against its grid area.
 fn definite_root_height(p: &Plan, parent: NodesId, parse: StyleLink, terminal: bool) -> bool {
     let root = p.node(parent);
