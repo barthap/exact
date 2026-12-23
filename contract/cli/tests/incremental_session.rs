@@ -666,3 +666,61 @@ fn web_plan_hits_keep_current_sources_and_observe_capture_mode() {
     assert_eq!(build(&mut session), moved);
     assert_eq!(session.cache_stats().plan_hits, 1);
 }
+
+/// Editing the SVG in a shared card invalidates a warm build. The inner
+/// card renders its image before the child next to it in the outer card.
+#[test]
+fn an_asset_edit_in_a_shared_card_reports_in_render_order() {
+    let tmp = TempDir::new("shared-image");
+    let path = tmp.path().join("app.contract");
+    let calls = "      Card()\n".repeat(6);
+    let app = format!(
+        r#"component App:
+  view:
+    column:
+      Card():
+        Card()
+        image "assets/tail.svg" alt="Tail"
+{calls}component Card:
+  slot
+  view:
+    column:
+      children
+      image "assets/card.svg" alt="Card"
+"#
+    );
+    fs::write(&path, app).unwrap();
+    let manifest = r#"{"app":{"id":"dev.test.cards","name":"Cards"},"host":{"linux":{}}}"#;
+    fs::write(tmp.path().join("app.json"), manifest).unwrap();
+    let assets = tmp.path().join("assets");
+    fs::create_dir(&assets).unwrap();
+    let [card, tail] = ["card.svg", "tail.svg"].map(|s| assets.join(s));
+    let svg = r#"<svg width="8" height="8"/>"#;
+    let broken = "<svg><g></svg>";
+    for image in [&card, &tail] {
+        fs::write(image, svg).unwrap();
+    }
+    let mut session = CompileSession::new();
+    let plan = session.compile_path(&path).unwrap();
+    assert_eq!(plan.component_defs.len(), 1);
+    let bytes = plan.encode();
+    assert_eq!(session.compile_path(&path).unwrap().encode(), bytes);
+    assert_eq!(session.cache_stats().plan_hits, 1);
+
+    let mut error_at = |line, col| {
+        for build in [session.compile_path(&path), contract::compile_path(&path)] {
+            let e = build.err().expect("native build accepted a broken SVG");
+            assert_eq!(e.id, "lower-image-svg");
+            assert_eq!((e.span.line, e.span.col), (line, col));
+        }
+    };
+    fs::write(&card, broken).unwrap();
+    error_at(18, 13);
+    fs::write(&tail, broken).unwrap();
+    error_at(18, 13);
+    fs::write(&card, svg).unwrap();
+    error_at(6, 15);
+    fs::write(&tail, svg).unwrap();
+    assert_eq!(session.compile_path(&path).unwrap().encode(), bytes);
+    assert_eq!(contract::compile_path(&path).unwrap().encode(), bytes);
+}

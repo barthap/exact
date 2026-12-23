@@ -659,7 +659,7 @@ pub(crate) fn prepare_with_expanded_tier(
         *use_counts.entry(&instance.component).or_default() += 1;
     }
     if allow_frames {
-        for (name, count) in crate::components_frames::reachable_component_use_counts(file) {
+        for (name, count) in contract_types::reachable_uses(file, []).0 {
             let entry = use_counts.entry(name).or_default();
             *entry = (*entry).max(count);
         }

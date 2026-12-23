@@ -2,7 +2,7 @@
 //! also collect complete SVG paths an image can select (LLP 1240.003 D4).
 
 use crate::LowerError;
-use contract_syntax::{Component, Expr, File, Node, Span};
+use contract_syntax::{Component, Expanded, Expr, File, Node, Span};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -12,7 +12,8 @@ const BUNDLED: &[&str] = &["assets", "deck"];
 /// Literal bundled paths, and SVG image files checked by the native parser
 /// (LLP 1011.001 D5), once per place written.
 pub(crate) fn check(
-    view: &[Node],
+    file: &File,
+    expanded: &Expanded,
     root: &Path,
     native: bool,
     mut reads: Option<&mut crate::LowerReads>,
@@ -20,7 +21,7 @@ pub(crate) fn check(
     let (mut out, mut warnings) = (Vec::new(), Vec::new());
     let mut images = HashMap::new();
     let mut seen = HashSet::new();
-    sources(view, |what, source, span| {
+    sources(file, expanded, |what, source, span| {
         // Inlined components can repeat a literal at the same source location.
         if !seen.insert((what, source.clone(), span)) {
             return;
@@ -225,12 +226,87 @@ impl<'a> Scope<'a> {
     }
 }
 
-fn sources(view: &[Node], mut visit: impl FnMut(&'static str, String, Span)) {
-    for node in Node::walk(view) {
-        media(node, |what, value| {
-            literals(value, &mut |source, span| visit(what, source, span))
-        });
+enum Read<'a> {
+    Source(&'static str, &'a Expr),
+    Part(usize),
+    Children,
+}
+
+fn reads_in_order<'a>(
+    body: &'a [Node],
+    views: &HashMap<&str, (usize, Option<usize>)>,
+    mut read: impl FnMut(Read<'a>),
+) {
+    let mut pending = vec![(body, None)];
+    while let Some((nodes, after)) = pending.pop() {
+        let Some((node, rest)) = nodes.split_first() else {
+            if let Some(i) = after {
+                read(Read::Part(i));
+            }
+            continue;
+        };
+        pending.push((rest, after));
+        if let Node::Use { name, children, .. } = node {
+            if let Some(&(first, tail)) = views.get(name.as_str()) {
+                read(Read::Part(first));
+                if tail.is_some() {
+                    pending.push((children, tail));
+                }
+                continue;
+            }
+        }
+        if matches!(node, Node::Children { .. }) {
+            read(Read::Children);
+        }
+        media(node, |what, value| read(Read::Source(what, value)));
+        pending.extend(node.child_lists().rev().map(|ns| (ns, None)));
     }
+}
+
+/// A closed view's literal media sources can't depend on props. Split its
+/// reads where it first renders its children. Each use checks the same two
+/// parts around its own children. Drain each part only once to keep the
+/// inline diagnostic order even if that view also occurs in its own fill.
+fn sources(file: &File, expanded: &Expanded, mut visit: impl FnMut(&'static str, String, Span)) {
+    let mut check =
+        |what, value: &Expr| literals(value, &mut |source, span| visit(what, source, span));
+    if expanded.unexpanded.is_empty() {
+        for node in Node::walk(&expanded.root.view) {
+            media(node, &mut check);
+        }
+        return;
+    }
+    let mut parts: Vec<Vec<Read<'_>>> = Vec::new();
+    let mut views = HashMap::new();
+    for view in contract_types::closed_views(file, &expanded.unexpanded) {
+        let first = parts.len();
+        parts.push(Vec::new());
+        let mut current = first;
+        reads_in_order(&view.view, &views, |read| match read {
+            Read::Children if current == first => {
+                current = parts.len();
+                parts.push(Vec::new());
+            }
+            Read::Children => {}
+            Read::Part(i) if parts[i].is_empty() => {}
+            read => parts[current].push(read),
+        });
+        views.insert(
+            view.name.as_str(),
+            (first, (current != first).then_some(current)),
+        );
+    }
+    let mut work = Vec::new();
+    reads_in_order(&expanded.root.view, &views, |read| {
+        work.push(read);
+        while let Some(read) = work.pop() {
+            match read {
+                Read::Source(what, value) => check(what, value),
+                Read::Part(i) => work.extend(parts[i].drain(..).rev()),
+                Read::Children => {}
+            }
+        }
+    });
 }
 
 fn media<'a>(node: &'a Node, mut source: impl FnMut(&'static str, &'a Expr)) {

@@ -26,6 +26,7 @@ mod calls;
 mod checks;
 pub use checks::style_value;
 mod closed;
+pub use closed::{closed_views, definition_order, reachable_uses};
 mod collections;
 pub use collections::collection_count_error;
 mod component;

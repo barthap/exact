@@ -13,7 +13,7 @@
 
 use crate::{ComponentTypes, Ty, Types};
 use contract_syntax::{Attr, Component, Expr, File, Node, Stmt};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// Tags guaranteed to be self-contained inside a closed-interface component (matching
 /// `contract_lower::components_frames::FRAMED_BODY_TAGS`, excluding `scroll`, `svg`, and
@@ -97,16 +97,6 @@ fn root_element_tag(view: &[Node]) -> Option<&str> {
         Node::Element { tag, .. } if CLOSED_ROOTS.contains(&tag.as_str()) => Some(tag.as_str()),
         _ => None,
     }
-}
-
-fn direct_use_targets(c: &Component) -> Vec<&str> {
-    let mut out = Vec::new();
-    for n in Node::walk(&c.view) {
-        if let Node::Use { name, .. } = n {
-            out.push(name.as_str());
-        }
-    }
-    out
 }
 
 /// Check whether `c` is a strictly closed-interface component that can be checked once
@@ -216,41 +206,41 @@ fn is_closed_candidate(file: &File, c: &Component, ct: &ComponentTypes) -> bool 
     controls_named
 }
 
-/// Count how many static use sites target each component across the root, declared route
-/// screens, and all reachable components, plus detect whether the call graph contains a
-/// high-fanout or deep `slot` chain that would blow up full expansion.
-fn reachable_stats<'a>(file: &'a File, types: &'a Types) -> (BTreeMap<&'a str, usize>, bool) {
-    let by_name: BTreeMap<&str, &Component> = file
+/// The number of call sites for each view reachable from the entry or the
+/// given route roots, and whether any of those views yields its fill twice.
+pub fn reachable_uses<'a>(
+    file: &'a File,
+    routes: impl IntoIterator<Item = &'a str>,
+) -> (BTreeMap<&'a str, usize>, bool) {
+    let mut unseen: HashMap<_, _> = file
         .components
         .iter()
         .map(|c| (c.name.as_str(), c))
         .collect();
-    let mut visited = BTreeSet::new();
-    let mut stack = vec![file.components[0].name.as_str()];
-    for route_comp in &types.shapes.route_components {
-        stack.push(route_comp.as_str());
-    }
-    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut has_multi_slot_use = false;
-    while let Some(name) = stack.pop() {
-        if !visited.insert(name) {
-            continue;
-        }
-        let Some(&c) = by_name.get(name) else {
+    let mut pending: Vec<_> = routes.into_iter().collect();
+    pending.extend(file.components.first().map(|c| c.name.as_str()));
+    let mut counts = BTreeMap::new();
+    let mut repeats_fill = false;
+    while let Some(name) = pending.pop() {
+        let Some(c) = unseen.remove(name) else {
             continue;
         };
-        let slot_yields = Node::walk(&c.view)
-            .filter(|n| matches!(n, Node::Children { .. }))
-            .count();
-        if slot_yields >= 2 {
-            has_multi_slot_use = true;
-        }
-        for target in direct_use_targets(c) {
-            *counts.entry(target).or_default() += 1;
-            stack.push(target);
+        let mut yielded = false;
+        for node in Node::walk(&c.view) {
+            match node {
+                Node::Use { name, .. } => {
+                    *counts.entry(name.as_str()).or_default() += 1;
+                    pending.push(name.as_str());
+                }
+                Node::Children { .. } => {
+                    repeats_fill |= yielded;
+                    yielded = true;
+                }
+                _ => {}
+            }
         }
     }
-    (counts, has_multi_slot_use)
+    (counts, repeats_fill)
 }
 
 /// Check whether every `Node::Use` of `closed` across `file` sits in a plain container context
@@ -357,7 +347,10 @@ pub(crate) fn select_unexpanded(file: &File, types: &Types) -> BTreeSet<String> 
     // Keep `select_unexpanded` strictly below the Format-6 DAG nesting limit (16) and allow
     // single-use closed wrappers inside multi-yield `slot` DAGs (e.g. Curve D depth-16) so
     // `expand_checked_selective` never blows up exponentially in `contract_types`.
-    let (counts, has_multi_slot) = reachable_stats(file, types);
+    let (counts, has_multi_slot) = reachable_uses(
+        file,
+        types.shapes.route_components.iter().map(String::as_str),
+    );
     let max_uses = counts.values().copied().max().unwrap_or(0);
     if !has_multi_slot && max_uses < 8 {
         return BTreeSet::new();
@@ -394,96 +387,72 @@ pub(crate) fn select_unexpanded(file: &File, types: &Types) -> BTreeSet<String> 
         closed.remove(&name);
     }
 
-    // Prune to a valid acyclic DAG of depth <= 16 where every nested `Node::Use` inside a
-    // closed component targets another closed component.
-    prune_closed_dag(file, &mut closed);
-    closed
+    closed_views(file, &closed)
+        .into_iter()
+        .map(|c| c.name.clone())
+        .collect()
 }
 
-fn prune_closed_dag(file: &File, keep: &mut BTreeSet<String>) {
-    let by_name: BTreeMap<&str, &Component> = file
+/// The frontend keeps a view only if it can keep every view it calls.
+pub fn closed_views<'a>(file: &'a File, candidates: &BTreeSet<String>) -> Vec<&'a Component> {
+    definition_order(file, candidates, |_| true, |_, _, _| false)
+}
+
+/// The views eligible for definitions, with each callee before its caller.
+/// Admit one level at a time up to the plan's 16-level limit. A cycle,
+/// a missing definition or a disallowed call leaves its callers out too.
+pub fn definition_order<'a>(
+    file: &'a File,
+    candidates: &BTreeSet<String>,
+    can_call: impl Fn(&Component) -> bool,
+    can_inline: impl Fn(&Component, &Component, &[Attr]) -> bool,
+) -> Vec<&'a Component> {
+    if candidates.is_empty() {
+        return Vec::new();
+    }
+    let by_name: HashMap<_, _> = file
         .components
         .iter()
         .skip(1)
-        .map(|c| (c.name.as_str(), c))
+        .map(|c| (&c.name, c))
         .collect();
-    loop {
-        let mut drop_list = Vec::new();
-        for name in keep.iter() {
-            let Some(&c) = by_name.get(name.as_str()) else {
-                drop_list.push(name.clone());
-                continue;
-            };
-            if direct_use_targets(c)
-                .into_iter()
-                .any(|target| !keep.contains(target))
-            {
-                drop_list.push(name.clone());
-            }
-        }
-        if drop_list.is_empty() {
-            break;
-        }
-        for name in drop_list {
-            keep.remove(&name);
-        }
-    }
-    // Enforce acyclic DAG depth <= 16 (matching Format-6 `FRAMES_FORMAT_DIGEST` validator).
-    let names: Vec<String> = keep.iter().cloned().collect();
-    let mut color: BTreeMap<&str, u8> = BTreeMap::new();
-    let mut depth: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut bad = BTreeSet::new();
-    fn visit<'a>(
-        u: &'a str,
-        by_name: &BTreeMap<&'a str, &'a Component>,
-        keep: &BTreeSet<String>,
-        color: &mut BTreeMap<&'a str, u8>,
-        depth: &mut BTreeMap<&'a str, usize>,
-        bad: &mut BTreeSet<String>,
-    ) -> Option<usize> {
-        match color.get(u).copied().unwrap_or(0) {
-            1 => {
-                bad.insert(u.to_owned());
-                return None;
-            }
-            2 => return depth.get(u).copied(),
-            _ => {}
-        }
-        color.insert(u, 1);
-        let mut best = 1usize;
-        if let Some(&c) = by_name.get(u) {
-            for v in direct_use_targets(c) {
-                if !keep.contains(v) {
-                    continue;
-                }
-                match visit(v, by_name, keep, color, depth, bad) {
-                    Some(d) if d + 1 <= 16 => best = best.max(d + 1),
-                    _ => {
-                        bad.insert(u.to_owned());
-                        color.insert(u, 2);
+    let mut pending: Vec<_> = candidates
+        .iter()
+        .filter_map(|name| {
+            let &view = by_name.get(name)?;
+            let mut calls = Vec::new();
+            for node in Node::walk(&view.view) {
+                if let Node::Use { name, args, .. } = node {
+                    let &child = by_name.get(name)?;
+                    if candidates.contains(name) {
+                        if !can_call(child) {
+                            return None;
+                        }
+                        calls.push(name.as_str());
+                    } else if !can_inline(view, child, args) {
                         return None;
                     }
                 }
             }
+            Some((view, calls))
+        })
+        .collect();
+    let mut ready = HashSet::new();
+    let mut views = Vec::with_capacity(pending.len());
+    for _ in 0..16 {
+        let start = views.len();
+        pending.retain(|(view, calls)| {
+            if calls.iter().all(|name| ready.contains(name)) {
+                views.push(*view);
+                false
+            } else {
+                true
+            }
+        });
+        if start == views.len() || pending.is_empty() {
+            break;
         }
-        color.insert(u, 2);
-        depth.insert(u, best);
-        Some(best)
+        ready.extend(views[start..].iter().map(|c| c.name.as_str()));
     }
-    for name in &names {
-        let _ = visit(
-            name.as_str(),
-            &by_name,
-            keep,
-            &mut color,
-            &mut depth,
-            &mut bad,
-        );
-    }
-    if !bad.is_empty() {
-        for name in bad {
-            keep.remove(&name);
-        }
-        prune_closed_dag(file, keep);
-    }
+    views
 }

@@ -287,7 +287,7 @@ impl<'a> Lowerer<'a> {
                 .iter()
                 .any(|t| matches!(t, contract_types::Ty::Action(_)));
             let has_slot = crate::components_frames::has_children_slot(c);
-            let has_nested = !crate::components_frames::direct_use_targets(c).is_empty();
+            let has_nested = Node::walk(&c.view).any(|n| matches!(n, Node::Use { .. }));
             let framed = !c.states.is_empty()
                 || !c.actions.is_empty()
                 || has_action_props

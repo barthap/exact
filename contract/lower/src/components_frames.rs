@@ -241,35 +241,10 @@ pub(crate) fn has_children_slot(c: &Component) -> bool {
     Node::walk(&c.view).any(|n| matches!(n, Node::Children { .. }))
 }
 
-/// Collect all `Node::Use` target component names referenced directly inside `c`'s view.
-pub(crate) fn direct_use_targets(c: &Component) -> Vec<&str> {
-    let mut out = Vec::new();
-    for n in Node::walk(&c.view) {
-        if let Node::Use { name, .. } = n {
-            out.push(name.as_str());
-        }
-    }
-    out
-}
-
-/// Filter `keep` to a valid acyclic DAG of depth <= 16.
-///
-/// A kept component may reference either:
-/// - another component in `keep` with no injects to resolve at the caller, or
-/// - a stateless, pure-display, slot-free component NOT in `keep` (e.g., a conditional `<svg>`
-///   icon like `Icon`), which `expand_selective_sites` selectively inlines into the kept
-///   component's body before lowering.
+/// Calls with injections need the caller's nearest provider.
+/// A display leaf such as an icon can stay inline in a slot-free caller.
 pub(crate) fn prune_nested_dag(file: &contract_syntax::File, keep: &mut BTreeSet<String>) {
-    let by_name: BTreeMap<&str, &Component> = file
-        .components
-        .iter()
-        .skip(1)
-        .map(|c| (c.name.as_str(), c))
-        .collect();
-    let inlineable_pure_child = |name: &str| -> bool {
-        let Some(&c) = by_name.get(name) else {
-            return false;
-        };
+    fn display_leaf(c: &Component) -> bool {
         c.states.is_empty()
             && c.actions.is_empty()
             && c.resources.is_empty()
@@ -281,110 +256,25 @@ pub(crate) fn prune_nested_dag(file: &contract_syntax::File, keep: &mut BTreeSet
             && c.injects.is_empty()
             && c.params.list.is_empty()
             && c.anatomy.is_empty()
-            && direct_use_targets(c).is_empty()
             && !has_children_slot(c)
             // A wheel veto depends on the caller's action, even through a wrapper.
             && !Node::walk(&c.view).any(|n| {
-                matches!(n, Node::Element { attrs, .. } if attrs.iter().any(|a| a.name == "wheel"))
+                matches!(n, Node::Use { .. }) || matches!(n, Node::Element { attrs, .. } if attrs.iter().any(|a| a.name == "wheel"))
             })
-    };
-    // 1. Fixpoint: drop any component whose body contains a `Node::Use` that is neither in `keep`
-    //    nor a self-contained stateless helper safe to inline into the def body.
-    loop {
-        let mut drop_list = Vec::new();
-        for name in keep.iter() {
-            let Some(&c) = by_name.get(name.as_str()) else {
-                drop_list.push(name.clone());
-                continue;
-            };
-            let bad_use = Node::walk(&c.view).any(|n| match n {
-                Node::Use {
-                    name: target, args, ..
-                } => {
-                    // Only expansion at the caller can bind the child's nearest provider.
-                    if keep.contains(target) {
-                        return by_name
-                            .get(target.as_str())
-                            .is_some_and(|child| !child.injects.is_empty());
-                    }
-                    has_children_slot(c)
-                        || !inlineable_pure_child(target)
-                        || by_name.get(target.as_str()).is_some_and(|child| {
-                            crate::components_svg_tint::has_inline_unproved_svg_tint(child, args)
-                        })
-                }
-                _ => false,
-            });
-            if bad_use {
-                drop_list.push(name.clone());
-            }
-        }
-        if drop_list.is_empty() {
-            break;
-        }
-        for name in drop_list {
-            keep.remove(&name);
-        }
     }
-    // 2. Drop cycles or DAG chains deeper than 16.
-    let names: Vec<String> = keep.iter().cloned().collect();
-    let mut color: BTreeMap<&str, u8> = BTreeMap::new();
-    let mut depth: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut bad = BTreeSet::new();
-    fn visit<'a>(
-        u: &'a str,
-        by_name: &BTreeMap<&'a str, &'a Component>,
-        keep: &BTreeSet<String>,
-        color: &mut BTreeMap<&'a str, u8>,
-        depth: &mut BTreeMap<&'a str, usize>,
-        bad: &mut BTreeSet<String>,
-    ) -> Option<usize> {
-        match color.get(u).copied().unwrap_or(0) {
-            1 => {
-                bad.insert(u.to_owned());
-                return None;
-            }
-            2 => return depth.get(u).copied(),
-            _ => {}
-        }
-        color.insert(u, 1);
-        let mut best = 1usize;
-        if let Some(&c) = by_name.get(u) {
-            for v in direct_use_targets(c) {
-                if !keep.contains(v) {
-                    continue;
-                }
-                match visit(v, by_name, keep, color, depth, bad) {
-                    Some(d) if d + 1 <= 16 => best = best.max(d + 1),
-                    _ => {
-                        bad.insert(u.to_owned());
-                        color.insert(u, 2);
-                        return None;
-                    }
-                }
-            }
-        }
-        color.insert(u, 2);
-        depth.insert(u, best);
-        Some(best)
-    }
-    for name in &names {
-        let _ = visit(
-            name.as_str(),
-            &by_name,
-            keep,
-            &mut color,
-            &mut depth,
-            &mut bad,
-        );
-    }
-    if !bad.is_empty() {
-        for name in bad {
-            keep.remove(&name);
-        }
-        // Re-prune dependents of dropped nodes.
-        prune_nested_dag(file, keep);
-    }
+    *keep = contract_types::definition_order(
+        file,
+        keep,
+        |child| child.injects.is_empty(),
+        |parent, child, args| {
+            !has_children_slot(parent)
+                && display_leaf(child)
+                && !crate::components_svg_tint::has_inline_unproved_svg_tint(child, args)
+        },
+    )
+    .into_iter()
+    .map(|c| c.name.clone())
+    .collect();
 }
 
 /// A shared body needs a definition for each nested call. Drop parents
@@ -524,40 +414,6 @@ fn collect_stmt_idents<'a>(stmts: &'a [Stmt], names: &mut BTreeSet<&'a str>) {
             _ => {}
         }
     }
-}
-
-/// Count total static use occurrences of each component in `file` across the root and all
-/// components reachable from it — without needing exponential full inlining first!
-/// Used for `ComponentTier::Frames` so even a depth-12 binary-branch `slot` wrapper gets
-/// admitted before full expansion blows up.
-pub(crate) fn reachable_component_use_counts<'a>(
-    file: &'a contract_syntax::File,
-) -> BTreeMap<&'a str, usize> {
-    let by_name: BTreeMap<&str, &Component> = file
-        .components
-        .iter()
-        .map(|c| (c.name.as_str(), c))
-        .collect();
-    let mut visited = BTreeSet::new();
-    let mut stack: Vec<&str> = file
-        .components
-        .first()
-        .map(|c| vec![c.name.as_str()])
-        .unwrap_or_default();
-    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
-    while let Some(name) = stack.pop() {
-        if !visited.insert(name) {
-            continue;
-        }
-        let Some(&c) = by_name.get(name) else {
-            continue;
-        };
-        for target in direct_use_targets(c) {
-            *counts.entry(target).or_default() += 1;
-            stack.push(target);
-        }
-    }
-    counts
 }
 
 /// Link each selectively inlined use to the same child of the same checked

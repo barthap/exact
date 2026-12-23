@@ -421,7 +421,8 @@ fn lower_expanded(
         .filter(|_| !cx.stops_at_retention())
         .map(|root| {
             bundled::check(
-                &full_ex.root.view,
+                checked.file,
+                full_ex,
                 root,
                 targets.iter().any(|target| target.name != "web"),
                 cx.reads.as_mut(),
