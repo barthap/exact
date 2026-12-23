@@ -39,6 +39,8 @@ pub fn development(input: TokenStream) -> TokenStream {
 /// Derives the canonical encoding of a struct or an enum, and checks what it holds.
 ///
 /// - Field tags are small stable integers: declaration order, or `#[data(tag = n)]`.
+///   A field or variant declared between others moves the tags after it, so a new one
+///   goes last.
 /// - `#[data(default)]` lets a field be absent from a save written before it existed.
 /// - `#[data(name = "…")]` on the type sets the name its id is the hash of.
 /// - `#[data(unit = "ticks")]` or `"srgb8"` on a field is its unit in the authoring
