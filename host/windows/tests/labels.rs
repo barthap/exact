@@ -274,6 +274,27 @@ mod native {
         shown.unwrap()
     }
 
+    #[cfg(feature = "quads")]
+    #[test]
+    fn seeded_an_animated_window_measures_with_directwrite() {
+        let source = r#"component App:
+  view:
+    column width=200 height=80 align-items="flex-start":
+      text "iiii" testId="word" font-size=20
+"#;
+        let width = |host: &display::Host| {
+            let node = host.find("word").unwrap();
+            host.snapshot().window_frame(node).unwrap().2.to_string()
+        };
+        let program = compile(source).with_directwrite();
+        let still = Display::open(&program, (200, 80), 96, || {}).unwrap();
+        // The error of its first sample ends the window.
+        let animation = exact_windows::Animation::new(move |host, _, _| Err(width(host)));
+        let plan = contract::compile(source).unwrap();
+        let animated = exact_windows::run_animated(plan, animation);
+        assert_eq!(animated, Err(width(&still.host)));
+    }
+
     #[test]
     fn seeded_emergency_break_moves_the_next_row_and_paints_the_suffix() {
         let lines = |space, wrap| {
