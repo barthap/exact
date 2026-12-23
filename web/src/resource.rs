@@ -200,23 +200,27 @@ pub(crate) fn adopts_by_key(plan: &Plan, development: bool) -> bool {
     !(development || crate::routes::enabled(plan) || transactional(plan))
 }
 
-/// The value of `k` for a published row where keys are not qualified. `view_arms` starts it again
-/// in each keyed row unless that row is directly in another, and a component factory adds its use.
+/// The patcher matches siblings by key. Only an intervening element gives a list its own scope.
 pub(crate) fn row_suffix<'a>(
     plan: &Plan,
     steps: impl Iterator<Item = SsrOccurrence<'a>>,
 ) -> String {
-    steps.fold(String::new(), |k, step| match step {
-        SsrOccurrence::Component(id) => format!("{k}:u{}", id.0),
-        SsrOccurrence::Row(region, key, ordinal) => {
-            let row = format!("r{}:{}:{ordinal}", region.0, row_key(key));
-            if plan.row_in_row(region) {
-                format!("{k}:{row}")
-            } else {
-                row
+    use std::fmt::Write;
+    let mut k = String::new();
+    for step in steps {
+        match step {
+            SsrOccurrence::Component(id) => write!(k, ":u{}", id.0).unwrap(),
+            SsrOccurrence::Row(region, key, ordinal) => {
+                if plan.row_in_row(region) {
+                    k.push(':');
+                } else {
+                    k.clear();
+                }
+                write!(k, "r{}:{}:{ordinal}", region.0, row_key(key)).unwrap();
             }
         }
-    })
+    }
+    k
 }
 
 pub(crate) fn key_expr(plan: &Plan, code: Code, scope: &Scope) -> Checked<String> {
@@ -267,6 +271,9 @@ pub(crate) fn view(
     scope.flat = plan.facts.flat_view.get();
     scope.instances = instances;
     scope.qualified_keys = repeat_keys_qualified(plan, instances, census.session_selection);
+    plan.facts
+        .each_prefix
+        .set(!scope.flat && !scope.qualified_keys && plan.has_nested_rows());
     let split = crate::routes::split::active(plan, census);
     scope.root_text =
         scope.flat && instances && !split && arm.is_none() && range_rows::root_text(plan);

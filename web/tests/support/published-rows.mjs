@@ -23,6 +23,10 @@ export function registerPublishedRows({mode, page}) {
         rows: '["a", "b"]', order: 'a,a1,a2,b,b1,b2',
         row: `${field}\n        if name != "":\n          for part in ["1", "2"] key=part:\n            input aria-label=part testId=\`\${name}\${part}\``,
       },
+      'three lists with repeated outer keys and indexed inner rows': {
+        rows: '["a", "a"]', order: 'a10,a11,a20,a21,a10,a11,a20,a21',
+        row: 'for part in ["1", "2"] key=part:\n          for mark, i in ["!", "!"] key=i:\n            input aria-label=mark testId=`${name}${part}${i}`',
+      },
       'a list in a match in a row': {
         rows: '["a", "b", "c"]', order: 'a1,a2,b3,c3',
         row: `match (name == "a" ? some(name) : none):
