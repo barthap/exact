@@ -101,8 +101,9 @@ pub(crate) fn eval_route_pages(
             ));
             continue;
         };
+        let previous = total_pages;
         total_pages = total_pages.saturating_add(list.len());
-        if total_pages > MAX_STATIC_PAGES_TOTAL {
+        if previous <= MAX_STATIC_PAGES_TOTAL && total_pages > MAX_STATIC_PAGES_TOTAL {
             errors.push(pages_err(
                 "route-pages-limit",
                 format!(
@@ -112,7 +113,14 @@ pub(crate) fn eval_route_pages(
                 ),
                 item.span,
             ));
-            break;
+        }
+        if total_pages > MAX_STATIC_PAGES_TOTAL {
+            // Keep checking individual lists without retaining more than
+            // one list of paths after the app exceeds its budget.
+            page_owners.clear();
+            if list.len() > MAX_STATIC_PAGES_TOTAL {
+                continue;
+            }
         }
 
         let row = routes.rows.iter().find(|r| r.name == item.route_name);
@@ -208,7 +216,9 @@ pub(crate) fn eval_route_pages(
             page_owners.insert(folded_url, item.route_name.as_str());
             slugs.push(raw.to_owned());
         }
-        out.insert(item.route_name.clone(), slugs);
+        if errors.is_empty() {
+            out.insert(item.route_name.clone(), slugs);
+        }
     }
 
     if errors.is_empty() {

@@ -62,7 +62,7 @@ Extend the route `pages=` clause on a single-parameter route (`:param`) to admit
   - Must not contain duplicates (after canonical URL encoding and NFD case-folding matching `web/src/output.rs::folded`; refused with `route-pages-duplicate`).
   - Check declaration order against the evaluated lists so a closed pattern shadows only its listed paths.
   - Each output path belongs to one route. A collision with a literal route, a literal redirect, or another enumerated page is refused with `route-pages-collision`.
-  - All static `pages=` lists share a budget of 32,768 entries per app. Each entry adds one document regardless of how the author groups the routes. One route can use the full budget, which fits `range(32768).map(...)` within the evaluator's 65,536 list steps. Literal routes do not count. The compiler reports `route-pages-limit` on the first list that takes the total over the limit.
+  - All static `pages=` lists share a budget of 32,768 entries per app. Each entry adds one document regardless of how the author groups the routes. One route can use the full budget, which fits `range(32768).map(...)` within the evaluator's 65,536 list steps. Literal routes do not count. The compiler reports `route-pages-limit` on the first list that takes the total over the limit. From there it checks each list that fits on its own for invalid segments, type errors and duplicates.
 
 Open route patterns in the same app must remain disjoint under their declared parameter types, including when an enumerated route emits zero pages. A conflict identifies the later open route.
 

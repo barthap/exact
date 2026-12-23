@@ -657,14 +657,6 @@ impl Sheet {
         (out, map)
     }
 
-    /// A shared script cannot rely on classes installed by a particular document.
-    pub(crate) fn inline_styles(&self, script: &str) -> String {
-        if self.mark.is_empty() {
-            return script.to_owned();
-        }
-        self.resolve(script, &BTreeSet::new(), &mut BTreeSet::new())
-    }
-
     /// Resolve all placeholder tokens in `text`, recording any hoisted class IDs used.
     fn resolve(&self, text: &str, allowed: &BTreeSet<usize>, used: &mut BTreeSet<usize>) -> String {
         self.resolve_mapped(text, allowed, used, false).0

@@ -438,14 +438,23 @@ component App:
 
     let over = source.replace(
         "component App:",
-        "  extra \"/extra/:id\" render=build pages=[\"one\"]\ncomponent App:",
+        r#"  extra "/extra/:id" render=build pages=["one"]
+  bad "/bad/:id" render=build pages=["bad/slug"]
+component App:"#,
     );
-    let err = contract::compile(&over).unwrap_err();
+    let errors =
+        contract::compile_path_source_all(std::path::Path::new("app.contract"), &over, false)
+            .err()
+            .expect("over budget and an invalid segment");
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    let err = &errors[0];
     assert_eq!(err.id, "route-pages-limit", "{err}");
     assert_eq!(err.span.line, 4);
     for detail in ["extra", "32769", "32768"] {
         assert!(err.message.contains(detail), "{err}");
     }
+    assert_eq!(errors[1].id, "route-pages-invalid-segment");
+    assert_eq!(errors[1].span.line, 5);
 }
 
 #[test]

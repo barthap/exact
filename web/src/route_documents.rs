@@ -98,7 +98,7 @@ pub(crate) fn project(
     let mut development_scripts = BTreeMap::<String, Vec<&str>>::new();
     let mut tab_cache = BTreeMap::new();
     let mut list_hint_cache = list_hint::Cache::default();
-    let share_url_reader =
+    let can_share_url_reader =
         census.data_regions && static_pages::has_static_pages(plan) && !routes::stateful(plan);
     let mut last_reader: Option<(String, String)> = None;
     // Parameterized pages share derive values and handler facts by route shape.
@@ -129,6 +129,7 @@ pub(crate) fn project(
             || json!({"route":url,"nodes":plan.nodes.len()}),
         );
         let projecting = timed();
+        let mut share_url_reader = false;
         let (mut page, route_proof, route_draws, own_selection, tx_doc) = runner
             .and_then(|mut runner| {
                 if !readers.is_empty() {
@@ -285,6 +286,11 @@ pub(crate) fn project(
                         .get_or_insert_with(|| region_tx::constant_derives(plan, &runner))
                         .clone();
                 }
+                // A shared reader cannot rely on a document's class names.
+                // Emit inline styles in both the initial markup and its patches.
+                share_url_reader = can_share_url_reader && live_page;
+                let classes = census.css_sheet.enabled;
+                census.css_sheet.enabled &= !share_url_reader;
                 let mut page = projection::project_plan(
                     projection_plan,
                     &runner,
@@ -298,6 +304,7 @@ pub(crate) fn project(
                             && (shared.development_view || activates && snapshot.is_none()),
                     ),
                 )?;
+                census.css_sheet.enabled = classes;
                 if census.shared_region_url && pattern_shell && page.activation_view.is_some() {
                     page.region_draft = Some(
                         regions::Draft::settled(plan, &runner).map_err(projection::unsupported)?,
@@ -470,8 +477,7 @@ pub(crate) fn project(
                 .as_ref()
                 .is_none_or(|(js, _)| js != &page.activation)
             {
-                let resolved = census.css_sheet.inline_styles(&page.activation);
-                last_reader = output::session_asset(&resolved).map(|(path, tag, script)| {
+                last_reader = output::session_asset(&page.activation).map(|(path, tag, script)| {
                     out.files.entry(path).or_insert_with(|| script.to_vec());
                     (page.activation.clone(), tag)
                 });
