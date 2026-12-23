@@ -14,20 +14,18 @@ BUILD_PROP = "beaeee04d595c9775faab0dc9797c0e507b9f56168529da7f388e829338401fc"
 
 
 def boot_command(sdk):
-    user = os.getuid()
-    assert user and user == os.geteuid()
+    assert os.getuid() == os.geteuid() != 0
     kvm = Path("/dev/kvm")
-    accel = "off"
+    env = {k: os.environ[k] for k in ("HOME", "USER", "PATH", "LANG", "ANDROID_HOME", "ANDROID_AVD_HOME")}
     if os.access(kvm, os.R_OK | os.W_OK):
         assert stat.S_ISCHR(kvm.stat().st_mode)
-        accel = "on"
-    names = ("HOME", "USER", "PATH", "LANG", "ANDROID_HOME", "ANDROID_AVD_HOME")
-    env = {k: os.environ[k] for k in names}
-    if accel == "off":
+        accel, cores = "on", "2"
+    else:
+        accel, cores = "off", "1"
         env["ANDROID_I_WANT_MY_TCG"] = "yes"
     return [str(sdk / "emulator/emulator"), "-avd", "Reader", "-port", "5554",
             "-no-window", "-no-audio", "-no-snapshot", "-no-boot-anim", "-no-metrics",
-            "-accel", accel, "-cores", "2" if accel == "on" else "1", "-gpu", "swiftshader"], env, accel == "off"
+            "-accel", accel, "-cores", cores, "-gpu", "swiftshader"], env, accel == "off"
 
 
 def boot_errors(log):
@@ -51,9 +49,10 @@ def wait_for_boot(device, phone, log, progress):
             print(json.dumps(record), file=progress, flush=True)
             raise RuntimeError(record)
         try:
-            device.adb("wait-for-device", timeout=10)
-            ready = device.adb("shell", "getprop", "sys.boot_completed", timeout=10).strip() == b"1"
-            state = "booted" if ready else "booting"
+            state = "booting"
+            if device.adb("wait-for-device", "shell", "getprop", "sys.boot_completed", timeout=10).strip() == b"1":
+                user = device.adb("shell", "am", "get-started-user-state", "0", timeout=60)
+                state = "booted" if user.strip() == b"RUNNING_UNLOCKED" else "waiting for user 0"
         except subprocess.TimeoutExpired:
             state = "waiting for adb"
         except subprocess.CalledProcessError as error:
@@ -62,9 +61,9 @@ def wait_for_boot(device, phone, log, progress):
             record = dict(status=state, seconds=time.monotonic() - start)
             print(json.dumps(record), flush=True)
             print(json.dumps(record), file=progress, flush=True)
+            if state == "booted":
+                return
             last = state
-        if state == "booted":
-            return
         time.sleep(2)
 
 
@@ -80,6 +79,8 @@ def main(sdk, work, proof):
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=True)
     prop = sdk.joinpath(*IMAGE.split(";"), "build.prop")
     assert sha256(prop.read_bytes()).hexdigest() == BUILD_PROP
+    build = Path(__file__).with_name("build.py")
+    subprocess.run([sys.executable, "-I", "-B", build, sdk, work, proof], check=True)
     subprocess.run([tools / "avdmanager", "create", "avd", "-n", "Reader", "-k", IMAGE,
                     "-d", "pixel_2", "-p", home / "Reader.avd"], input=b"no\n", check=True)
     log = home / "boot.log"
@@ -100,8 +101,6 @@ def main(sdk, work, proof):
                 assert api == "30" and "arm64-v8a" in abis.split(",") and bridge.endswith(".so")
                 (proof / "device.json").write_text(json.dumps(dict(
                     api=api, abis=abis, bridge=bridge, build=fingerprint, prop=BUILD_PROP)))
-                subprocess.run([sys.executable, "-I", "-B", Path(__file__).with_name("build.py"),
-                                sdk, work, proof], check=True)
                 for name in ("stale", "read"):
                     d.read(name, work, proof)
             finally:
