@@ -181,7 +181,7 @@ extension TextAreaProbeMain {
         field.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
         edit()
         field.unmarkText()
-        host.textInputDidChangeSelection(field)
+        host.textInputDidChangeSelection(bar.editor)
         header.bind(SelectionSearchField(frame: frame), host, scene)
         settleSelection()
         check(host.commits.isEmpty, "replaced header editor delivered a stale commit")
