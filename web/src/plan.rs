@@ -264,6 +264,8 @@ pub(crate) struct Facts {
     pub(crate) outer_item_reads: RefCell<BTreeSet<(exact_plan::RegionsId, exact_plan::RegionsId)>>,
     pub(crate) route_inputs: BTreeSet<usize>,
     pub(crate) view_each: Cell<bool>,
+    /// All inline lists in a view share the same `each` signature.
+    pub(crate) each_prefix: Cell<bool>,
     pub(crate) compared_rows: RefCell<BTreeMap<usize, Vec<usize>>>,
     pub(crate) display_rows: RefCell<BTreeSet<usize>>,
     pub(crate) filtered_rows: Cell<bool>,
@@ -974,12 +976,20 @@ impl<'p> Plan<'p> {
 
     /// Whether a list's rows sit in a row of another list with no element between them.
     pub(crate) fn row_in_row(&self, id: RegionsId) -> bool {
-        let outer = |region: &&exact_plan::RegionsRow| {
-            let arm = region.arm.filter(|_| region.parent.is_none())?;
-            Some(self.region(self.arm(arm).region))
-        };
-        std::iter::successors(outer(&self.region(id)), outer)
-            .any(|region| region.kind == RegionKind::Each)
+        let mut region = self.region(id);
+        while let (None, Some(arm)) = (region.parent, region.arm) {
+            region = self.region(self.arm(arm).region);
+            if region.kind == RegionKind::Each {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub(crate) fn has_nested_rows(&self) -> bool {
+        self.regions.iter().enumerate().any(|(id, region)| {
+            region.kind == RegionKind::Each && self.row_in_row(RegionsId(id as u32))
+        })
     }
 
     pub(crate) fn baked_site(&self, node: &exact_plan::NodesRow) -> bool {
