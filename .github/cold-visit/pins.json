@@ -1,27 +1,7 @@
 {
-  "recipe": [
-    "da68d7675b1e55cd0744282e8281bbb83bc3dae8",
-    "e6849907d07a84047b7555c50ff759197c5d96f3"
-  ],
-  "product": [
-    "518abe9fe968b199362e80a7f2dba8d25b0c15a5",
-    "ebc0019b11ccc5f95f743182b0ecc485061d71fb"
-  ],
-  "signer": [
-    "7e41198cb5a0a7ff767f35d86c891cd1a6cc9abc",
-    "a1aca9c9db7561f259f81d980646c4be26226694"
-  ],
-  "hinge": [
-    "83a3c4f89a4629112ce03d86db538dfdd53f6eab",
-    "9df3d3fcbfe3fab3881e5d4fdfbcf4a8bbdc6d32"
-  ],
   "runtime": {
     "identifier": "com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4",
     "version": "27.2",
     "buildversion": "24B91016s"
-  },
-  "order": {
-    "first": "reported"
-  },
-  "contents": "3842937765fbed9bbb763b1aec3ea911b89283fd37977c2f0c36e17d6494e42b"
+  }
 }
