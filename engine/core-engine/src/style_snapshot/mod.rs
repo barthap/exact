@@ -21,8 +21,8 @@ use exact_kernel_style::style_tree::{StyleNodeRef, StyleOp as Op, StyleTree};
 use exact_kernel_style::{NodeType, StyleId, StyleProps};
 type ViewId = u32;
 use exact_plan::{
-    ArmsId, BindingKind, Code, ComponentUsesId, NodesId, Opcode, Plan, RegionKind, RegionsId,
-    SlotsId, Value,
+    ArmsId, BindingKind, Code, ComponentSlotsId, ComponentUsesId, NodesId, Opcode, Plan,
+    RegionKind, RegionsId, SlotsId, Value,
 };
 use exact_plan_kernel_helpers::bridge;
 pub(crate) use helpers::row_keys_for;
@@ -51,9 +51,8 @@ pub enum SsrInstanceStep {
 pub enum SsrOccurrence<'a> {
     Component(ComponentUsesId),
     Row(RegionsId, &'a Value, usize),
-    /// The site is in a call's children. The steps lead from the caller to the place that shows
-    /// them, starting with that call.
-    Fill(Vec<SsrOccurrence<'a>>),
+    /// The outlet that shows the children and the path to it, starting with the call.
+    Fill(ComponentSlotsId, Vec<SsrOccurrence<'a>>),
 }
 
 /// One row of a virtualized `List` node projected for SSR.
@@ -111,6 +110,7 @@ pub(super) enum FrameKind {
     /// A call's children run with the caller's frames. `shown` leads from the caller to the
     /// place in the component that shows them.
     Fill {
+        slot: ComponentSlotsId,
         shown: SharedFrames,
     },
 }
@@ -610,9 +610,10 @@ fn frames_to_occurrences(
             ..
         } => Some(SsrOccurrence::Row(RegionsId(*region), key_value, *ordinal)),
         FrameKind::ComponentUse { id, .. } => Some(SsrOccurrence::Component(*id)),
-        FrameKind::Fill { shown } => {
-            Some(SsrOccurrence::Fill(frames_to_occurrences(shown).collect()))
-        }
+        FrameKind::Fill { slot, shown } => Some(SsrOccurrence::Fill(
+            *slot,
+            frames_to_occurrences(shown).collect(),
+        )),
         _ => None,
     })
 }

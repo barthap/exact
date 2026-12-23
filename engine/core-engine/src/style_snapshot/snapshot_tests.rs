@@ -233,7 +233,7 @@ component Rows(names: string[]):
             continue;
         }
         let steps: Vec<_> = snapshot.view_occurrences(view).collect();
-        let [SsrOccurrence::Fill(shown)] = &steps[..] else {
+        let [SsrOccurrence::Fill(_, shown)] = &steps[..] else {
             panic!("children have one step in their caller");
         };
         let [SsrOccurrence::Component(_), SsrOccurrence::Row(_, key, 0)] = &shown[..] else {

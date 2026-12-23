@@ -245,7 +245,10 @@ pub(crate) fn script(
         .facts
         .shapes
         .get_or_init(|| crate::shapes::Shapes::select(plan, census));
-    let remove_script = page.cold.actions() || crate::projection::nodes::controlled(plan);
+    // Adoption counts the root's children before it stamps each repeated fill with its key.
+    let remove_script = page.cold.actions()
+        || crate::projection::nodes::controlled(plan)
+        || !plan.keyed_fills().is_empty();
     if remove_script {
         if census.split_regions {
             page.region_edits

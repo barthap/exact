@@ -37,10 +37,14 @@ export function registerPublishedRows({mode, page}) {
             for part in ["3"] key=part:
               input aria-label=part testId=\`\${name}\${part}\``,
       },
+      'two placements without an inner list': {
+        rows: names, order: 'a,a,b,b,c,c',
+        row: `Pair():\n          ${field}\n        Pair():\n          text "-"`,
+      },
       component: {rows: names, row: 'Item(label=name)', order: 'a,b,c'},
       Markdown: {rows: names, row: `column:\n          ${field}\n          text "*one* two" markup="markdown"`, order: 'a,b,c'},
     };
-    const type = `<script>globalThis.fetch=()=>new Promise(resolve=>{
+    const type = `<script>document.currentScript.remove();globalThis.fetch=()=>new Promise(resolve=>{
       globalThis.answer=body=>resolve(new Response(JSON.stringify(body)));});
       globalThis.published=[...document.querySelectorAll('[data-k]')];
       document.querySelectorAll('input').forEach((node,index)=>node.value='typed'+index);</script>`;
@@ -56,6 +60,13 @@ component App:
       for name in ${rows} key=name:
         ${row}
       text (pending(reply) ? "waiting" : "replied") testId="status"
+
+component Pair:
+  slot
+  view:
+    column:
+      children
+      children
 
 component Item(label: string):
   view:
@@ -87,6 +98,7 @@ component Item(label: string):
     const row = 'text name\n        children';
     const cases = {
       'a field': {},
+      'two placements in each row': {row: row + '\n        children', each: 2},
       'a field in a condition': {row: 'if name != "":\n          text name\n          children'},
       'a list': {fill: 'for part in ["p", "q"] key=part:\n          input aria-label=part', each: 2},
       'a list in a list': {row: 'for part in ["p", "q"] key=part:\n          text part\n          children', each: 2},

@@ -219,10 +219,12 @@ pub(crate) fn row_suffix<'a>(
                 }
                 write!(k, "r{}:{}:{ordinal}", region.0, row_key(key)).unwrap();
             }
-            SsrOccurrence::Fill(shown) if crate::component_factories::row_fill(plan, &shown) => {
-                k = row_suffix(plan, k, shown);
+            SsrOccurrence::Fill(slot, shown) => {
+                if plan.keyed_fills().contains(&plan.component_slot(slot).def) {
+                    k = row_suffix(plan, k, shown);
+                    write!(k, ":s{}", slot.0).unwrap();
+                }
             }
-            SsrOccurrence::Fill(_) => {}
         }
     }
     k
@@ -1280,8 +1282,8 @@ fn finish(
         )?;
         rows.push((u.order, call));
     }
-    for (_, sl) in plan.slots_at(parent, arm) {
-        let key = crate::control_emission::optional(plan.fills_rows(sl.def), || "k".into());
+    for (id, sl) in plan.slots_at(parent, arm) {
+        let key = crate::component_factories::fill_key(plan, census, scope, id);
         rows.push((sl.order, format!("...($s?$s({key}):[])")));
     }
     rows.sort_by_key(|r| r.0);

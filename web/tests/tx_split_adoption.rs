@@ -221,6 +221,7 @@ fn build_tx_split_browser_fixtures() {
                 "      for name in names key=name:\n",
                 "        text name\n",
                 "        children\n",
+                "        children\n",
             ),
             items = shop_items,
         ),

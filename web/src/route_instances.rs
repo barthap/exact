@@ -5,25 +5,31 @@ use serde_json::json;
 
 use super::{checked_route_hooks, commit_body, enabled, kept, select_template, InstanceSlots};
 
-/// Whether a component with local state has code in a list row, or in children that another
-/// component shows in a row.
-fn rows_in_framed(plan: &Plan) -> bool {
-    let framed = |arm| {
-        let Some(&(root, _)) = plan.lexical_arms(arm).last() else {
-            return false;
-        };
-        let mut stateful = plan
-            .component_def_frames
-            .iter()
-            .filter(|df| df.slots.len > 0);
-        stateful.any(|df| plan.component_def(df.def).arm == root)
-    };
-    let mut lists = plan.regions.iter().filter(|r| r.kind == RegionKind::Each);
-    let mut fills = plan
-        .component_uses
+/// A row or a repeated fill can extend the key of the component that owns the state.
+fn extends_state_key(plan: &Plan) -> bool {
+    let owners: std::collections::BTreeSet<_> = plan
+        .component_def_frames
         .iter()
-        .filter(|u| plan.fills_rows(u.def));
-    lists.any(|r| framed(r.arm)) || fills.any(|u| framed(plan.caller_arm(u)))
+        .filter(|df| df.slots.len > 0)
+        .map(|df| plan.component_def(df.def).arm)
+        .collect();
+    let lists = plan
+        .regions
+        .iter()
+        .filter(|r| r.kind == RegionKind::Each)
+        .map(|r| r.arm);
+    let fills = plan
+        .component_use_frames
+        .iter()
+        .filter(|frame| frame.slot_arm.is_some())
+        .map(|frame| plan.component_use(frame.use_id))
+        .filter(|u| plan.keyed_fills().contains(&u.def))
+        .map(|u| plan.caller_arm(u));
+    lists.chain(fills).any(|arm| {
+        plan.lexical_arms(arm)
+            .last()
+            .is_some_and(|(root, _)| owners.contains(root))
+    })
 }
 
 pub(crate) fn instances(
@@ -75,7 +81,7 @@ pub(crate) fn instances(
             &[(
                 "JSON.parse(key||'[]').slice(0,routeDepth[slot])",
                 // The last `u` step is the instance. Rows and shown children add steps after it.
-                if rows_in_framed(plan) {
+                if extends_state_key(plan) {
                     "(p=>p.slice(0,routeDepth[slot]<0?p.findLastIndex(s=>s[0]==='u')+1:routeDepth[slot]))(JSON.parse(key||'[]'))"
                 } else {
                     "(routeDepth[slot]<0?JSON.parse(key||'[]'):JSON.parse(key||'[]').slice(0,routeDepth[slot]))"

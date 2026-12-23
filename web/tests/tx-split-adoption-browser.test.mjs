@@ -656,7 +656,8 @@ test('Request/resource tx_split (control-free Home -> PDP + live resource + muta
           text: [...document.querySelectorAll('[data-k^="m"]')].map((node) => node.textContent),
           removed: window.__REMOVED_MARKDOWN,
         })`)).toEqual({
-          text: ['Free', ' for members', 'Free', ' for members', 'Ask', ' us', 'Ask', ' us'], removed: [],
+          text: ['Free', ' for members', 'Free', ' for members', ...Array(4).fill(['Ask', ' us']).flat()],
+          removed: [],
         });
       } finally {
         await browser.cdp.send('Target.closeTarget', {targetId});

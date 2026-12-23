@@ -212,7 +212,7 @@ pub(crate) struct ViewIndex {
     route_index: OnceLock<exact_route::PatternIndex>,
     children: OnceLock<ChildrenIndex>,
     slot_callers: OnceLock<HashMap<ArmsId, ComponentUsesId>>,
-    row_fills: OnceLock<BTreeSet<ComponentDefsId>>,
+    keyed_fills: OnceLock<BTreeSet<ComponentDefsId>>,
     pub(crate) constant_guards: OnceLock<Vec<(u32, usize)>>,
     pub(crate) dialog_rows: OnceLock<crate::commands::DialogRows>,
     baked_arms: OnceLock<BTreeMap<exact_plan::RegionsId, usize>>,
@@ -964,33 +964,43 @@ impl<'p> Plan<'p> {
         callers.get(&arm).map(|id| self.component_use(*id))
     }
 
-    /// Whether a component shows its caller's children in a list row, directly or through
-    /// another component. Such children need the key of the row that shows them.
-    pub(crate) fn fills_rows(&self, def: ComponentDefsId) -> bool {
-        let defs = self.facts.view.row_fills.get_or_init(|| {
-            let mut defs = BTreeSet::new();
-            loop {
-                let before = defs.len();
-                for slot in &self.component_slots {
-                    let mut arm = slot.arm;
-                    while let Some(id) = arm {
-                        let region = self.region(self.arm(id).region);
-                        let call = self.fill_call(id);
-                        if region.kind == RegionKind::Each
-                            || call.is_some_and(|call| defs.contains(&call.def))
-                        {
-                            defs.insert(slot.def);
-                            break;
-                        }
-                        arm = call.map_or(region.arm, |call| self.caller_arm(call));
-                    }
+    /// Children need an occurrence key when a component shows them in a loop, at several
+    /// outlets, or through another component that repeats them.
+    pub(crate) fn keyed_fills(&self) -> &BTreeSet<ComponentDefsId> {
+        self.facts.view.keyed_fills.get_or_init(|| {
+            let mut seen = BTreeSet::new();
+            let mut repeated = BTreeSet::new();
+            let mut forwarded = HashMap::<_, Vec<_>>::new();
+            for slot in &self.component_slots {
+                if !seen.insert(slot.def) {
+                    repeated.insert(slot.def);
+                    continue;
                 }
-                if defs.len() == before {
-                    return defs;
+                let mut arm = slot.arm;
+                while let Some(id) = arm {
+                    let region = self.region(self.arm(id).region);
+                    if region.kind == RegionKind::Each {
+                        repeated.insert(slot.def);
+                        break;
+                    }
+                    arm = if let Some(call) = self.fill_call(id) {
+                        forwarded.entry(call.def).or_default().push(slot.def);
+                        self.caller_arm(call)
+                    } else {
+                        region.arm
+                    };
                 }
             }
-        });
-        defs.contains(&def)
+            let mut pending: Vec<_> = repeated.iter().copied().collect();
+            while let Some(def) = pending.pop() {
+                for caller in forwarded.remove(&def).unwrap_or_default() {
+                    if repeated.insert(caller) {
+                        pending.push(caller);
+                    }
+                }
+            }
+            repeated
+        })
     }
 
     pub(crate) fn repeat_regions(
@@ -1007,7 +1017,7 @@ impl<'p> Plan<'p> {
     }
 
     /// Whether a list's rows sit in a row of another list with no element between them. A list
-    /// at the top of a call's children counts when the component shows them in a row.
+    /// at the top of a call's children also needs the prefix when the component repeats them.
     pub(crate) fn row_in_row(&self, id: RegionsId) -> bool {
         let mut region = self.region(id);
         while let (None, Some(arm)) = (region.parent, region.arm) {
@@ -1015,7 +1025,7 @@ impl<'p> Plan<'p> {
             if region.kind == RegionKind::Each
                 || self
                     .fill_call(arm)
-                    .is_some_and(|call| self.fills_rows(call.def))
+                    .is_some_and(|call| self.keyed_fills().contains(&call.def))
             {
                 return true;
             }
