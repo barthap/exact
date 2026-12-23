@@ -449,7 +449,7 @@ class ExactCanvasView(
     fun onPredictiveBackCallbackUnregistered() {
         if (!ExactPredictiveBack.ENABLED) return
         val pb = predictiveBack ?: return
-        val wasActive = pb.isActive
+        val wasActive = pb.isActive || (STATUS_BAR_STYLE && pb.holdsStatus)
         pb.onCallbackUnregistered()
         if (!pb.isActive) {
             clearCommitSafetyTimer()
@@ -470,7 +470,7 @@ class ExactCanvasView(
         pbRender?.discardExitSnapshot()
         swallowingTouchForPredictiveBack = false
         val pb = predictiveBack ?: return
-        val wasActive = pb.isActive
+        val wasActive = pb.isActive || (STATUS_BAR_STYLE && pb.holdsStatus)
         pb.resetImmediate(clearGestureFence)
         if (wasActive) {
             notifyPredictiveBackTransform()

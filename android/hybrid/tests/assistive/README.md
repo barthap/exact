@@ -8,8 +8,10 @@ The JVM check exercises fractional offsets near the end of a page. The device
 check uses the hybrid host's no-image selection. Its activity renders a small
 shop scene in a separate process. The test reads Android's tree, presses through
 a label's parent and scrolls through the containing panel. It also checks a
-revealed item painted outside its row, status icon choices at clipped edges
-and the opacity of a rounded box shadow. It needs no native library or network.
+revealed item painted outside its row and status icon choices during height
+changes, clipping and predictive Back. The shadow checks cover opacity,
+spread at fitted corners and a scrolled box whose shadow stays visible.
+The probe needs no native library or network.
 
 ```sh
 set -eu
@@ -21,11 +23,12 @@ probe=android/hybrid/tests/assistive
 set --
 for file in "$host"/*.kt; do
     case "$file" in
-        */BoxShadowStub.kt|*/StatusBarStub.kt|*/Tier2Shaper.kt|*/InlineControlsStub.kt|*/ParagraphStub.kt|*/VirtualHitTestStub.kt|*/ListRevealsStub.kt|*/RoundedClipsStub.kt|*/SceneOverflowStub.kt) continue ;;
+        */ExactPredictiveBackStub.kt|*/BoxShadowStub.kt|*/StatusBarStub.kt|*/Tier2Shaper.kt|*/InlineControlsStub.kt|*/ParagraphStub.kt|*/VirtualHitTestStub.kt|*/ListRevealsStub.kt|*/RoundedClipsStub.kt|*/SceneOverflowStub.kt) continue ;;
     esac
     set -- "$@" "$file"
 done
 kotlinc -jvm-target 17 -no-stdlib -no-reflect -classpath "$sdk:$std" -d "$out/test.jar" "$@" \
+    "$host"/predictiveback/*.kt \
     "$host/window/StatusBar.kt" "$host/paint/BoxShadow.kt" \
     "$host/paragraph/Paragraph.kt" "$host/paragraph/InlineControls.kt" "$host/geometry/VirtualHitTest.kt" \
     "$host/lists/ListReveals.kt" "$host/scroll/SceneOverflow.kt" "$host/scroll/RoundedClips.kt" \

@@ -1441,7 +1441,7 @@ echo "$stub_gestures $rustflags"
 }
 
 #[cfg(exact_native)]
-fn toggle_frames(style: &str) -> Vec<wire::Node> {
+fn toggle_frames(style: &str) -> [wire::Node; 3] {
     let plan = compile_plan(&format!(
         r#"component App:
   state on = true
@@ -1452,36 +1452,27 @@ fn toggle_frames(style: &str) -> Vec<wire::Node> {
       button "Toggle" press=toggle testId="toggle"
 "#
     ));
-    let mut session = Session::boot(
-        &plan,
-        1,
-        exact_engine_api::DEFAULT_VIEWPORT,
-        SafeAreaInsets::default(),
-        FixedMeasure,
-    )
-    .unwrap();
+    let viewport = exact_engine_api::DEFAULT_VIEWPORT;
+    let mut session =
+        Session::boot(&plan, 1, viewport, SafeAreaInsets::default(), FixedMeasure).unwrap();
     let mut scene = wire::Mirror::default();
-    (0..3)
-        .map(|step| {
-            if step != 0 {
-                let id = scene.by_test_id("toggle").unwrap();
-                assert!(session.press(scene.revision, id, scene.nodes[&id].generation, step));
-            }
-            let delta = scene.apply(&session.take_and_acknowledge_delta().unwrap());
-            assert_eq!(delta.whole, step == 0);
-            scene.nodes[&scene.by_test_id("box").unwrap()].clone()
-        })
-        .collect()
+    std::array::from_fn(|step| {
+        if step != 0 {
+            let id = scene.by_test_id("toggle").unwrap();
+            assert!(session.press(scene.revision, id, scene.nodes[&id].generation, step as u64));
+        }
+        let delta = scene.apply(&session.take_and_acknowledge_delta().unwrap());
+        assert_eq!(delta.whole, step == 0);
+        scene.nodes[&scene.by_test_id("box").unwrap()].clone()
+    })
 }
 
 #[test]
 #[cfg(exact_native)]
 fn status_style_reaches_the_window_without_a_fill_change() {
     let frames = toggle_frames(r#"status-bar-style=(on ? "light-content" : "dark-content")"#);
-    assert_eq!(
-        frames.iter().map(|n| n.light_icons).collect::<Vec<_>>(),
-        [Some(true), Some(false), Some(true)]
-    );
+    let icons = frames.map(|n| n.light_icons);
+    assert_eq!(icons, [Some(true), Some(false), Some(true)]);
 }
 
 #[test]
@@ -1489,8 +1480,19 @@ fn status_style_reaches_the_window_without_a_fill_change() {
 fn outer_shadow_changes_without_a_fill_change() {
     let frames = toggle_frames(r##"box-shadow=(on ? "0 12px 22px #06445AC0" : "none")"##);
     let expected = Some(([0., 12., 22., 0.], 0xc006445a));
+    assert_eq!(frames.map(|n| n.shadow), [expected, None, expected]);
+}
+
+#[test]
+#[cfg(all(exact_native, exact_scene_admission))]
+fn local_scheme_updates_auto_icons_and_shadow_ink() {
+    let frames = toggle_frames(
+        r#"color-scheme=(on ? "dark" : "light") status-bar-style="auto" box-shadow="0 0 0 6px light-dark(#123456,#abcdef)""#,
+    );
+    let paint = |dark, ink| (Some(dark), Some(([0., 0., 0., 6.], ink)));
+    let dark = paint(true, 0xffabcdef);
     assert_eq!(
-        frames.iter().map(|n| n.shadow).collect::<Vec<_>>(),
-        [expected, None, expected]
+        frames.map(|n| (n.light_icons, n.shadow)),
+        [dark, paint(false, 0xff123456), dark]
     );
 }

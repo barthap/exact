@@ -97,14 +97,16 @@ to reject a missing sample, a stale endpoint or a control that moves late.
 On Android 11 and later the last declaration in canvas paint order that
 intersects the status bar chooses its icons. Use the first content pixel
 when the window reserves the top inset. Apply the displayed transform,
-scroll position and ancestor clips before testing the intersection.
+height, scroll position and ancestor clips before testing the intersection.
 A covered page, closed dialog or transparent branch cannot win.
 
 `auto` follows the local colour scheme. Without a visible declaration
 the system theme chooses both sets of icons. Navigation icons always
-follow that theme. Keep the last choice throughout predictive Back and
-sample the settled scene on completion or cancellation. Android 10 keeps
-its theme defaults. Android does not animate or hide the bars on request.
+follow that theme. Set both bars from the theme before the first frame.
+Keep the last choice throughout predictive Back, even without a preview.
+Sample the settled scene on completion, cancellation or callback removal.
+Android 10 keeps its theme defaults. Android does not animate or hide
+the bars on request.
 
 In the Android canvas probe, moving the badge out of a rounded corner
 must change the winning declaration. Scrolling it past the top edge must

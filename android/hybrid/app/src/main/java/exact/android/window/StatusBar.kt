@@ -96,10 +96,11 @@ internal class StatusProjection : Canvas() {
         var n = start
         while (true) {
             if (n.isCovered || n.isDialogRoot || n.id == view.hiddenReorderRowId() || n.opacity <= 0f) return false
-            val gt = view.gestureTransform(n.id)?.takeIf { it.hasNonIdentity() }
+            val sample = view.gestureTransform(n.id)
+            val gt = sample?.takeIf { it.hasNonIdentity() }
             if (gt != null && (gt.opacity <= 0f || gt.scale <= 0f)) return false
             val w = n.shownWidth * d
-            val h = gt.heightOr(n.shownHeight) * d
+            val h = sample.heightOr(n.shownHeight) * d
             chain.add(n)
             if (n === start) {
                 if (w <= 0f || h <= 0f) return false

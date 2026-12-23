@@ -372,6 +372,8 @@ object PlainStubParityTest {
     }
     fs::remove_file(stub_classes.join("exact/android/FieldCommandsStubKt.class")).unwrap();
     let android = stub_classes.join("exact/android");
+    fs::remove_file(android.join("StatusBarStubKt.class")).unwrap();
+    fs::remove_file(android.join("BoxShadowStubKt.class")).unwrap();
     fs::remove_file(android.join("RoundedClipsStubKt.class")).unwrap();
     fs::remove_file(android.join("SceneCommandsKt.class")).unwrap();
     fs::remove_file(android.join("SettingsStubKt.class")).unwrap();
@@ -395,6 +397,8 @@ object PlainStubParityTest {
                 "applyFieldCommand",
                 "focusCommand",
                 "ExactGradientsStubKt",
+                "StatusBarStubKt",
+                "BoxShadowStubKt",
                 "FieldCommandsStubKt",
                 "ListRevealsStubKt",
                 "RoundedClipsStubKt",
@@ -425,6 +429,9 @@ object PlainStubParityTest {
         );
         for name in [
             "GestureController$ScaleSlot.class",
+            "StatusHost.class",
+            "StatusProjection.class",
+            "ShadowHost.class",
             "ChildOrder.class",
             "GrowingEditText.class",
             "OpenUrlNative.class",
