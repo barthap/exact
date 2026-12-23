@@ -974,24 +974,11 @@ impl<'p> Plan<'p> {
         self.repeat_regions(arm).next().is_some()
     }
 
-    /// Whether a list's rows sit in a row of another list with no element between them.
-    pub(crate) fn row_in_row(&self, id: RegionsId) -> bool {
-        let mut region = self.region(id);
-        while let (None, Some(arm)) = (region.parent, region.arm) {
-            region = self.region(self.arm(arm).region);
-            if region.kind == RegionKind::Each {
-                return true;
-            }
-        }
-        false
-    }
-
     /// Whether the view emits a list whose rows extend an outer key. It must count every such list
     /// that `view_arms::regions` emits, or that list's rows lose the outer key.
     pub(crate) fn has_nested_rows(&self) -> bool {
         self.regions.iter().enumerate().any(|(id, region)| {
-            region.kind == RegionKind::Each
-                && self.row_in_row(RegionsId(id as u32))
+            crate::viewport_list::nested_each(self, id)
                 && crate::regions::included(self, region.parent, region.arm)
                 && self
                     .arm_path(region.arm)

@@ -198,33 +198,33 @@ pub(crate) fn row_key(key: &exact_plan::Value) -> String {
     }
 }
 
-/// Whether [`script`] writes its own patcher. That patcher has no adoption pass, so it finds a
-/// published row only by the key in the markup.
+/// The standalone resource patcher finds published elements by key on its first render.
 pub(crate) fn adopts_by_key(plan: &Plan, development: bool) -> bool {
     !(development || crate::routes::enabled(plan) || transactional(plan))
 }
 
-/// The patcher matches siblings by key. Only an intervening element gives a list its own scope.
+/// The patcher looks up keys among siblings. A loop can start a new key only
+/// when its rows have a different parent from the enclosing loop's rows.
 pub(crate) fn row_suffix<'a>(
     plan: &Plan,
     steps: impl Iterator<Item = SsrOccurrence<'a>>,
 ) -> String {
     use std::fmt::Write;
-    let mut k = String::new();
+    let mut suffix = String::new();
     for step in steps {
         match step {
-            SsrOccurrence::Component(id) => write!(k, ":u{}", id.0).unwrap(),
+            SsrOccurrence::Component(id) => write!(suffix, ":u{}", id.0),
             SsrOccurrence::Row(region, key, ordinal) => {
-                if plan.row_in_row(region) {
-                    k.push(':');
-                } else {
-                    k.clear();
+                if !crate::viewport_list::nested_each(plan, region.0 as usize) {
+                    suffix.clear();
+                    write!(suffix, "r{}", region.0).unwrap();
                 }
-                write!(k, "r{}:{}:{ordinal}", region.0, row_key(key)).unwrap();
+                write!(suffix, ":{}:{ordinal}", row_key(key))
             }
         }
+        .unwrap();
     }
-    k
+    suffix
 }
 
 pub(crate) fn key_expr(plan: &Plan, code: Code, scope: &Scope) -> Checked<String> {

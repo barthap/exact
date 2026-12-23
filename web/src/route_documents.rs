@@ -118,8 +118,10 @@ pub(crate) fn project(
             .cloned()
             .collect::<std::collections::BTreeSet<_>>();
         let starting = timed();
+        // Only the booted view tells us which live styles are mounted. A style
+        // in an inactive branch can still leave the page adopting rows by key.
         let ordinals = shared.tx_split && (pattern_shell || url_inputs::needed(plan))
-            || crate::resource::adopts_by_key(plan, options.development);
+            || shared.base_live && resource::adopts_by_key(plan, options.development);
         let runner = plan.boot_document(url, ordinals);
         crate::finish_edit(
             starting,
