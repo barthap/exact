@@ -1,7 +1,7 @@
 use super::{link_product, Admission, AdmissionHost, StyleColumn, DYNAMIC_LITERAL_COLOURS};
 use exact_core_plan::{AdmissionSite, BindingKey};
 use exact_kernel_style::StyleId;
-use exact_plan::{BindingsId, BindingsRow, EventKind::Scrolldragstart, Plan};
+use exact_plan::{BindingsId, BindingsRow, EventKind::Scrolldragstart, NodesId, Plan};
 use std::{collections::BTreeSet, fmt::Write};
 
 // The Android build uses the general emitters. Its compiled configuration
@@ -600,7 +600,8 @@ const REFRESH_REPAIR: &str =
 
 /// Android check and the APK linker must reject the same missing presenters.
 pub fn android_presenter_refusals(p: &Plan) -> impl Iterator<Item = PresenterRefusal> {
-    use exact_core_plan::{binding_closed_values, presentation::transition_text};
+    use exact_core_plan::binding_closed_values;
+    use exact_core_plan::presentation::{carries, drag, may_have_gesture, transition_text};
     use exact_motion::{Property, Transitions};
     use std::collections::BTreeMap;
 
@@ -622,17 +623,34 @@ pub fn android_presenter_refusals(p: &Plan) -> impl Iterator<Item = PresenterRef
         record(Gap::PullToRefresh, site);
     }
     let mut border_pattern = super::predicates::border_pattern(p);
-    // The canvas receives final translations, rotations and opacity, and the width and colour of each edge.
+    // A gesture's spring owns the translation, scale and opacity of its box, or of the photo it drags.
+    let gestured: BTreeSet<_> = p
+        .nodes
+        .iter()
+        .filter(|node| may_have_gesture(p, node))
+        .chain(
+            (0..p.nodes.len() as u32)
+                .filter_map(|id| drag(p, NodesId(id), true))
+                .map(|(target, _)| p.node(target)),
+        )
+        .flat_map(|node| node.bindings.iter())
+        .collect();
+    // The canvas receives final rotations, and the width and colour of each edge.
     for (index, b) in p.bindings.iter().enumerate() {
         if b.kind != exact_plan::BindingKind::Style {
             continue;
         }
-        let site = AdmissionSite::Binding(BindingsId(index as u32));
+        let id = BindingsId(index as u32);
+        let site = AdmissionSite::Binding(id);
         if b.id == StyleId::Transition as u16 {
+            // One entry the row cannot carry drops the whole list.
+            let plays = carries(p, &b) && !gestured.contains(&id);
             let known = binding_closed_values(p, &b, |value| {
                 let rows = Transitions::parse(transition_text(&value)?).ok()?;
                 for property in [Property::Translate, Property::Opacity, Property::Rotate] {
-                    if rows.matching(property).is_some_and(|row| row.starts()) {
+                    if (property == Property::Rotate || !plays)
+                        && rows.matching(property).is_some_and(|row| row.starts())
+                    {
                         record(Gap::Transition(property), site);
                     }
                 }
@@ -651,14 +669,14 @@ pub fn android_presenter_refusals(p: &Plan) -> impl Iterator<Item = PresenterRef
                 let name = property.name();
                 (
                     format!("host.android.transition.{name}"),
-                    format!("Android cannot animate `{name}` with `transition`."),
-                    format!("Omit `transition` for an immediate `{name}` change. For a scale animation, keep only the `scale` entry."),
+                    format!("Android cannot animate `{name}` with this `transition`."),
+                    format!("Omit `transition` for an immediate `{name}` change. On a box without a `gesture`, Android animates `opacity`, `scale` and `translate` with a keyword, `cubic-bezier()` or `-exact-spring()` easing."),
                 )
             }
             Gap::OpenTransition => (
                 "host.android.transition".into(),
                 "Android cannot check every property in this transition.".into(),
-                "Use a literal scale transition or omit `transition`.".into(),
+                "Use a literal transition or omit `transition`.".into(),
             ),
             Gap::BorderPattern => (
                 "host.android.border-pattern".into(),

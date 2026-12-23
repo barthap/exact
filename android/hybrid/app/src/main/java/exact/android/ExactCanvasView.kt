@@ -796,12 +796,10 @@ class ExactCanvasView(
         val isIncomingPreview = ExactPredictiveBack.ENABLED && pb != null && pb.isIncomingNode(node.id)
         val allowCovered = ExactPredictiveBack.ENABLED && isIncomingPreview && pb.phase != ExactPredictiveBack.Phase.SETTLING_COMMIT
         val isOutgoingPreview = ExactPredictiveBack.ENABLED && pb != null && node.id == pb.outgoingNodeId
-        if (!allowCovered) {
-            if (node.isCovered || (node.isDialogRoot && !allowDialogRoot) || node.opacity <= 0f || node.id == gestures.hiddenReorderRowId || primitives.isInvisibleLeaf(node, scene)) return
-        } else if ((node.isDialogRoot && !allowDialogRoot) || node.opacity <= 0f || node.id == gestures.hiddenReorderRowId || primitives.isInvisibleLeaf(node, scene)) {
-            return
-        }
         val gt = gestures.transformFor(node.id)
+        val opacity = gt.opacityOr(node.opacity)
+        if ((node.isCovered && !allowCovered) || (node.isDialogRoot && !allowDialogRoot) || opacity <= 0f ||
+            node.id == gestures.hiddenReorderRowId || primitives.isInvisibleLeaf(node, scene)) return
         val colEntry = scene.columnOf(node.id)
         val colOffsetXPx = (colEntry?.colX ?: 0f) * density
         val xPx = (node.shownX + scene.transforms.dx(node)) * density + colOffsetXPx
@@ -818,9 +816,10 @@ class ExactCanvasView(
         val isOverlayLeaf = node.kind == KIND_VIDEO || (nativeViewsEnabled && node.kind == KIND_NATIVE_VIEW)
         if (nativeViewsEnabled && gt != null && (gt.opacity <= 0f || gt.scale <= 0f) && (isOverlayLeaf || hasNativeViewDescendant)) return
 
-        if (MATERIAL_BACKDROPS) node.updateBackdropLayer(scene, gt?.opacity ?: 1f)
+        if (MATERIAL_BACKDROPS) node.updateBackdropLayer(scene, minOf(opacity, gt?.opacity ?: 1f))
         val shouldCache = canCache &&
             canvas.isHardwareAccelerated &&
+            opacity == node.opacity &&
             !node.isScrollable &&
             (scene.scrollAncestors.isEmpty() || !scene.scrollAncestors.contains(node.id)) &&
             (scene.gestureAncestors.isEmpty() || !scene.gestureAncestors.contains(node.id)) &&
@@ -960,12 +959,13 @@ class ExactCanvasView(
         // opaque root pixels hiding the TextureView underneath.
         val isOverlayLeaf = node.kind == KIND_VIDEO || (nativeViewsEnabled && node.kind == KIND_NATIVE_VIEW)
         val hasNativeViewDescendant = nativeViewsEnabled && nativeViewAncestorCheck?.invoke(node.id) == true
-        val alphaSave = if (node.opacity < 0.999f && !isOverlayLeaf) {
+        val opacity = gestures.transformFor(node.id).opacityOr(node.opacity)
+        val alphaSave = if (opacity < 0.999f && !isOverlayLeaf) {
             if (!suppressVideoPunch) {
                 if (hasVideoDescendant) invokePreLayerPunch(videoPreLayerPunch, canvas, node, wPx, hPx)
                 if (hasNativeViewDescendant) invokePreLayerPunch(nativeViewPreLayerPunch, canvas, node, wPx, hPx)
             }
-            canvas.saveLayerAlpha(0f, 0f, wPx, hPx, (node.opacity * 255f).roundToInt().coerceIn(0, 255))
+            canvas.saveLayerAlpha(0f, 0f, wPx, hPx, (opacity * 255f).roundToInt().coerceIn(0, 255))
         } else {
             -1
         }

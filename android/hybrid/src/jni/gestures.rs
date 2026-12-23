@@ -122,12 +122,12 @@ session_jni!(Java_exact_android_Native_gestureSampleTransform(
     env, session: &mut HybridGestureSession,
     node_id: JLong,
     now_s: JDouble,
-    out6: JDoubleArray,
-) -> JBoolean, fallback(0), reject(out6.is_null()) {
+    out8: JDoubleArray,
+) -> JBoolean, fallback(0), reject(out8.is_null()) {
     let (vals, active) = session.sample_transform(node_id as u64, now_s);
     let set: extern "C" fn(JNIEnv, JDoubleArray, JSize, JSize, *const JDouble) =
         std::mem::transmute(env_fn(env, FN_SET_DOUBLE_ARRAY_REGION));
-    set(env, out6, 0, 6, vals.as_ptr());
+    set(env, out8, 0, 8, vals.as_ptr());
     u8::from(active)
 });
 
@@ -360,10 +360,14 @@ session_jni!(Java_exact_android_Native_gestureReorderStepAction(
     ))
 });
 
-session_jni!(Java_exact_android_Native_gestureSetScale(
+session_jni!(Java_exact_android_Native_gestureSetStyle(
     _env, session: &mut HybridGestureSession,
     node: JLong,
-    scale: JDouble,
+    prop_code: JInt,
+    x: JDouble,
+    y: JDouble,
+    z: JDouble,
+    w: JDouble,
     curve: JInt,
     duration: JDouble,
     delay: JDouble,
@@ -373,9 +377,10 @@ session_jni!(Java_exact_android_Native_gestureSetScale(
     p4: JDouble,
     now: JDouble,
 ) -> JBoolean, fallback(0) {
-    session.set_scale(
+    session.set_style(
         node as u64,
-        scale,
+        prop_code as u32,
+        [x, y, z, w],
         curve,
         duration,
         delay,

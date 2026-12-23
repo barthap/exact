@@ -87,7 +87,7 @@ class GestureController(
     private val registrations = HashMap<Int, MotionBinding>(8)
     private val transforms = HashMap<Int, TransformState>(8)
     private val handoffBounds = HashMap<Int, FloatArray>(4)
-    private val tmp6 = DoubleArray(6)
+    private val tmp8 = DoubleArray(8)
     private val tmp2 = DoubleArray(2)
     private val tmp3 = DoubleArray(3)
     private val tmpNodes4 = LongArray(4)
@@ -231,6 +231,7 @@ class GestureController(
             out.rotateDeg = base.rotateDeg
             out.opacity = base.opacity
             out.heightOverride = base.heightOverride
+            out.opacityOverride = base.opacityOverride
         } else {
             out.tx = 0f
             out.ty = rdy ?: 0f
@@ -238,6 +239,7 @@ class GestureController(
             out.rotateDeg = 0f
             out.opacity = 1f
             out.heightOverride = Float.NaN
+            out.opacityOverride = Float.NaN
         }
         if (height != null) out.heightOverride = height
         return out
@@ -343,7 +345,7 @@ class GestureController(
                 val live = registrations.getValue(id)
                 if (binding.kind == PHOTO_HANDLE) {
                     queueGeometry(id, live)
-                    priorScales[binding.target]?.let { setScale(id.toLong(), it, null, now) }
+                    priorScales[binding.target]?.let { setStyle(id.toLong(), 1, null, now, it) }
                 }
                 syncTarget(id, live, now)
                 continue
@@ -366,10 +368,13 @@ class GestureController(
             val node = scene.nodes[id] ?: continue
             val m = node.motion ?: continue
             val old = scales[id]
+            // Opacity travels in the node's paint, so it can change under an equal motion row.
+            if (m.opacityTiming != null) setStyle(scaleKey(id), 3, m.opacityTiming, now, node.opacity)
             if (old?.style == m) continue
             val start = priorScales[id] ?: if (old == null && node.mountedAt != scene.revision && m.timing != null) 1f else null
-            start?.let { setScale(scaleKey(id), it, null, now) }
-            setScale(scaleKey(id), m.scale, m, now)
+            start?.let { setStyle(scaleKey(id), 1, null, now, it) }
+            setStyle(scaleKey(id), 1, m.timing, now, m.scale)
+            if (m.translateTiming != null) setStyle(scaleKey(id), 0, m.translateTiming, now, m.tx, m.ty, m.txPct, m.tyPct)
             scales[id] = ScaleSlot(node.generation, m, old?.sample ?: TransformState())
         }
         syncReorderToNative(h)
@@ -382,10 +387,13 @@ class GestureController(
     // Style-only samples never enter the hit chain or occupy a real scene node id.
     private fun scaleKey(id: Int) = (1L shl 32) + id.toLong()
 
-    private fun setScale(key: Long, scale: Float, m: CanvasMotion?, now: Double) {
+    private fun setStyle(
+        key: Long, prop: Int, authored: CanvasTiming?, now: Double,
+        x: Float, y: Float = 0f, z: Float = 0f, w: Float = 0f,
+    ) {
         val animate = Build.VERSION.SDK_INT < 26 || android.animation.ValueAnimator.areAnimatorsEnabled()
-        val timing = m?.timing?.takeIf { animate }
-        check(Native.gestureSetScale(handle, key, scale.toDouble(), timing?.curve ?: -1,
+        val timing = authored?.takeIf { animate }
+        check(Native.gestureSetStyle(handle, key, prop, x.toDouble(), y.toDouble(), z.toDouble(), w.toDouble(), timing?.curve ?: -1,
             timing?.duration?.toDouble() ?: 0.0, timing?.delay?.toDouble() ?: 0.0, timing?.p1?.toDouble() ?: 0.0,
             timing?.p2?.toDouble() ?: 0.0, timing?.p3?.toDouble() ?: 0.0, timing?.p4?.toDouble() ?: 0.0, now))
     }
@@ -423,16 +431,25 @@ class GestureController(
     private fun sampleVisuals(now: Double): Boolean {
         var active = false
         for ((id, sample) in transforms) {
-            if (Native.gestureSampleTransform(handle, id.toLong(), now, tmp6)) active = true
-            sample.readSample(tmp6)
+            if (Native.gestureSampleTransform(handle, id.toLong(), now, tmp8)) active = true
+            sample.readSample(tmp8)
         }
         for ((id, slot) in scales) {
-            if (Native.gestureSampleTransform(handle, scaleKey(id), now, tmp6)) active = true
-            slot.sample.readSample(tmp6)
-            // The scene applies authored translation before the scale sample.
-            if (!scene.transforms.hasTransform(id)) {
-                slot.sample.tx = slot.style.tx
-                slot.sample.ty = slot.style.ty
+            if (Native.gestureSampleTransform(handle, scaleKey(id), now, tmp8)) active = true
+            val sample = slot.sample
+            sample.readSample(tmp8)
+            val node = scene.nodes[id] ?: continue
+            // The scene applies authored translation before the sample.
+            if (slot.style.translateTiming != null) {
+                sample.tx += node.shownWidth * tmp8[6].toFloat() * 0.01f - scene.transforms.dx(node)
+                sample.ty += node.shownHeight * tmp8[7].toFloat() * 0.01f - scene.transforms.dy(node)
+            } else if (!scene.transforms.hasTransform(id)) {
+                sample.tx = slot.style.tx
+                sample.ty = slot.style.ty
+            }
+            if (slot.style.opacityTiming != null) {
+                sample.opacityOverride = if (sample.opacity == node.opacity) Float.NaN else sample.opacity
+                sample.opacity = 1f
             }
         }
         return active

@@ -37,7 +37,7 @@ fn named_height_uses_the_last_position_and_returns_on_no_write() {
 fn ordinary_scale_interrupts_without_a_recognizer() {
     let mut s = HybridGestureSession::new(8.0);
     let set = |s: &mut HybridGestureSession, value, curve, now| {
-        assert!(s.set_scale(4, value, curve, 0.15, 0., [0.; 4], now))
+        assert!(s.set_style(4, 1, [value, 0., 0., 0.], curve, 0.15, 0., [0.; 4], now))
     };
     set(&mut s, 1., 1, 0.);
     set(&mut s, 1.25, 1, 0.01);
@@ -47,13 +47,74 @@ fn ordinary_scale_interrupts_without_a_recognizer() {
     assert!((s.sample_transform(4, 0.08).0[2] - mid[2]).abs() < 1e-5);
     let (end, active) = s.sample_transform(4, 1.);
     assert!(!active && end[2] == 1.);
-    assert!(s.set_scale(4, 2., 6, 1., 0., [0.25, 0., 0.75, 0.], 1.));
+    assert!(s.set_style(4, 1, [2., 0., 0., 0.], 6, 1., 0., [0.25, 0., 0.75, 0.], 1.));
     let (cubic, active) = s.sample_transform(4, 1.5);
     assert!(active && (cubic[2] - 1.125).abs() < 1e-5);
     set(&mut s, 1.25, -1, 1.5);
     assert_eq!(s.sample_transform(4, 1.5).0[2], 1.25);
     s.detach_node(4);
     assert_eq!(s.sample_transform(4, 1.).0[2], 1.);
+}
+
+#[test]
+fn opacity_and_translate_run_and_interrupt_independently() {
+    let mut s = HybridGestureSession::new(8.0);
+    let set = |s: &mut HybridGestureSession, prop, value, duration, now| {
+        assert!(s.set_style(4, prop, value, 0, duration, 0., [0.; 4], now))
+    };
+    set(&mut s, 3, [1., 0., 0., 0.], 0.6, 0.);
+    set(&mut s, 0, [0.; 4], 1.2, 0.);
+    set(&mut s, 3, [0., 0., 0., 0.], 0.6, 0.);
+    set(&mut s, 0, [120., -60., 50., 0.], 1.2, 0.);
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-5, "{a} != {b}");
+    let (mid, active) = s.sample_transform(4, 0.3);
+    assert!(active);
+    near(mid[4], 0.5);
+    near(mid[0], 30.);
+    near(mid[1], -15.);
+    near(mid[6], 12.5);
+    set(&mut s, 3, [1., 0., 0., 0.], 0.6, 0.3);
+    let turned = s.sample_transform(4, 0.3).0;
+    near(turned[4], 0.5);
+    near(turned[0], 30.);
+    let (end, active) = s.sample_transform(4, 1.3);
+    assert!(!active);
+    assert_eq!((end[4], end[0], end[1], end[6]), (1., 120., -60., 50.));
+    // The host sends a negative curve when system animations are off.
+    assert!(s.set_style(4, 3, [0.; 4], -1, 0.6, 0., [0.; 4], 1.3));
+    assert_eq!(s.sample_transform(4, 1.3).0[4], 0.);
+}
+
+#[cfg(all(exact_native, exact_android_canvas))]
+#[test]
+fn opacity_and_translate_timings_reach_the_canvas() {
+    use exact_engine_api::{SafeAreaInsets, Viewport};
+    let plan = contract::compile(
+        r#"component App:
+  view:
+    column opacity=0.5 translate="4px 25%" transition="opacity 300ms linear, translate 600ms ease-out" width=80 height=40
+"#,
+    )
+    .unwrap()
+    .encode();
+    let viewport = Viewport {
+        width: 390.,
+        height: 844.,
+        font: 16.,
+    };
+    let insets = SafeAreaInsets::default();
+    let mut session =
+        crate::Session::boot(&plan, 1, viewport, insets, crate::FixedMeasure).unwrap();
+    let bytes = session.take_delta().unwrap();
+    let start = bytes.windows(4).position(|w| w == b"MOTN").unwrap();
+    let word =
+        |at: usize| u32::from_le_bytes(bytes[start + at..start + at + 4].try_into().unwrap());
+    let float = |at| f32::from_bits(word(at));
+    assert_eq!((word(4), word(36)), (1, 4 | 8));
+    // The untimed scale keeps its 24-byte slot. Each timing that follows has its own.
+    assert_eq!((word(64), float(68)), (0, 0.3));
+    assert_eq!((word(88), float(92)), (3, 0.6));
+    assert_eq!((float(24), float(112), float(116)), (4., 0., 25.));
 }
 
 #[test]

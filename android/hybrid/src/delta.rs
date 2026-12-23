@@ -1409,26 +1409,27 @@ fn encode_motion(
             _ => (0, 0),
         };
         let t = snapshot.row::<Transform>(id).map(|(t, _)| t);
-        let transform = t.map_or([0., 0., 1.], |t| [t.tx, t.ty, t.scale]);
-        let timing = t.filter(|t| t.transitions & 1 != 0).map(|t| t.scale_timing);
-        let curve = timing.unwrap_or_default();
         for word in [id, kind, depth, t.map_or(0, |t| t.touch_action)] {
             push_u32(buf, word);
         }
-        push_floats(buf, transform);
+        push_floats(buf, t.map_or([0., 0., 1.], |t| [t.tx, t.ty, t.scale]));
+        let timed = |bit| t.filter(|t| t.transitions & bit != 0);
+        let scale = timed(1).map(|t| t.scale_timing);
         #[cfg(exact_layout_motion)]
-        let layout = t
-            .filter(|t| t.transitions & 16 != 0)
-            .map(|t| t.layout_timing);
+        let layout = timed(16).map(|t| t.layout_timing);
         #[cfg(not(exact_layout_motion))]
         let layout: Option<exact_scene::TransitionTiming> = None;
-        push_u32(
-            buf,
-            u32::from(timing.is_some()) | (u32::from(layout.is_some()) << 1),
-        );
-        encode_timing(buf, curve);
-        if let Some(curve) = layout {
+        let opacity = timed(2).map(|t| t.opacity_timing);
+        let translate = timed(4).map(|t| t.translate_timing);
+        let rest = [layout, opacity, translate];
+        let flags = (1..).zip(rest).map(|(i, t)| u32::from(t.is_some()) << i);
+        push_u32(buf, u32::from(scale.is_some()) + flags.sum::<u32>());
+        encode_timing(buf, scale.unwrap_or_default());
+        for curve in rest.into_iter().flatten() {
             encode_timing(buf, curve);
+        }
+        if let Some(t) = timed(4) {
+            push_floats(buf, [t.tx_pct, t.ty_pct]);
         }
     }
 }

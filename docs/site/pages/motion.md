@@ -31,17 +31,17 @@ component Card:
 | Transition | Web | iOS | macOS | Android | Linux |
 | --- | --- | --- | --- | --- | --- |
 | `scale` | Yes | Yes | Yes | Yes | Refused |
-| `opacity` | Yes | Yes | Yes | Refused | Refused |
+| `opacity` | Yes | Yes | Yes | Yes | Refused |
 | `background-color` | Yes | Yes | Yes | Not yet | Refused |
-| `translate` | Yes | Yes | Yes | Refused | Refused |
+| `translate` | Yes | Yes | Yes | Yes | Refused |
 | `height` | Yes | Yes | Refused | Not yet | Refused |
 | A bound `rotate` | Yes | Yes | Refused | Refused | Refused |
 | `color`, `box-shadow` | Yes | Refused | Refused | Not yet | Refused |
 | `steps()` or `linear()` easing | Yes | Refused | Refused | Not yet | Refused |
 
 - macOS animates `scale` only when the box keeps its size.
-- Android plays only `scale` transitions. For the card above, use `transition="scale 200ms ease"`. The box grows and its opacity changes immediately. A property such as `color` or an easing such as `steps()` can prevent the whole list from playing.
-- `exact check android` refuses any transition that would animate `translate`, `opacity` or `rotate` (`host.android.transition.<property>`). The last entry that matches each property wins, including `all`. For example, `transition="opacity 1s, opacity 0s"` passes because the change is immediate.
+- Android plays `opacity`, `scale` and `translate` transitions. A property such as `color` or an easing such as `steps()` prevents the whole list from playing. A box with a `gesture`, or a photo moved by `transformDragFor`, moves on the gesture's spring instead. A `video` or native view, or one inside a fading box, takes its final opacity immediately. A box that fades out stops taking touches at once.
+- `exact check android` refuses a transition that would animate `rotate`, and one that names `opacity` or `translate` but cannot play (`host.android.transition.<property>`). The last entry that matches each property wins, including `all`. For example, `transition="rotate 1s, rotate 0s"` passes because the change is immediate.
 - Linux plays only a literal `height` transition on a [sheet](#resize-a-sheet).
 
 ## Springs
@@ -50,7 +50,7 @@ component Card:
 
 - A spring takes no duration: its stiffness, damping and mass decide how long it runs, until its displacement and speed are both below 0.001 or 10 seconds pass. `scale 300ms -exact-spring()` is refused with `lower-attr-value`. To delay a spring, write `0s` and then the delay: `opacity 0s -exact-spring() 200ms`.
 - `animation` refuses a spring (`lower-attr-value`), and `-exact-layout-transition` takes one.
-- The web turns a spring into CSS `linear()` stops, and refuses a curve that needs more than 8,192 segments. iOS and macOS run a `CASpringAnimation`. Android runs springs on `scale` and on layout transitions. Linux refuses them.
+- The web turns a spring into CSS `linear()` stops, and refuses a curve that needs more than 8,192 segments. iOS and macOS run a `CASpringAnimation`. Android runs springs on `opacity`, `scale`, `translate` and layout transitions. Linux refuses them.
 
 ## Play a sequence with `keyframes`
 
@@ -160,7 +160,7 @@ component Welcome:
 - **Web** reports the preference. Transitions and animations keep their timing, so switch them with the resource. Gesture springs ignore it. `when env.reducedMotion:` in a `style` block also works on the web, and the other hosts refuse it with `resources.transient`.
 - **iOS** reports Reduce Motion. With it on, transitions jump to their end, keyframes and exit animations are skipped, and press feedback is instant. Gesture springs still play.
 - **macOS** always reports `false` from `exactViewport()`. With Reduce motion on, transitions jump to their end and the host skips keyframe and exit playback. A finite animation with `forwards` or `both` fill keeps its final value.
-- **Android** always reports `false`. With Remove animations on, `scale` and layout transitions jump to their end.
+- **Android** always reports `false`. With Remove animations on, transitions jump to their end.
 - **Linux** always reports `false`, and refuses this example for its `keyframes`. With GTK animations off, a sheet skips its settle.
 
 ## Gestures
@@ -295,7 +295,7 @@ A pattern is `Version` 1.0 with at least one event. Event types are `HapticTrans
 | `web.static-required` | Web | An `:active` scale. |
 | `value.style.transition` | iOS, macOS | A transition property or easing the host does not animate. |
 | `value.style.layout_transition` | Android | A layout transition on an element with children. |
-| `host.android.transition.<property>` | Android | A transition would animate `translate`, `opacity` or `rotate`. |
+| `host.android.transition.<property>` | Android | A transition would animate `rotate`, or its list cannot play `opacity` or `translate`. |
 | `value.style.press_haptic` | macOS, Android, Linux | `-exact-press-haptic`. |
 | `style-binding.computed` | iOS, Android, Linux | A computed `animation` value on iOS, or a bound `transition` on Android and Linux. |
 | `resources.transient` | iOS, macOS, Android, Linux | `when env.reducedMotion:` in a `style` block. |

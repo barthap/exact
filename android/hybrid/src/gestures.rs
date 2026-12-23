@@ -48,6 +48,17 @@ pub(crate) fn android_transition(
     })
 }
 
+fn style_property(code: u32) -> Option<Property> {
+    match code {
+        0 => Some(Property::Translate),
+        1 => Some(Property::Scale),
+        2 => Some(Property::Rotate),
+        3 => Some(Property::Opacity),
+        4 => Some(Property::Height),
+        _ => None,
+    }
+}
+
 /// Scroll arbitration bitmask constants shared with `GestureController.kt`.
 pub const SCROLL_ALLOW_SIMULTANEOUS: u32 = 1 << 0;
 pub const SCROLL_REQUIRE_FAILURE: u32 = 1 << 1;
@@ -154,20 +165,25 @@ impl HybridGestureSession {
         gesture
     }
 
-    /// An ordinary scale occupies a motion slot without a gesture registration.
+    /// An ordinary style occupies a motion slot without a gesture registration.
+    /// `prop_code` is the code [`Self::observe_style`] takes.
     #[allow(clippy::too_many_arguments)]
-    pub fn set_scale(
+    pub fn set_style(
         &mut self,
         node: u64,
-        scale: f64,
+        prop_code: u32,
+        [x, y, z, w]: [f64; 4],
         curve: i32,
         duration: f64,
         delay: f64,
         parameters: [f64; 4],
         now: f64,
     ) -> bool {
+        let Some(property) = style_property(prop_code) else {
+            return false;
+        };
         let Some(transition) = android_transition(
-            TransitionProperty::Property(Property::Scale),
+            TransitionProperty::Property(property),
             curve,
             duration,
             delay,
@@ -184,8 +200,14 @@ impl HybridGestureSession {
                 .engine
                 .observe(Change {
                     node,
-                    property: Property::Scale,
-                    value: Value::new(scale, 0.0),
+                    property,
+                    value: Value {
+                        x,
+                        y,
+                        z,
+                        w,
+                        oklab: false,
+                    },
                     velocity: None,
                 })
                 .is_ok();
@@ -288,8 +310,9 @@ impl HybridGestureSession {
         let _ = self.record_events(evs);
     }
 
-    /// Samples `[tx, ty, scale, rotate_deg, opacity, height]` at `now_s`; returns `true` while active.
-    pub fn sample_transform(&mut self, node: u64, now_s: f64) -> ([f64; 6], bool) {
+    /// Samples `[tx, ty, scale, rotate_deg, opacity, height, tx_pct, ty_pct]` at `now_s`;
+    /// returns `true` while active.
+    pub fn sample_transform(&mut self, node: u64, now_s: f64) -> ([f64; 8], bool) {
         let t = now_s.max(self.engine.now());
         let _ = self.engine.advance(t);
         let _ = self.engine.frame();
@@ -318,7 +341,7 @@ impl HybridGestureSession {
         };
         let active = self.engine.settle_time().is_some()
             || Property::ALL.iter().any(|p| self.engine.is_held(node, *p));
-        ([tr.x, tr.y, sc.x, rot.x, op.x, h], active)
+        ([tr.x, tr.y, sc.x, rot.x, op.x, h, tr.z, tr.w], active)
     }
 
     /// Returns `(min_detent, max_detent)` when `node` declares a vertical `scroll=handoff` detent sheet.
@@ -332,14 +355,7 @@ impl HybridGestureSession {
         if !x.is_finite() || !y.is_finite() {
             return false;
         }
-        let Some(prop) = (match prop_code {
-            0 => Some(Property::Translate),
-            1 => Some(Property::Scale),
-            2 => Some(Property::Rotate),
-            3 => Some(Property::Opacity),
-            4 => Some(Property::Height),
-            _ => None,
-        }) else {
+        let Some(prop) = style_property(prop_code) else {
             return false;
         };
         if prop == Property::Height && !self.runtime.height_program_nodes().contains(&node) {

@@ -291,7 +291,7 @@ object PlainStubParityTest {
         check(hitTestScene(s, 0, { null }, 150f, 30f).pressableId == 4) { "plain stub hitTest hits button" }
         check(CanvasAccessibility.hitVirtualAt(s, 150f, 30f, 200f, 200f) == 4) { "plain stub TalkBack hitVirtualAt hits button" }
         check(CanvasAccessibility.hitVirtualAt(s, 50f, 50f, 200f, 200f) == View.NO_ID) { "plain stub TalkBack hitVirtualAt returns NO_ID on non-exposable box" }
-        // Plain stub build preserves baseline zero-size occlusion stop and baseline opaque-child check.
+        // Plain stub build preserves baseline zero-size occlusion stop.
         val sZero = SceneState()
         sZero.nodes[1] = SceneNode(1).apply {
             kind = KIND_BOX
@@ -342,8 +342,8 @@ object PlainStubParityTest {
             roots = intArrayOf(10)
         }
         val movedGt = GestureController.TransformState().apply { tx = 40f }
-        check(isNodeOccludedByOpaqueChild(sOcc, parentBox, false, 0, false) { if (it == 11) movedGt else null }) {
-            "plain stub build keeps baseline opaque-child check"
+        check(!isNodeOccludedByOpaqueChild(sOcc, parentBox, false, 0, false) { if (it == 11) movedGt else null }) {
+            "a moving child leaves its parent's background visible"
         }
         println("PlainStubParityTest passed")
     }

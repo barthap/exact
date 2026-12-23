@@ -296,10 +296,8 @@ internal inline fun isNodeOccludedByOpaqueChild(
         val child = scene.nodeById(cid) ?: continue
         if (child.isCovered || child.isDialogRoot || child.opacity < 0.999f || scene.transforms.hasTransform(child.id)) continue
         if (nativeViewsEnabled && child.kind == KIND_NATIVE_VIEW) continue
-        if (EXACT_NATIVE_VIEWS_ENABLED) {
-            val cgt = transformFor(child.id)
-            if (cgt != null && (cgt.opacity < 0.999f || cgt.hasNonIdentity() || !cgt.heightOverride.isNaN())) continue
-        }
+        val cgt = transformFor(child.id)
+        if (cgt != null && (cgt.opacity < 0.999f || cgt.hasNonIdentity() || !cgt.heightOverride.isNaN())) continue
         // Glass can switch back to sampling the parent on this frame.
         if (MATERIAL_BACKDROPS && child.backdrop != null) continue
         if (!scene.hasOpaqueBackground(child, 255)) continue

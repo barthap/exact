@@ -11,9 +11,11 @@ internal data class CanvasMotion(
     val kind: Int, val depth: Int, val touch: Int,
     val tx: Float, val ty: Float, val scale: Float,
     val timing: CanvasTiming?,
+    val opacityTiming: CanvasTiming? = null,
+    val translateTiming: CanvasTiming? = null, val txPct: Float = 0f, val tyPct: Float = 0f,
 ) {
     val hasScale get() = scale != 1f || timing != null
-    val hasTransform get() = hasScale || tx != 0f || ty != 0f
+    val hasTransform get() = hasScale || tx != 0f || ty != 0f || opacityTiming != null || translateTiming != null
     val empty get() = kind == 0 && touch == 0 && !hasTransform
 }
 
@@ -71,35 +73,36 @@ internal fun SceneState.readMotion(buf: ByteBuffer) {
         val ty = buf.float
         val scale = buf.float
         val timed = buf.int
-        check(tx.isFinite() && ty.isFinite() && scale.isFinite() && timed in 0..3)
+        check(tx.isFinite() && ty.isFinite() && scale.isFinite() && timed in 0..15)
         val timing = if (timed and 1 != 0) buf.readTiming() else {
             buf.skipTiming()
             null
         }
         layoutMotion.read(node, buf, timed and 2 != 0)
-        val empty = kind == 0 && touch == 0 && scale == 1f && timing == null && tx == 0f && ty == 0f
+        val opacity = if (timed and 4 != 0) buf.readTiming() else null
+        val translate = if (timed and 8 != 0) buf.readTiming() else null
+        val txPct = if (translate != null) buf.float else 0f
+        val tyPct = if (translate != null) buf.float else 0f
+        check(txPct.isFinite() && tyPct.isFinite())
+        val empty = kind == 0 && touch == 0 && scale == 1f && timing == null && tx == 0f && ty == 0f &&
+            opacity == null && translate == null
         val prev = node.motion
+        val moveOnly = prev != null && prev.kind == kind && prev.depth == depth && prev.touch == touch &&
+            prev.scale == scale && prev.timing == timing && prev.opacityTiming == opacity && prev.translateTiming == translate
         val changed = if (empty) {
             prev != null
-        } else if (prev != null && prev.kind == kind && prev.depth == depth && prev.touch == touch &&
-            prev.tx == tx && prev.ty == ty && prev.scale == scale && prev.timing == timing
-        ) {
-            false
         } else {
-            true
+            !(moveOnly && prev.tx == tx && prev.ty == ty && prev.txPct == txPct && prev.tyPct == tyPct)
         }
         if (changed) {
-            val next = if (empty) null else CanvasMotion(kind, depth, touch, tx, ty, scale, timing)
+            val next = if (empty) null else CanvasMotion(kind, depth, touch, tx, ty, scale, timing, opacity, translate, txPct, tyPct)
             node.motion = next
             if (next == null) motionIds.remove(id) else motionIds.add(id)
             gesturesChanged = true
             axTopologyChanged = true
             // Pure translation motion update keeps the node's own RenderNode valid and
             // marks its enclosing parent dirty once across sibling updates.
-            val pureTranslate = prev != null && next != null &&
-                prev.kind == kind && prev.depth == depth && prev.touch == touch &&
-                prev.scale == scale && prev.timing == timing
-            if (pureTranslate) {
+            if (moveOnly && next != null) {
                 val pid = node.parentId
                 if (pid != 0 && pid != lastDirtyParent) {
                     lastDirtyParent = pid
