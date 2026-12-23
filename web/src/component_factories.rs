@@ -8,6 +8,8 @@
 //! - Uses JSON-array occurrence keys (`JSON.stringify([...JSON.parse(k||'[]'),['u',<use>]])`)
 //!   when `scope.qualified_keys` is true, or `k+':u<use>'` otherwise, matching
 //!   `web/src/resource.rs` and `web/src/route-instances.js`.
+//! - Children that a component shows in a list row get the key of that row, as one `['s',[...]]`
+//!   step after the caller's key.
 //! - Supports dynamic numeric/length/px/color/text/prop bindings fed by component value props
 //!   (`$p[idx]`) and def-local derives.
 
@@ -245,15 +247,30 @@ fn emit_action_prop_arg(
     format!("({})=>{{{inner}}}", rem_params.join(","))
 }
 
+/// The key of children in a row: `k` is the caller's key and `$k` is the key of the row.
+const ROW_FILL_KEY: &str = "JSON.stringify([...JSON.parse(k||'[]'),\
+    ['s',JSON.parse($k).slice(JSON.parse(k||'[]').length)]])";
+
+/// Whether a fill's steps lead to a row, so its nodes carry them in their key.
+pub(crate) fn row_fill(plan: &Plan, shown: &[SsrOccurrence]) -> bool {
+    matches!(shown, [SsrOccurrence::Component(id), ..]
+        if plan.fills_rows(plan.component_use(*id).def))
+}
+
 /// The value of `k` for a published node where keys are qualified.
-pub(crate) fn qualified_path<'a>(steps: impl IntoIterator<Item = SsrOccurrence<'a>>) -> String {
+pub(crate) fn qualified_path<'a>(
+    plan: &Plan,
+    steps: impl IntoIterator<Item = SsrOccurrence<'a>>,
+) -> String {
     let steps = steps.into_iter().filter_map(|step| match step {
         SsrOccurrence::Component(id) => Some(format!(r#"["u",{}]"#, id.0)),
         SsrOccurrence::Row(region, key, ordinal) => {
             let key = crate::resource::row_key(key);
             Some(serde_json::to_string(&(region.0, format!("{key}:{ordinal}"))).unwrap())
         }
-        SsrOccurrence::Fill(_) => None,
+        SsrOccurrence::Fill(shown) => {
+            row_fill(plan, &shown).then(|| format!(r#"["s",{}]"#, qualified_path(plan, shown)))
+        }
     });
     format!("[{}]", crate::resource::comma(steps))
 }
@@ -347,17 +364,29 @@ pub(crate) fn emit_use_call(
                 // and item bindings) and hoist to a top-level view function when `scope.flat` is
                 // active so nested closures never accumulate across deep slot-wrapper chains.
                 let slot_body = emit_body(plan, slot_arm, census, scope, split)?;
+                // A component that shows its children in rows passes the key of the row. One `s`
+                // step after the caller's key holds the rest of that key, so the last `u` step
+                // still finds the caller's state.
+                let (shown, key) = match (plan.fills_rows(u.def), scope.qualified_keys) {
+                    (false, _) => ("()", "k"),
+                    (true, false) => ("$k", "$k"),
+                    (true, true) => ("$k", ROW_FILL_KEY),
+                };
                 if scope.flat {
                     let env = crate::shapes::environment(plan, scope);
-                    let params = crate::resource::comma(
-                        std::iter::once("k").chain(env.iter().map(String::as_str)),
-                    );
+                    let list = |first| {
+                        crate::resource::comma(
+                            std::iter::once(first).chain(env.iter().map(String::as_str)),
+                        )
+                    };
                     let helper = census
                         .view_functions
-                        .declare(&params, &format!("return {slot_body}"));
-                    format!("()=>{helper}({params})")
-                } else {
+                        .declare(&list("k"), &format!("return {slot_body}"));
+                    format!("{shown}=>{helper}({})", list(key))
+                } else if key == "k" {
                     format!("()=>{slot_body}")
+                } else {
+                    format!("{shown}=>(k=>{slot_body})({key})")
                 }
             }
             None => "null".into(),

@@ -8,9 +8,9 @@ use exact_core_route::{RouteTables, Routes};
 use exact_kernel_style::{PropId, StyleId};
 use exact_location::url::web_path_key;
 use exact_plan::{
-    bytecode::Instruction, ActionsId, ArmsId, BindingKind, BindingsRow, Code, ComponentUsesId,
-    HandlersId, HandlersRow, NodesId, NodesRow, Opcode, Plan as RawPlan, RegionKind, RegionsId,
-    StrId, TimersRow, TypesId, Value,
+    bytecode::Instruction, ActionsId, ArmsId, BindingKind, BindingsRow, Code, ComponentDefsId,
+    ComponentUsesId, HandlersId, HandlersRow, NodesId, NodesRow, Opcode, Plan as RawPlan,
+    RegionKind, RegionsId, StrId, TimersRow, TypesId, Value,
 };
 use std::{
     cell::{Cell, OnceCell, RefCell},
@@ -212,6 +212,7 @@ pub(crate) struct ViewIndex {
     route_index: OnceLock<exact_route::PatternIndex>,
     children: OnceLock<ChildrenIndex>,
     slot_callers: OnceLock<HashMap<ArmsId, ComponentUsesId>>,
+    row_fills: OnceLock<BTreeSet<ComponentDefsId>>,
     pub(crate) constant_guards: OnceLock<Vec<(u32, usize)>>,
     pub(crate) dialog_rows: OnceLock<crate::commands::DialogRows>,
     baked_arms: OnceLock<BTreeMap<exact_plan::RegionsId, usize>>,
@@ -958,6 +959,35 @@ impl<'p> Plan<'p> {
         callers.get(&arm).map(|id| self.component_use(*id))
     }
 
+    /// Whether a component shows its caller's children in a list row, directly or through
+    /// another component. Such children need the key of the row that shows them.
+    pub(crate) fn fills_rows(&self, def: ComponentDefsId) -> bool {
+        let defs = self.facts.view.row_fills.get_or_init(|| {
+            let mut defs = BTreeSet::new();
+            loop {
+                let before = defs.len();
+                for slot in &self.component_slots {
+                    let mut arm = slot.arm;
+                    while let Some(id) = arm {
+                        let region = self.region(self.arm(id).region);
+                        let call = self.fill_call(id);
+                        if region.kind == RegionKind::Each
+                            || call.is_some_and(|call| defs.contains(&call.def))
+                        {
+                            defs.insert(slot.def);
+                            break;
+                        }
+                        arm = call.map_or(region.arm, |call| self.caller_arm(call));
+                    }
+                }
+                if defs.len() == before {
+                    return defs;
+                }
+            }
+        });
+        defs.contains(&def)
+    }
+
     pub(crate) fn repeat_regions(
         &self,
         arm: Option<ArmsId>,
@@ -971,14 +1001,20 @@ impl<'p> Plan<'p> {
         self.repeat_regions(arm).next().is_some()
     }
 
-    /// Whether a list's rows sit in a row of another list with no element between them.
+    /// Whether a list's rows sit in a row of another list with no element between them. A list
+    /// at the top of a call's children counts when the component shows them in a row.
     pub(crate) fn row_in_row(&self, id: RegionsId) -> bool {
-        let outer = |region: &&exact_plan::RegionsRow| {
-            let arm = region.arm.filter(|_| region.parent.is_none())?;
-            Some(self.region(self.arm(arm).region))
-        };
-        std::iter::successors(outer(&self.region(id)), outer)
-            .any(|region| region.kind == RegionKind::Each)
+        let outer =
+            |region: &exact_plan::RegionsRow| region.arm.filter(|_| region.parent.is_none());
+        std::iter::successors(outer(self.region(id)), |arm| {
+            outer(self.region(self.arm(*arm).region))
+        })
+        .any(|arm| {
+            self.region(self.arm(arm).region).kind == RegionKind::Each
+                || self
+                    .fill_call(arm)
+                    .is_some_and(|call| self.fills_rows(call.def))
+        })
     }
 
     pub(crate) fn baked_site(&self, node: &exact_plan::NodesRow) -> bool {

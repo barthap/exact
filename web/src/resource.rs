@@ -204,9 +204,10 @@ pub(crate) fn adopts_by_key(plan: &Plan, development: bool) -> bool {
 /// in each keyed row unless that row is directly in another, and a component factory adds its use.
 pub(crate) fn row_suffix<'a>(
     plan: &Plan,
-    steps: impl Iterator<Item = SsrOccurrence<'a>>,
+    start: String,
+    steps: impl IntoIterator<Item = SsrOccurrence<'a>>,
 ) -> String {
-    steps.fold(String::new(), |k, step| match step {
+    steps.into_iter().fold(start, |k, step| match step {
         SsrOccurrence::Component(id) => format!("{k}:u{}", id.0),
         SsrOccurrence::Row(region, key, ordinal) => {
             let row = format!("r{}:{}:{ordinal}", region.0, row_key(key));
@@ -215,6 +216,9 @@ pub(crate) fn row_suffix<'a>(
             } else {
                 row
             }
+        }
+        SsrOccurrence::Fill(shown) if crate::component_factories::row_fill(plan, &shown) => {
+            row_suffix(plan, k, shown)
         }
         SsrOccurrence::Fill(_) => k,
     })
@@ -1279,7 +1283,8 @@ fn finish(
         rows.push((u.order, call));
     }
     for (_, sl) in plan.slots_at(parent, arm) {
-        rows.push((sl.order, "...($s?$s():[])".into()));
+        let key = crate::control_emission::optional(plan.fills_rows(sl.def), || "k".into());
+        rows.push((sl.order, format!("...($s?$s({key}):[])")));
     }
     rows.sort_by_key(|r| r.0);
     let root = parent.is_none() && arm.is_none();

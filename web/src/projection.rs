@@ -726,11 +726,12 @@ fn open(
     let suffix = if plan.facts.variable_address {
         // Match the qualified paths from component factories and keyed loops.
         let steps = runner.view_occurrences(node.id);
-        let path = crate::component_factories::qualified_path(steps);
+        let path = crate::component_factories::qualified_path(plan, steps);
         crate::control_emission::optional(path != "[]", || escape(&path))
     } else if *live && crate::resource::adopts_by_key(plan, census.development) {
         escape(&crate::resource::row_suffix(
             plan,
+            String::new(),
             runner.view_occurrences(node.id),
         ))
     } else {

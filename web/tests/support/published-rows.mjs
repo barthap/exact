@@ -78,4 +78,58 @@ component Item(label: string):
       }, {seed: html => html.replace(/<script(?![\s\S]*<script)/, `${type}<script`)});
     }
   }, 60000);
+
+  test(`${mode} children that a component shows in rows keep the typed text of their row`, async () => {
+    const row = 'text name\n        children';
+    const cases = {
+      'a field': {},
+      'a field in a condition': {row: 'if name != "":\n          text name\n          children'},
+      'a list': {fill: 'for part in ["p", "q"] key=part:\n          input aria-label=part', each: 2},
+      'a list in a list': {row: 'for part in ["p", "q"] key=part:\n          text part\n          children', each: 2},
+      'an element around the children': {row: 'column:\n          text name\n          children'},
+      // The first script of a page rendered for each request writes the short form of the keys.
+      'a route rendered for each request': {routes: `routes nav:
+  home "/" render=build
+  item "/item/:id" render=request
+
+`, guard: 'top(nav).name == "item"', open: {path: '/item/a', file: 'routes/1.html'}},
+    };
+    for (const [name, {fill = 'input aria-label="field"', row: shown = row, each = 1, routes = '', guard, open}] of Object.entries(cases)) {
+      const lists = `      Rows(names=items):
+        ${fill}
+      Rows(names=["x"]):
+        text "-"
+`;
+      const source = `${routes}component App:
+  state items = ["a", "b", "c"]
+  state count = 0
+  action add:
+    count = count + 1
+  action change:
+    items = ["c", "a"]
+  view:
+    column:
+${guard ? `      link "Home" href="/"\n      if ${guard}:\n${lists.replace(/^/gm, '  ').trimEnd()}\n` : lists}      button "add" press=add
+      button "change" press=change
+      text \`\${count}\`
+
+component Rows(names: string[]):
+  slot
+  view:
+    column:
+      for name in names key=name:
+        ${shown}
+`;
+      await page(mode, source, async p => {
+        const press = label => p.evaluate(`[...document.querySelectorAll('button')].find(node => node.textContent === '${label}').click()`);
+        const read = () => p.evaluate("[...document.querySelectorAll('input')].map(node => node.value).join()");
+        const typed = rows => rows.flatMap(at => Array.from({length: each}, (_, part) => `typed${at * each + part}`)).join();
+        await p.evaluate("document.querySelectorAll('input').forEach((node, index) => node.value = 'typed' + index)");
+        await press('add');
+        expect(await read(), name).toBe(typed([0, 1, 2]));
+        await press('change');
+        expect(await read(), name).toBe(typed([2, 0]));
+      }, open);
+    }
+  }, 60000);
 }

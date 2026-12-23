@@ -5,7 +5,8 @@ use serde_json::json;
 
 use super::{checked_route_hooks, commit_body, enabled, kept, select_template, InstanceSlots};
 
-/// Whether a component with local state has code in a list row.
+/// Whether a component with local state has code in a list row, or in children that another
+/// component shows in a row.
 fn rows_in_framed(plan: &Plan) -> bool {
     let framed = |arm| {
         let Some(&(root, _)) = plan.lexical_arms(arm).last() else {
@@ -18,7 +19,11 @@ fn rows_in_framed(plan: &Plan) -> bool {
         stateful.any(|df| plan.component_def(df.def).arm == root)
     };
     let mut lists = plan.regions.iter().filter(|r| r.kind == RegionKind::Each);
-    lists.any(|r| framed(r.arm))
+    let mut fills = plan
+        .component_uses
+        .iter()
+        .filter(|u| plan.fills_rows(u.def));
+    lists.any(|r| framed(r.arm)) || fills.any(|u| framed(plan.caller_arm(u)))
 }
 
 pub(crate) fn instances(
@@ -69,7 +74,7 @@ pub(crate) fn instances(
             runtime,
             &[(
                 "JSON.parse(key||'[]').slice(0,routeDepth[slot])",
-                // The last `u` step is the instance. Rows add steps after it.
+                // The last `u` step is the instance. Rows and shown children add steps after it.
                 if rows_in_framed(plan) {
                     "(p=>p.slice(0,routeDepth[slot]<0?p.findLastIndex(s=>s[0]==='u')+1:routeDepth[slot]))(JSON.parse(key||'[]'))"
                 } else {
