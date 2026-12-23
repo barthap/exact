@@ -16,6 +16,7 @@ export function registerPublishedRows({mode, page}) {
         row: 'column:\n          for part in ["1", "2"] key=part:\n            input aria-label=part testId=`${name}${part}`',
       },
       component: {rows: names, row: 'Item(label=name)', order: 'a,b,c'},
+      Markdown: {rows: names, row: `column:\n          ${field}\n          text "*one* two" markup="markdown"`, order: 'a,b,c'},
     };
     const type = `<script>globalThis.fetch=()=>new Promise(resolve=>{
       globalThis.answer=body=>resolve(new Response(JSON.stringify(body)));});

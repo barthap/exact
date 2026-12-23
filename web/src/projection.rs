@@ -1343,7 +1343,7 @@ fn open(
             census.layout_defaults.markdown.include(&markup);
             let links = collect_links.then_some((*plan, &mut page.region_links));
             page.html
-                .push_str(&markup.html(live.then_some(site.0 as usize), links));
+                .push_str(&markup.html(live.then_some((site.0 as usize, &suffix)), links));
         } else if matches!(
             node.node_type,
             NodeType::Text | NodeType::SvgText | NodeType::SvgTSpan
