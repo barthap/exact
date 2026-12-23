@@ -87,6 +87,8 @@ fn run() -> Result<()> {
             let keyboard = exact_android_tool::uses_keyboard(&plan);
             println!("keyboard={}", u8::from(keyboard));
             println!("child_order={}", u8::from(needs_child_order(&plan)));
+            let offset = exact_android_tool::reads_utc_offset(&plan);
+            println!("offset_wake={}", u8::from(offset));
         }
         #[cfg(windows)]
         [command, stage, app] if command == "package-hybrid" => {
