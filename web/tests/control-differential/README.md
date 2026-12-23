@@ -114,22 +114,25 @@ first animation frame after the published script runs. The resource legs count
 one HTTP request. The change fixtures cover acceptance, an equal-model rewrite
 and a refusal after a draft write. The held range checks the thumb before release
 and the model after release. The checkbox case counts writes to its checked
-property. The seeded legs suppress a real change delivery and add a redundant
-checked write, and the same assertions identify each difference.
+property. The seeded legs withhold a real change and its blur, and add a
+redundant checked write. The same assertions identify each difference.
+An unread text field is readonly by default, so the unread and cold route
+fixtures set `readonly=false`. Such a field keeps its draft through an accepted
+turn that owes it no write (LLP 1172.011.000 §6).
 
 The editor ledger records the exact observed value at each awaited step.
 The check refuses changed observations and entries whose discrepancy disappears.
-Release still awaits repaint of an activated unread draft and repair after a
-cancelled composition with a pending accepted turn. Development still awaits
-preserving early drafts and active composition across activation and delivery.
+Both builds still await an unread draft and an active composition that survive
+activation, and a value attribute that follows a resource answer.
 
 The publication ledger pins the complete artifact set of each generated fixture
 without an unread text binding. It also pins the text, select and checkbox
 input-only pages and the direct cold route, with raw and quality-11 Brotli
-measurements. The app census check compares every artifact in both publication
-modes with its recorded publication. The slots fixture records the keyed
-non-routed lowering in both modes. The fixture and app census checks use the
-same publisher as the CLI.
+measurements. Brotli sizes depend on the Bun version, so record them with the
+version in `package.json`. The app census check compares every artifact in both
+publication modes with its recorded publication. The slots fixture records the
+keyed non-routed lowering in both modes. The fixture and app census checks use
+the same publisher as the CLI.
 
 The dialog pages in the release archive and the two app census pins include the
 action buffer that prevents a refused dialog turn from delivering focus actions.

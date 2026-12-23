@@ -289,8 +289,12 @@ export async function driver(browser) {
       if (activate) await evaluate(`diff.readActivation=${read};void 0`);
       for (const op of steps) {
         if (op === 'Tab') {
-          if (seed === 'skip change write') {
-            await evaluate("addEventListener('change', e => e.stopImmediatePropagation(), {capture:true, once:true})");
+          // A blur alone retires the offer and repairs the field, so a lost change shows
+          // no difference here unless the blur is lost too.
+          if (seed === 'skip change and blur') {
+            await evaluate(`for (const kind of ['change', 'blur']) {
+              addEventListener(kind, e => e.stopImmediatePropagation(), {capture:true, once:true});
+            }`);
           }
           await key(op);
         }
