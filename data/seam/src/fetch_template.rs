@@ -126,7 +126,7 @@ pub fn argument(names: &[&str], args: &[Value], name: &str) -> Option<String> {
     text(args.get(i)?)
 }
 
-pub use exact_js_value::declared::{graphql_error, pointer};
+pub use exact_js_value::declared::{graphql_error, pointer, GRAPHQL_REASON_KEYS};
 
 #[cfg(test)]
 mod tests {
@@ -197,6 +197,21 @@ mod tests {
             graphql_error(&json),
             Some(("no repo".into(), "NOT_FOUND".into()))
         );
+        for (fields, expected) in [
+            (serde_json::json!({"errorCode": "LIMIT"}), "LIMIT"),
+            (
+                serde_json::json!({"code": "AUTH", "errorCode": "LIMIT"}),
+                "AUTH",
+            ),
+            (
+                serde_json::json!({"code": 7, "errorCode": "LIMIT"}),
+                "LIMIT",
+            ),
+            (serde_json::json!({"errorCode": false}), ""),
+        ] {
+            let reply = serde_json::json!({"errors": [{"message": "no", "extensions": fields}]});
+            assert_eq!(graphql_error(&reply), Some(("no".into(), expected.into())));
+        }
         assert_eq!(graphql_error(&serde_json::json!({"data": 1})), None);
         assert_eq!(graphql_error(&serde_json::json!({"errors": []})), None);
     }
