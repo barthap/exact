@@ -707,19 +707,20 @@ fn an_asset_edit_in_a_shared_card_reports_in_render_order() {
     assert_eq!(session.compile_path(&path).unwrap().encode(), bytes);
     assert_eq!(session.cache_stats().plan_hits, 1);
 
-    let mut error_at = |line, col| {
+    for (file, source, (line, col)) in [
+        (&card, broken, (18, 13)),
+        (&tail, broken, (18, 13)),
+        (&card, svg, (6, 15)),
+    ] {
+        fs::write(file, source).unwrap();
         for build in [session.compile_path(&path), contract::compile_path(&path)] {
-            let e = build.err().expect("native build accepted a broken SVG");
+            let Err(e) = build else {
+                panic!("native build accepted the broken SVG at {line}:{col}");
+            };
             assert_eq!(e.id, "lower-image-svg");
             assert_eq!((e.span.line, e.span.col), (line, col));
         }
-    };
-    fs::write(&card, broken).unwrap();
-    error_at(18, 13);
-    fs::write(&tail, broken).unwrap();
-    error_at(18, 13);
-    fs::write(&card, svg).unwrap();
-    error_at(6, 15);
+    }
     fs::write(&tail, svg).unwrap();
     assert_eq!(session.compile_path(&path).unwrap().encode(), bytes);
     assert_eq!(contract::compile_path(&path).unwrap().encode(), bytes);
