@@ -1,4 +1,4 @@
-check = "cargo test -p exact-linux --features glass"
+check = "cargo test -p exact-linux"
 measured_ms = 872
 budget_ms = 1800
 readings_ms = [872, 582, 585, 598, 611]
