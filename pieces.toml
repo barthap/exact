@@ -515,6 +515,7 @@ grow = [
   [178, "Record a native drawing release and prepare signed content against it without a compiler (LLP 1231.000 D30)."],
   [11, "Link the artwork compositor separately from the button projector (LLP 1231.000 D30)."],
   [3, "Check Android URL commands against the APK builder’s product and reply rules (LLP 1247.000 D2)."],
+  [47, "The iOS builder records generated style cases and selected readers so delivery can refuse incompatible updates before publication."],
 ]
 
 [[piece]]
@@ -1456,6 +1457,7 @@ grow = [
   [10, "Let a list inside a coasting pager follow the same touch through one gesture-delegate method (LLP 1172.002)."],
   [9, "Let focus() reach an editor inside a pointer-events=\"none\" wrapper, while hidden, inert and disabled ancestors still refuse."],
   [7, "Refresh the pop guard when leading bar items change, through a stub that links nothing in apps without Back guards."],
+  [45, "The iOS builder records generated style cases and selected readers so delivery can refuse incompatible updates before publication."],
 ]
 
 [[piece]]
