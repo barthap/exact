@@ -250,6 +250,38 @@ fn a_flat_list_omits_virtualization_styles() {
 }
 
 #[test]
+fn a_flat_list_publishes_its_fields_and_live_rows() {
+    let app = r#"component App:
+  state value = "Beta"
+  action edit(v: string):
+    value = v
+  action clear:
+    value = ""
+  view:
+    column:
+      text value
+      button press=clear:
+        text "Clear"
+      list virtualized=false listStyle="none":
+"#;
+    let field = r#"        input value=value input=edit aria-label="Name"
+        text "Row"
+"#;
+    let rows = r#"        for row in ["One", "Two"] key=row:
+          button press=edit(row):
+            text row
+"#;
+    for development in [false, true] {
+        let (_, _, html) = build_source(&format!("{app}{field}"), development);
+        assert!(
+            html.contains("function controlEditor(n){"),
+            "the page writes its field, dev={development}"
+        );
+        build_source(&format!("{app}{rows}"), development);
+    }
+}
+
+#[test]
 fn a_tab_panel_list_styles_its_navigation_rows_alongside_a_flat_list() {
     let app = r#"routes nav:
   tab home "/"
