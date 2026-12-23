@@ -682,7 +682,7 @@ fn build_at(
         let composition_end = hooks.field && enabled(selection::composition_end);
         sources.swift(composition_end, "swift/CompositionEnd");
         own.config.composition = marked_input || composition_end;
-        flags.field_policy = enabled(selection::field_policy) || own.config.composition;
+        flags.field_policy = enabled(selection::field_policy);
         let resident_submit = is_resident && !canvas;
         let field_submit;
         if let Some(canvas) = canvas_config {

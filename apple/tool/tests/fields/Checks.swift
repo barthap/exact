@@ -172,11 +172,12 @@ final class FieldChecks {
       if step >= 3 { trace += "[かな|かな]" }
       if step >= 7 { trace += "[かな仮名!|仮名]" }
       if step >= 9 { trace += "[かな仮名!|]" }
+      if step >= 12 { trace += "[かな]" }
       let marked = [1, 2, 6, 8, 10].contains(step)
       // Input and completion can publish in separate revisions.
       if host.acknowledgement != nil || host.postedRuns > 0 || !labels.contains(trace)
         || !labels.contains(edits)
-        || (field?.markedTextRange != nil) != marked || (field == nil) != (step == 11)
+        || (field?.markedTextRange != nil) != marked || (field == nil) != (step >= 11)
         || (step == 3 && field?.isFirstResponder != true)
       {
         if Date() < until {
@@ -189,6 +190,21 @@ final class FieldChecks {
         return finish()
       }
       comparisons += 1
+    }
+    if step == 11,
+      let confirm = host.views.values.compactMap({ $0 as? UITextField }).first(where: {
+        $0.accessibilityLabel == "Confirm"
+      })
+    {
+      confirm.becomeFirstResponder()
+      if !host.textInputPermitsEdit(confirm) {
+        failures.append("composition-only field refused editing")
+      }
+      confirm.selectAll(nil)
+      confirm.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0))
+      confirm.unmarkText()
+      DispatchQueue.main.async { self.checkWord(host, step: 12) }
+      return
     }
     guard let field else { return finish() }
     switch step {

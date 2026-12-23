@@ -184,3 +184,24 @@ fn uikit_field_listeners_use_the_shared_native_input_entry() {
     assert_eq!(check_ordinary(CANVAS_HEADER, ""), refused);
     assert_eq!(check_ordinary("", canvas), refused);
 }
+
+#[test]
+fn composition_links_only_for_an_input_record_on_the_editor() {
+    for (handler, expected) in [("edit", false), ("read", true)] {
+        let plan = contract::compile(&format!(
+            r#"component App:
+  state text = ""
+  action edit(value: string):
+    text = value
+  action read(value: string, e: InputEvent):
+    text = value
+  action moved(e: InputEvent):
+    text = e.value
+  view:
+    input value=text input={handler} selectionchange=moved aria-label="Word"
+"#
+        ))
+        .unwrap();
+        assert_eq!(crate::selection::marked_input(&plan), expected);
+    }
+}

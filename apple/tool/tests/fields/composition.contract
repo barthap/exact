@@ -8,12 +8,15 @@ component App:
     edits = edits + (e.isComposing ? "M" : "I") + value
   action finish(value: string, e: CompositionEvent):
     ends = ends + "[" + value + "|" + e.data + "]"
+  action confirmed(value: string):
+    ends = ends + "[" + value + "]"
   action remove:
     mounted = false
   view:
     column:
       if mounted:
         input value=draft input=edit compositionend=finish aria-label="Word" padding=6
+      input value=draft compositionend=confirmed aria-label="Confirm"
       text edits
       text `Ends${ends}`
       button press=remove aria-label="Remove":

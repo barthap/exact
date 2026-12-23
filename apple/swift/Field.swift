@@ -118,7 +118,7 @@ extension SessionView {
   @inline(__always) func clearTextInputChange<T>(_ id: T) {}
   @inline(__always) func textInputChangeDraftPending<T>(_ id: T) -> Bool { false }
   @inline(__always) func forgetMarkedRange<T>(_ input: T) {}
-  @inline(__always) func observeMarkedRange<T>(_ input: T) {}
+  @inline(__always) func observeMarkedRange<T>(_ input: T, beforeWrite: String? = nil) {}
   @inline(__always) func sendMarkedInput<T>(_ id: T, _ text: String, _ capture: FieldCapture)
     -> Bool
   { false }
@@ -291,6 +291,7 @@ extension SessionView: UITextFieldDelegate {
     // An unchanged scene leaves equivalent input alone. Never normalize an undelivered edit.
     if equivalent && source == .input { return }
     if equivalent || source != .assignment, known?.utf8.elementsEqual(live.utf8) == false { return }
+    observeMarkedRange(input, beforeWrite: live)
     worked("field-write", id)
     if !equivalent, fieldCompletion(input, .cancel) { clearTextInputChange(id) }
     if let field = input as? UITextField, field.isFirstResponder, field.delegate === self,

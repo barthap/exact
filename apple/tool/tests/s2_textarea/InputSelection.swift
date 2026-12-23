@@ -81,7 +81,7 @@ extension TextAreaProbeMain {
         let b = field.position(from: field.beginningOfDocument, offset: end)!
         field.selectedTextRange = field.textRange(from: a, to: b)
       }
-      scene.hints[1]!.editor_events = 1
+      scene.hints[1]!.editor_events = 3
       enum Commit { case echo, replace, blur }
       for route in [Commit.echo, .replace, .blur] {
         if route == .replace && field is SceneTextArea { continue }
@@ -100,6 +100,8 @@ extension TextAreaProbeMain {
         check(field.markedTextRange != nil && host.selections.isEmpty, "\(name) published a mark")
         commitFromTimer(field, blur: route == .blur ? blur : nil)
         settleSelection()
+        check(host.commits == ["10 a中ca😀a中cb"], "\(name) \(route) composition \(host.commits)")
+        host.commits.removeAll()
         switch route {
         case .echo:
           check(
@@ -115,6 +117,39 @@ extension TextAreaProbeMain {
       }
       field.active = true
       guard let field = field as? UITextField else { continue }
+      if let line = field as? SelectionField {
+        line.text = "前"
+        select(1, 1)
+        line.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0))
+        edit()
+        line.unmarkText()
+        line.setMarkedText("ご", selectedRange: NSRange(location: 1, length: 0))
+        edit()
+        line.unmarkText()
+        host.textInputDidChangeSelection(line)
+        settleSelection()
+        check(host.commits == ["6 ご前かなご"], "updated mark \(host.commits)")
+        host.commits.removeAll()
+        line.text = ""
+        line.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0))
+        edit()
+        host.settleFields()
+        line.unmarkText()
+        host.textInputDidChangeSelection(line)
+        scene.texts[1] = "abcdefghijkl"
+        host.fieldFace(1)
+        settleSelection()
+        check(host.commits == ["12 かなかな"], "assignment replaced commit \(host.commits)")
+        host.commits.removeAll()
+        select(10, 10)
+        line.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
+        edit()
+        line.unmarkText()
+        line.text = ""
+        host.textInputDidChangeSelection(line)
+        settleSelection()
+        check(host.commits == ["0 "], "cleared mark \(host.commits)")
+      }
       for edits in [true, false] {
         host.listenEdits = edits
         scene.texts[1] = "a😀b"
@@ -141,6 +176,16 @@ extension TextAreaProbeMain {
       check(
         scene.hintReads == 0 && host.selections.isEmpty,
         "\(name) observed a selection without a listener")
+      if field === bar.editor {
+        scene.hints[1]!.editor_events = 2
+        field.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
+        edit()
+        field.unmarkText()
+        host.textInputDidChangeSelection(field)
+        header.bind(SelectionSearchField(frame: frame), host, scene)
+        settleSelection()
+        check(host.commits.isEmpty, "replaced header editor delivered a stale commit")
+      }
     }
   }
 

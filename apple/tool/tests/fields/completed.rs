@@ -1158,6 +1158,6 @@ fn uikit_composition() -> Result<()> {
     let row = device.tree(&product, "fields.json", pid)?;
     device.stop(pid)?;
     assert_eq!(row["failures"], json!([]), "{row}");
-    assert_eq!(row["comparisons"], 11);
+    assert_eq!(row["comparisons"], 12);
     Ok(())
 }

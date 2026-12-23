@@ -4,17 +4,20 @@ import UIKit
 @MainActor private final class MarkedRange {
   static let key = unsafeBitCast(MarkedRange.self, to: UnsafeRawPointer.self)
   let generation: UInt32
-  let prefix: Int
-  let suffix: Int
-  let secure: Bool
+  var prefix = 0
+  var suffix = 0
+  var secure = false
+  var settled: String?
   var pending = false
   var observer: CFRunLoopObserver?
 
-  init(_ input: TextInputView, _ range: UITextRange, _ generation: UInt32) {
-    self.generation = generation
+  init(_ generation: UInt32) { self.generation = generation }
+
+  func update(_ input: TextInputView, _ range: UITextRange) {
     prefix = input.offset(from: input.beginningOfDocument, to: range.start)
     suffix = input.offset(from: range.end, to: input.endOfDocument)
-    secure = input.textInputIsSecure
+    secure = secure || input.textInputIsSecure
+    settled = nil
   }
 
   deinit { observer.map(CFRunLoopObserverInvalidate) }
@@ -25,14 +28,16 @@ extension SessionView {
     objc_setAssociatedObject(input, MarkedRange.key, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
   }
 
-  func observeMarkedRange(_ input: TextInputView) {
+  func observeMarkedRange(_ input: TextInputView, beforeWrite: String? = nil) {
     let id = UInt32(clamping: input.tag)
     let previous = objc_getAssociatedObject(input, MarkedRange.key) as? MarkedRange
     if let range = input.markedTextRange {
-      guard previous == nil, views[id] === input, let scene = snapshot, let node = scene.node(id),
+      if let previous { return previous.update(input, range) }
+      guard views[id] === input, let scene = snapshot, let node = scene.node(id),
         let hints: ExactSceneFieldHints = scene.row(id, .fieldhints), hints.editor_events & 2 != 0
       else { return }
-      let mark = MarkedRange(input, range, node.generation)
+      let mark = MarkedRange(node.generation)
+      mark.update(input, range)
       objc_setAssociatedObject(input, MarkedRange.key, mark, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
       // Unmarking unchanged text can skip both the edit and selection delegates.
       mark.observer = CFRunLoopObserverCreateWithHandler(
@@ -46,6 +51,8 @@ extension SessionView {
       CFRunLoopAddObserver(CFRunLoopGetMain(), mark.observer, .commonModes)
       return
     }
+    // An app assignment can arrive between unmarking and the queued callback.
+    if previous?.settled == nil { previous?.settled = beforeWrite }
     guard let mark = previous, !mark.pending else { return }
     mark.pending = true
     // UIKit may announce selection before it installs the final candidate.
@@ -58,11 +65,9 @@ extension SessionView {
         mark.generation == current.generation, current.flags & SceneFlag.disabled == 0,
         !scene.fieldInert(id), let target = scene.nativeTarget(id)
       else { return }
-      let value = input.textInputText
-      let length = value.utf16.count - mark.prefix - mark.suffix
-      let data =
-        length > 0
-        ? (value as NSString).substring(with: NSRange(location: mark.prefix, length: length)) : ""
+      let value = mark.settled ?? input.textInputText
+      let segment = value.utf16.dropFirst(max(0, mark.prefix)).dropLast(max(0, mark.suffix))
+      let data = String(decoding: segment, as: UTF16.self)
       let secure = mark.secure || input.textInputIsSecure
       let request = UInt64(data.utf8.count) << 1 | (secure ? 1 : 0)
       self.nativeInput(target, .compositionend, request: request, value: data + value)
