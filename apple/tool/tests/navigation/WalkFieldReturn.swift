@@ -1,4 +1,24 @@
+import SwiftUI
 import UIKit
+
+// Compare with the native modifier on the same display, outside the measured page.
+@available(iOS 17.0, *)
+@MainActor private func verticalPadding(in window: UIWindow) -> [CGFloat]? {
+  var insets: EdgeInsets?
+  let content = GeometryReader { proxy in
+    let _ = insets = proxy.safeAreaInsets
+    Color.clear
+  }.safeAreaPadding(.vertical)
+  let reference = UIHostingController(rootView: content)
+  reference.safeAreaRegions = []
+  reference.view.frame = window.bounds
+  reference.view.isUserInteractionEnabled = false
+  window.insertSubview(reference.view, at: 0)
+  defer { reference.view.removeFromSuperview() }
+  reference.view.layoutIfNeeded()
+  guard let insets else { return nil }
+  return [insets.top, insets.trailing, insets.bottom, insets.leading]
+}
 
 #if FIELD
   final class FieldWriteProbe {
@@ -451,6 +471,30 @@ extension FrameObserver {
       reading["navigation"] = controller(page.navigationController)
       reading["tab"] = controller(page.tabBarController)
     }
+    if steps.first?["check-edge-art"] != nil {
+      var layout: [String: Any] = [:]
+      for (key, view) in h.views where view.window === window {
+        guard let id = h.testIdentifier(key),
+          id.hasPrefix("sa-art-") || id.hasPrefix("sa-ignore-") || id.hasPrefix("sa-padding-")
+        else { continue }
+        layout[id] = rect(view.convert(view.bounds, to: window))
+        if let picture = view as? UIImageView, id == "sa-art-hero" {
+          layout["loaded"] = picture.image != nil
+          layout["cover"] = picture.contentMode == .scaleAspectFill
+        }
+        if id == "sa-art-hero" || id == "sa-ignore-top-text" || id == "sa-padding-row-text",
+          let page = sequence(first: view as UIResponder, next: { $0.next })
+            .compactMap({ $0 as? UIViewController }).first?.viewIfLoaded
+        {
+          layout["safe"] = rect(page.convert(page.safeAreaLayoutGuide.layoutFrame, to: window))
+          layout["owner"] = rect(page.convert(page.bounds, to: window))
+        }
+      }
+      if #available(iOS 17.0, *), layout["sa-padding-auto"] != nil {
+        layout["verticalPadding"] = verticalPadding(in: window)
+      }
+      reading["artLayout"] = layout
+    }
     if steps.first?["check-keyboard-layout"] != nil,
       let root = window.rootViewController?.viewIfLoaded
     {
@@ -470,13 +514,17 @@ extension FrameObserver {
       for (key, view) in h.views where view.window === window {
         guard let id = h.testIdentifier(key),
           id.hasPrefix("sa-tracking-") || id.hasPrefix("sa-composer-")
+            || id.hasPrefix("sa-keyboard-") || id.hasPrefix("sa-resize-")
         else { continue }
-        if id == "sa-composer-list", let list = view as? UIScrollView {
+        if id == "sa-composer-list" || id == "sa-keyboard-list", let list = view as? UIScrollView {
+          let a = list.adjustedContentInset
+          layout["adjusted"] = [a.top, a.right, a.bottom, a.left]
+          layout[id] = rect(list.convert(list.bounds, to: window))
           layout["accessible"] = rect(list.accessibilityFrame)
           layout["automatic"] = list.contentInsetAdjustmentBehavior == .automatic
         }
         if id.hasSuffix("-field") || id == "sa-tracking-caption" || id == "sa-tracking-mode"
-          || id == "sa-composer-list" || id == "sa-composer-send" || id == "sa-composer-done"
+          || id.hasPrefix("sa-resize-") || id == "sa-composer-send" || id == "sa-composer-done"
           || id == "sa-composer-message-23"
           || id == "sa-composer-all" || id == "sa-composer-filter"
         {
@@ -486,6 +534,7 @@ extension FrameObserver {
           let page = sequence(first: view as UIResponder, next: { $0.next })
             .compactMap({ $0 as? UIViewController }).first?.viewIfLoaded
         else { continue }
+        layout["window"] = rect(window.bounds)
         layout["focused"] = edit.isFirstResponder
         layout["text"] = edit.text
         layout["safe"] = rect(page.convert(page.safeAreaLayoutGuide.layoutFrame, to: window))

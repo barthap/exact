@@ -213,6 +213,10 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
   Virtualize and filter the result in Contract. For a single
   selection, reveal the exact name at its new position. Start at
   the first name if the entry is missing or the filter changes.
+  In the list, Page Down and Page Up move by the number of whole
+  rows that fit less one, with a minimum step of one. Use the current
+  viewport and spacing. Clamp to the filtered names, reveal the
+  highlight and focus **Show on page** without another directory read.
   Escape keeps the page selection after moving through the names.
   Include the highlighted name in the accessible label and
   identity of **Show on page**. Moving the highlight cancels
@@ -220,7 +224,7 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
   listing before paging. Reveal it by its new key without opening it. Show
   an empty selection if the name disappeared. A name identifies
   the current entry only. [Check cancellation, insertion, removal,
-  filtering and both bounds](../host/windows/tests/files/folder.rs).
+  filtering, paging at four scales and both bounds](../host/windows/tests/files/names.rs).
   Show the current name order in the folder bar. Reverse the sorted
   names before paging, including the candidate names for text search.
   Changing name order returns to the first page with the current filter
@@ -479,9 +483,10 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
     presses and key events. Resolve its key after applying the revision
     that changes the rows. Use the vertical start, center, end, nearest
     or explicit offset. The preview moves immediately and ignores
-    inline alignment. After a seek moves the list, resolve the key
-    once more against the measured window. Correct the offset only
-    for the same list node and generation. A later scroll on that
+    inline alignment. A seek inside the measured quiet interval finishes
+    in place, including a following focus request. Only a seek that posts
+    a scroll report resolves the key again after measurement. Correct
+    the offset only for the same list node and generation. A later scroll on that
     list [cancels the correction](../host/linux/src/host/stage_tests.rs).
     A fixed-height row at its destination needs no further scroll.
     To focus a distant control, give it the same id as its row's
@@ -575,6 +580,15 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
   disappears, choose its successor, then its predecessor. If neither
   remains, focus the filter. [Check](../host/windows/tests/chat/app.rs)
   passage selection, removal and keyboard focus.
+  From **Starred**, offer to save the filtered list as one Markdown
+  note. Keep original bodies in conversation order. Identify the
+  author and message number in each heading. Report omitted images
+  before saving and in the heading. Exclude image data and hidden
+  messages. Count UTF-8 body bytes in TypeScript. For ASCII bodies,
+  use the string length to avoid a byte array per message at launch.
+  Include the ASCII headings and line breaks in the 64 KiB limit. Hide the
+  command in context or on overflow. [Check a queued command across
+  filtering and the last byte](../host/windows/tests/chat/app.rs).
   Intersect these filters with **With images** by counting attachments.
   Include messages with no caption. Decode only on request. Keep the
   search field in place when showing the surrounding messages.
@@ -606,8 +620,8 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
   restores the full text. Focus the top of the reading pane after
   switching. Show the source again on navigation, search and filtering.
   Always show source in the thread and in search results.
-  Allow clipboard writing and text export. Save only the selected
-  body to a new Markdown file. Use the original message number in
+  Allow clipboard writing and text export. **Save note** writes only
+  the selected body to a new Markdown file. Use the original message number in
   the suggested name. Cancel a held Copy text or Save note when
   selection or formatting changes. Label the copy action **Copy
   source** when formatted. [Check](../host/windows/tests/chat/app.rs)
@@ -1272,6 +1286,14 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
     after undo](../host/windows/tests/sheet/history.rs). Undo and redo
     move through the applied prefix. After undo, a new edit replaces
     the remaining history. The input owns its editing keys while focused.
+  - **Set** repeats one literal value in a selection of two or more
+    cells. Name the range on the button. Require a new press after
+    a change of range or value. Leave Apply and Ctrl+Enter limited
+    to matching shapes. Exclude formulas, blank drafts and unchanged
+    ranges. Enforce the cell limit on entry and replay. Record the
+    value once and replace earlier fills inside the range. Keep the
+    selection and draft. [Check](../host/windows/tests/sheet/history.rs)
+    a reverse selection, short rows, totals, undo and redo.
   - For a rectangular paste starting at one cell and crossing a table
     edge, offer **Expand and apply** beside the destination. Check
     both axes and the padded cell count in Contract and TypeScript.
@@ -1372,9 +1394,15 @@ The optional D3D11 and DirectComposition tally measures presentation. W1 still r
     references, cycles, undo, redo, formula export, a four-cell paste
     with an empty cell and an edit to F512.
     A window cannot overwrite the original file.
-  - On an edit, undo or redo, keep settled rows before both the
-    changed range and the first formula that reads a later row.
-    Stop there even if the read fails or the edit is farther down.
+  - On an edit, undo or redo, retain settled rows above the change
+    only where no earlier formula reads across that boundary. Track
+    the farthest row read so far, including nested reads, cache hits
+    and failures. Group overlapping spans from a formula to a later
+    row it reads. If a span crosses the boundary, return rows from
+    the start of that span. A span entirely above the change leaves
+    those rows intact. [Check](../host/windows/tests/sheet/history.rs)
+    overlapping references through undo and redo, and a two-row
+    reply after changing the last of 2,048 independent pairs.
     Skip evaluation of retained rows before the first formula.
     Recalculate every formula in the original order under the same
     read and depth limits. Keep range summaries, counts and fill
@@ -6455,7 +6483,7 @@ Windows text uses DirectWrite beneath the kernel's line breaker (`LLP 1172.004` 
      focus inversion. Draw from a separate thread and
      [resize both buffers](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-resizebuffers)
      twice. These are preview checks. The W1a and W1b decisions remain open.
-   - On static frames, reuse the presented control positions for simple scrolling rows under the bounds in LLP 1231 D3. Skip the editor check only when the painter has proved that every input row has no field. Compare the visible row steps and the following press against a full paint across jumps and reversals. After a failed presentation, keep the previous targets for retry (`seeded_clipped_rows_only_reuse_a_successful_static_presentation`).
+   - For static bitmap frames and hardware batches, reuse the presented control positions of nested rows under the bounds in LLP 1231 D3. On a full-window bitmap scroll, repaint only the exposed strip. Check two successive steps against a complete paint, including every offscreen control (`seeded_nested_scroll_matches_a_full_frame_and_preserves_input`). Skip the editor check only when the painter has proved that every input row has no field. Compare the visible row steps and the following press against a full paint across jumps and reversals. After a failed presentation, keep the previous targets for retry (`seeded_clipped_rows_only_reuse_a_successful_static_presentation`).
    - For a Windows target built on Windows, compile the strip vertex and fill pixel programs from the same HLSL during the `quads` build. Embed both bytecode blobs and reuse them on device recovery. A failed compilation stops the build. Check both blobs against the executable and reject a runtime compiler import (`seeded_native_tally_embeds_both_shaders_without_runtime_compilation`). A build from another host retains runtime compilation with the same entry points and profiles. Compare the first two visible steps, frame gaps and resident memory on a 120 Hz display with 1,000 and 5,000 moving fills, six launches per build and count.
    - A nonempty hardware batch supplies the frame dimensions and clears the target on the device. Retain zero CPU pixel capacity for its ground, including on expose. An empty batch requires a complete checked upload. On a failed transition to an upload, keep the displayed commands for replay until presentation succeeds (`seeded_hardware_retries_a_mixed_frame_without_losing_the_old_batch`).
    - Choose the swap chain’s alpha mode once per window and keep it across device replacement. Both painters write opaque pixels. On hardware, declare premultiplied alpha when the window starts without an animation or an armed timer. This limits long gaps during rapid input. Ignore alpha for clocked windows to preserve steady animation, and for WARP. Check that the choice leaves the deadline intact (`seeded_animation_and_timer_keep_clocked_presentation`). Compare row arrival and the longest gap across 96 wheel events in each direction at 120 Hz. Check the same gaps during continuous animation.

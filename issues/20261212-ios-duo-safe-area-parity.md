@@ -355,7 +355,7 @@ native screen parity.
 | Ignore | Full box reads the strip. Side and bottom probes read 84 and 34 respectively. The aligned 44-point child ends at 874. | The same Duo row test checks the full allocation, local readings and aligned child as the strip appears and disappears. The route narrows to 318 while the side row spans 402. |
 | Safe-area padding | Minimum 16 leaves 84 on the strip side. Parent and cleared child read zero. A child that reaches back sees 20. | Core checks reentry and a narrower strip in `owners::nested_padding_only_charges_the_strip_a_child_reenters`. |
 | Additional inset | Removing the addition leaves both boxes at 874 and both readings at 34. | Pending the removal and both readings. |
-| Attribute lowering | Keep keyboard-bottom/top alignment distinct from both regions/center. Expand the addition to 0 above and 20 below and padding to auto above and 0 left. | Pending the alignment and shorthand comparisons. |
+| Attribute lowering | Keep keyboard-bottom/top alignment distinct from both regions/center. Expand the addition to 0 above and 20 below and padding to auto above and 0 left. | The padding shorthand is covered by `box_padding_uses_the_session_default_only_on_auto_edges`. Compare alignment and addition separately. |
 | Keyboard variables | Lower docked, undocked and fallback forms. Refuse an unknown nested variable. | Core checks fallback substitution in `owners::keyboard_remains_live_after_environment_fallback_substitution`. The undocked and invalid forms remain pending. |
 | Outside overlay | Reads 62 above, then 62 on each side after rotation, with no bottom overlap. | Core compares the bar and page in `local_regions::outside_overlay_reads_only_the_session_edges_it_overlaps`. The bar follows the top and side insets through rotation and a strip change. Only the page reads the bottom inset. |
 | Owner segments | Endpoints 7/7 → 455.5/495.5 → 7/7 at fixed size. | `duo_uses_the_routes_own_regions_through_fixed_size_folds` checks the page probes in both orientations. `regions_follow_the_controller` compares the region list with UIKit. |
@@ -467,6 +467,95 @@ top and bottom stayed at 102 and 54. Returning to automatic adjustment
 and removing the margin restored 82 and 34. These samples check the
 settled content. The controlled test exercises the intermediate width
 and checks both native indicator properties.
+
+## Edge Art and Ignore Edges on 2026-12-22 (C30 and C31)
+
+In Duo Lab, open Combinations and choose Edge Art or Ignore Edges.
+These two pages use automatic window fit. Their children can take one
+edge without releasing it for the rest of the page. Going back restores
+the prior fit. Check the original scroll frame, adjusted insets and
+offset in `duo_art_and_edge_choices_follow_the_page`.
+
+| iOS 27.2 simulator | Picture width × height | Body width | Top label y | Footer height | Aligned height |
+|---|---|---|---|---|---|
+| Duo cover | 466 × 282 | 382 | 90 | 58 | 44 |
+| Duo inner | 951 × 282 | 867 | 90 | 58 | 44 |
+| SE | 375 × 326 | 375 | 134 | 107 | 44 |
+
+The photo starts at the window origin. Only the area behind the title
+gets a translucent background. The body starts 200 points below the
+top guide. The 24-point footer extends through the bottom inset. On
+Ignore Edges the top label starts 8 points below the guide and the side
+label stays 16 points inside both safe edges. The bottom fill grows.
+The aligned block moves to the window edge without growing. Repeat
+with each page visible while opening and closing the Duo.
+
+## Padding on 2026-12-22 (C32 and part of C36)
+
+Open Padding in Combinations. The top row keeps at least 16 points
+on each side. The right gap was 84 on the Duo cover and inner display,
+and 16 on the SE. Remove the padding and add it back. The label box
+moves from (20, 20) to (0, 0) and back. The teal strip reaches the
+sides and bottom of the outer box in each state. Its height goes from
+44 to 24 and back to 44. The outer box and label box both report zero.
+Only the strip reads 20 on the sides and bottom when padding is active.
+
+On the SE, check the first box before touching the screen. The
+scroll view shrinks from 610 to 401 points as the bars appear.
+The 470.5-point document should still start at the top. The first
+box begins 16 points below the clip on opening and after both taps.
+
+Compare the layout against `duo_padding_is_local_and_reversible`.
+The scroll view consumes the controller band. Nested boxes can still
+reserve their own edges. The second box uses `auto 0`. Its label
+moves down 16 points with both horizontal edges unchanged. The iOS
+test compares all four gaps with a view using `safeAreaPadding(.vertical)`.
+The same modifier on macOS 27 gave 16 points above and below at
+both Large and Accessibility 3. C36 still needs signed `-exact-additional-safe-area`
+and a controller test that removes its own prior contribution.
+
+## Signed native insets on 2026-12-22 (part of C36)
+
+In a child controller, set the additional top inset to 0, 20, 20,
+−20, −200 and 0 points. Read the view, its safe rectangle and the
+automatic scroll inset after each change. On iOS 27.2 all three read
+68, 88, 88, 48, 0 and 68 on the Duo simulator and 81, 101, 101, 61,
+0 and 81 on the SE simulator. On macOS the view and its safe rectangle
+read 39, 59, 59, 19, −161 and 39. The scroll view reached zero at −200.
+
+Keep signed AppKit measurements available to hierarchy readers. Check
+that the window, sheet and zoomed split column release the previous
+gap and recover on removal. The authored reservation and withdrawal
+of its contribution remain open.
+
+## Keyboard List and Resizes Content on 2026-12-22 (C25, C27–C29)
+
+Open Keyboard List in Combinations. Tap Show Keyboard, type a note,
+open the Duo and close it again. On iOS 27.2 the inner field ended at
+389 points from the top of the window, 16 points above the keyboard.
+Closing moved the keyboard from 405 to 374. The list gained 9 points of height but narrowed by 485, wrapping
+the text above the note. With the same app plan the field ended at 511
+before the width check and 374 with it. Focus and text survived. The
+native list still fills the page and its adjusted bottom inset changes
+from 264 to 304. Hide restores the 34-point bottom inset.
+
+In Resizes Content, the columns ignore neither region, the container,
+the keyboard and both, in that order. The document keeps its size while
+the keyboard moves. These are bottom edges in window points.
+
+| Simulator | Document | At rest and after Hide | With software keyboard |
+|---|---|---|---|
+| Duo cover | 466 × 678 | 644, 678, 644, 678 | 374, 374, 644, 678 |
+| Duo inner | 951 × 669 | 635, 669, 635, 669 | 405, 405, 635, 669 |
+| SE | 375 × 667 | 584, 667, 584, 667 | No software keyboard |
+
+The SE accepted input and kept its 83-point bottom clearance.
+`duo_keyboard_list_reveals_the_note_and_resize_preserves_the_document`
+compares the mounted field and scroll view with UIKit before and after
+editing. `keyboard_narrower_list` removes width tracking for a visible
+caret away from the edge. The keyboard probe also exercises floating
+and hardware input with controlled frames. An iPad with a floating
+keyboard and physical input still need separate runs.
 
 ## Keyboard Tracking and Composer on 2026-12-22 (C29a, C33a)
 

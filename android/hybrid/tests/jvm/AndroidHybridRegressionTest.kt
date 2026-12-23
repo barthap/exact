@@ -55,6 +55,7 @@ object AndroidHybridRegressionTest {
         testUnboxedFieldDispatch()
         testFieldResults()
         testOwnerGateCommands()
+        PressAndPriorityTest.run()
         testOwnerResultsBeforeDraw()
         testSplashExit()
         testOwnerSettleWaiters()
@@ -62,6 +63,7 @@ object AndroidHybridRegressionTest {
         testVectorIconReuse()
         testRoundedBoxClips()
         testSiblingPaintOrder()
+        testPackedPositionsAndSimpleLeaf()
         val raw = "demo://open/a?token=+&next=%2F#é"
         val template = "/inbox?received=%s"
         requireHybridEquals(
