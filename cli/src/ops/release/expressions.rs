@@ -71,7 +71,7 @@ impl Build {
         let exe = &self.record.executable_sha256;
         let status = |missing| if missing == 0 { "checked" } else { "refused" };
         let exclusions = [
-            "CSS keyframes and runtime results of open style expressions",
+            "runtime results of open style expressions, animation playback and layout admission",
             "native providers",
             "imported modules",
             "bytecode execution (app.ibc)",
@@ -92,7 +92,7 @@ impl Build {
         expressions["missing_uses"] = json!(bodies);
         out.result["ios_expressions"] = expressions;
         coverage["status"] = json!(status(styles));
-        coverage["scope"] = json!("hello.plan generated UIKit style values");
+        coverage["scope"] = json!("hello.plan generated UIKit style values and readers");
         coverage["missing_bindings"] = json!(styles);
         out.result["ios_styles"] = coverage;
         out.text.push_str(&format!(" iOS hello.plan expressions {}, style values {} for one build ({exe}) using the supplied build digest. The check excludes {}.", status(bodies), status(styles), exclusions.join(", ")));
@@ -123,12 +123,14 @@ impl PlanCheck for Build {
         })?;
         let mut count = 0;
         let mut names = Vec::new();
-        self.record.each_missing_style(&plan, |name, offset| {
-            count += 1;
-            if names.len() < 4 {
-                names.push(format!("{} at offset {offset}", name.replace('_', "-")));
-            }
-        })?;
+        self.record
+            .each_missing_style(&plan, |name, offset| {
+                count += 1;
+                if names.len() < 4 {
+                    names.push(format!("{} at offset {offset}", name.replace('_', "-")));
+                }
+            })
+            .map_err(|e| format!("iOS expressions and styles not checked. {e}"))?;
         let mut gaps = Vec::new();
         if missing != 0 {
             self.missing.set(missing);

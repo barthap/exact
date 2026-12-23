@@ -225,15 +225,18 @@ stops the command with `not checked`.
 Dynamic world products and separate Canvas archives have no fixed record.
 Omitting the option skips the check and leaves the receipt unchanged.
 
-The check counts missing expression uses and bindings missing generated
-style values in `hello.plan`. Changing `padding-top` from
+The check counts missing expression uses and bindings that need a
+style value or reader absent from the build. Changing `padding-top` from
 `env(safe-area-inset-top)` to `env(safe-area-inset-bottom)` can keep the
-same expression bytes and still need a new style value. If the check
+same expression bytes and still need a new style value. Reusing a text
+expression for padding can require a computed length reader. The check
+also covers the keyframe stops in linked animation values. If the check
 reports `evaluator.body-unlinked` or `style.value-unlinked`, ship a new
 binary or revert the edit.
 
-Coverage cannot establish update safety. It excludes CSS keyframes, runtime
-results of open style expressions, native providers, imported modules,
+Coverage cannot establish update safety. It excludes animation playback, runtime
+results of open style expressions, layout admission, native providers,
+imported modules,
 `app.ibc` execution, origin collection writes, other builds and Android.
 Full `plan_decoding` stays `pending`.
 

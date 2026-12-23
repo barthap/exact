@@ -120,11 +120,56 @@ pub fn emit_apple_with_sites(
         .map(|(src, _, mask)| (src, mask))
 }
 
-/// Visit the generated value cases before identical arms are coalesced.
+pub(super) fn math_source(d: &super::Declaration) -> Option<super::style::math::Source> {
+    if let super::Declaration::Set(super::StyleValue::Math(id)) = d {
+        Some(super::style::math::Source::Dimension(*id, None))
+    } else {
+        None
+    }
+}
+
+pub(super) fn named_reader(named: bool, lengths: bool, body: bool, scalar: bool) -> &'static str {
+    match (named, lengths, body) {
+        (true, true, _) => "named: Some(exact_core::style_ir::named::WITH_LENGTHS), ",
+        (false, true, _) => "named: Some(exact_core::style_ir::named::LENGTHS_ONLY), ",
+        (true, false, _) => "named: Some(exact_core_plan::NAMED_STYLES), ",
+        (false, false, true) => "named: Some(exact_core::style_ir::named::BODY_READERS), ",
+        _ if scalar => "",
+        _ => "named: None, ",
+    }
+}
+
+pub(super) fn style_choices(p: &Plan) -> u32 {
+    exact_core_plan::guard_calls(p)
+        | exact_core_plan::display_toggles(p)
+        | exact_core_plan::optional_displays(p)
+        | exact_core_plan::position_choices(p)
+}
+
+/// The styles reached by the plan's computed bindings, lowered before product link.
+pub fn linked_styles(p: &Plan) -> Option<String> {
+    super::style_entries::<true>(
+        p,
+        &exact_core_plan::bound_overflows(p).0,
+        &mut BTreeSet::new(),
+        exact_core_plan::unread_rows(p),
+        style_choices(p),
+        exact_core_plan::needs_offset_bases(&super::DYNAMIC.admit(p).ok()?.used),
+        false,
+        super::DYNAMIC,
+        AdmissionHost::CURRENT,
+        &mut Vec::new(),
+        |_, _, _| Some(()),
+    )
+    .map(|(styles, _)| styles)
+}
+
+/// Visit each binding's shared style readers and generated cases before
+/// identical arms are coalesced. Reader keys are independent of the property.
 /// A calculation is identified by its own operations. Table indices depend
 /// on which other declarations the product links.
 pub fn each_uikit_style(p: &Plan, visit: &mut dyn FnMut(BindingsId, &str)) -> Result<(), String> {
-    use super::{style::math, style_choices, style_entries};
+    use super::{style::math, style_entries};
     let mut gaps = Vec::new();
     let result = style_entries::<false>(
         p,
@@ -139,16 +184,18 @@ pub fn each_uikit_style(p: &Plan, visit: &mut dyn FnMut(BindingsId, &str)) -> Re
         &mut gaps,
         |index, case, math| {
             let id = BindingsId(index as u32);
-            let b = p.binding(id);
-            let mut key = format!("{} {} {case}", b.id, b.written);
             if let Some(source) = math {
+                let b = p.binding(id);
+                let mut key = format!("{} {} {case}", b.id, b.written);
                 let mut ops = Vec::new();
                 source.lower(&mut ops)?;
                 for op in ops {
                     key.push_str(&math::format_op(op));
                 }
+                visit(id, &key);
+            } else {
+                visit(id, case);
             }
-            visit(id, &key);
             Some(())
         },
     );

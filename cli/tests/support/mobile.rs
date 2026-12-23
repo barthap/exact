@@ -872,7 +872,7 @@ fn seeded_ios_expression_coverage_follows_the_release_linker() {
             assert_eq!(
                 detail["not_checked"],
                 json!([
-                    "CSS keyframes and runtime results of open style expressions",
+                    "runtime results of open style expressions, animation playback and layout admission",
                     "native providers",
                     "imported modules",
                     "bytecode execution (app.ibc)",
@@ -1063,11 +1063,42 @@ fn seeded_ios_style_coverage_follows_the_release_linker() {
         "text (",
         "column padding-top=\"env(safe-area-inset-top)\":\n        text (",
     );
-    for (base, edit, missing_bodies, missing_styles) in [
-        (source, top.clone(), 2, 1),
-        (top.as_str(), bottom, 0, 1),
-        (&template, template.replace("10vw", "20vw"), 0, 1),
-        (&two, two.replace("inset-top", "inset-bottom"), 0, 2),
+    let scalar = source.replace(r#"(count == 1 ? "Today" : "Away")"#, "`${count}px`");
+    let animation = r#"keyframes fade:
+  from opacity=0
+  to opacity=1
+component App:
+  view:
+    box animation="fade 200ms linear forwards"
+"#;
+    let grid = r#"component App:
+  state wide = true
+  view:
+    column:
+      view display="grid" grid-template-columns="1fr"
+      view display="grid" grid-template-columns="2fr"
+      text (wide ? "2fr" : "1fr")
+"#;
+    let spacing = scalar.replace("padding-top=24", r#"letter-spacing="2px""#);
+    let gap = scalar.replace("padding-top=24", "gap=`calc(10vw + ${count}px)`");
+    let moved = two.replace("inset-top", "inset-bottom");
+    let wider = template.replace("10vw", "20vw");
+    let padding = scalar.replace("24", "`${count}px`");
+    let height = padding.replace("padding-top", "line-height");
+    let tracks = grid.replacen("=\"2fr\"", "=(wide ? \"2fr\" : \"1fr\")", 1);
+    let stop = animation.replace("to opacity=1", "to opacity=0.5");
+    let rem = spacing.replace("2px", "1rem");
+    for (base, edit, property, missing_bodies, missing_styles) in [
+        (source, top.clone(), "padding-top", 2, 1),
+        (top.as_str(), bottom, "padding-top", 0, 1),
+        (&template, wider, "padding-top", 0, 1),
+        (&two, moved, "padding-top", 0, 2),
+        (&scalar, padding, "padding-top", 0, 1),
+        (&scalar, height, "line-height", 0, 1),
+        (grid, tracks, "grid-template-columns", 0, 1),
+        (animation, stop, "animation", 0, 1),
+        (&spacing, rem, "letter-spacing", 0, 1),
+        (&scalar, gap, "gap", 0, 0),
     ] {
         let prior = contract::compile(base).unwrap().encode();
         let next = contract::compile(&edit).unwrap().encode();
@@ -1088,8 +1119,21 @@ fn seeded_ios_style_coverage_follows_the_release_linker() {
         ));
         files.push(("set.json",br#"{"fleet":"fleet.json","changes":[{"route":"ios","candidate":"next/update.json"}],"exclude":[]}"#));
         let record = |plan| serde_json::to_vec(&build_record(plan, &bootstrap)).unwrap();
-        let linked = record(&next);
         let unlinked = record(&prior);
+        if property == "gap" {
+            files.push(("linked-expressions.json", &unlinked));
+            let (out, _) = super::run(&format!("{CHECK} {}", selected_build(&unlinked)), &files);
+            assert_eq!(out.verdict, Verdict::Findings);
+            assert_eq!(out.result["ios_styles"]["status"], "not checked");
+            assert_eq!(out.result["ios_expressions"]["status"], "not checked");
+            let why = &out.findings[0].message;
+            assert!(
+                why.contains("not checked") && why.contains(property) && why.contains("pixel"),
+                "{why}"
+            );
+            continue;
+        }
+        let linked = record(&next);
         #[cfg(unix)]
         let set = "exact push --set set.json --out origin";
         for (check, stage) in [
@@ -1114,7 +1158,7 @@ fn seeded_ios_style_coverage_follows_the_release_linker() {
                 assert_eq!(out.verdict, Verdict::Findings, "{out:?}");
                 let why = &out.findings[0].message;
                 assert!(
-                    why.contains("style.value-unlinked") && why.contains("padding-top"),
+                    why.contains("style.value-unlinked") && why.contains(property),
                     "{why}"
                 );
                 assert_eq!(
