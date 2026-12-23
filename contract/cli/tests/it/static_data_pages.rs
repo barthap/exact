@@ -424,6 +424,31 @@ component App:
 }
 
 #[test]
+fn seeded_pure_pages_validation_shares_one_budget_across_routes() {
+    let source = r#"routes nav:
+  home "/" render=build
+  item "/item/:id" render=build pages=range(32768).map(n => `p${n}`)
+component App:
+  view:
+    text(top(nav).url)"#;
+    let plan = contract::compile(source).expect("one route can use the whole page budget");
+    let pages = plan.route_static_pages(&plan.routes[1]).unwrap();
+    assert_eq!(pages.len(), 32_768);
+    assert_eq!(pages.last().unwrap(), "p32767");
+
+    let over = source.replace(
+        "component App:",
+        "  extra \"/extra/:id\" render=build pages=[\"one\"]\ncomponent App:",
+    );
+    let err = contract::compile(&over).unwrap_err();
+    assert_eq!(err.id, "route-pages-limit", "{err}");
+    assert_eq!(err.span.line, 4);
+    for detail in ["extra", "32769", "32768"] {
+        assert!(err.message.contains(detail), "{err}");
+    }
+}
+
+#[test]
 fn seeded_pure_pages_validation_refuses_impure_invalid_duplicate_collision_and_type_mismatch() {
     // 1. Impure reference to state / nav.
     let err = contract::compile(

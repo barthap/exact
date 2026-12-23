@@ -6,7 +6,7 @@
 //! - Typed `:param` conformance (`route-pages-param-type`)
 //! - Duplicate detection after canonical encoding and NFD case-folding (`route-pages-duplicate`)
 //! - Output path collision detection (`route-pages-collision`)
-//! - Per-route (`4_096`) and per-app (`16_384`) static page caps (`route-pages-limit`)
+//! - A shared static page limit across routes (`route-pages-limit`)
 
 use crate::vnext::PureAssertScope;
 use crate::CompileError;
@@ -15,10 +15,8 @@ use contract_types::Checked;
 use exact_plan::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Maximum statically enumerated pages for a single route (`LLP 1235` D1).
-pub(crate) const MAX_STATIC_PAGES_PER_ROUTE: usize = 4_096;
-/// Maximum total statically enumerated pages across an entire app (`LLP 1235` D1).
-pub(crate) const MAX_STATIC_PAGES_TOTAL: usize = 16_384;
+/// One route can use the full app budget (LLP 1235 D1).
+const MAX_STATIC_PAGES_TOTAL: usize = 32_768;
 
 /// Evaluate and validate every pure `pages=<expr>` route in `checked`, returning
 /// `Ok(None)` when no route declares a pure `pages=` expression or `Ok(Some(map))`
@@ -103,29 +101,18 @@ pub(crate) fn eval_route_pages(
             ));
             continue;
         };
-        if list.len() > MAX_STATIC_PAGES_PER_ROUTE {
-            errors.push(pages_err(
-                "route-pages-limit",
-                format!(
-                    "`pages=` on route `{}` produced {} pages, exceeding the per-route limit of {MAX_STATIC_PAGES_PER_ROUTE}",
-                    item.route_name,
-                    list.len()
-                ),
-                item.span,
-            ));
-            continue;
-        }
         total_pages = total_pages.saturating_add(list.len());
         if total_pages > MAX_STATIC_PAGES_TOTAL {
             errors.push(pages_err(
                 "route-pages-limit",
                 format!(
-                    "static `pages=` routes exceed the app total limit of {MAX_STATIC_PAGES_TOTAL} pages (reached at route `{}`)",
+                    "`pages=` on route `{}` brings the app total to {total_pages} pages. \
+                     Reduce the combined `pages=` lists to {MAX_STATIC_PAGES_TOTAL} entries or fewer",
                     item.route_name
                 ),
                 item.span,
             ));
-            continue;
+            break;
         }
 
         let row = routes.rows.iter().find(|r| r.name == item.route_name);

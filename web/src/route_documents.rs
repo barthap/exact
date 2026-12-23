@@ -98,6 +98,9 @@ pub(crate) fn project(
     let mut development_scripts = BTreeMap::<String, Vec<&str>>::new();
     let mut tab_cache = BTreeMap::new();
     let mut list_hint_cache = list_hint::Cache::default();
+    let share_url_reader =
+        census.data_regions && static_pages::has_static_pages(plan) && !routes::stateful(plan);
+    let mut last_reader: Option<(String, String)> = None;
     // Parameterized pages share derive values and handler facts by route shape.
     let mut split_facts = std::collections::HashMap::new();
     let mut session_derives = None;
@@ -459,6 +462,25 @@ pub(crate) fn project(
         }
         if !viewport.is_empty() {
             page.html.insert_str(0, &viewport);
+        }
+        // A live URL read includes the entire slug list. Share it before retaining
+        // the documents so neither memory nor published bytes grow quadratically.
+        if share_url_reader && !page.activation.is_empty() {
+            if last_reader
+                .as_ref()
+                .is_none_or(|(js, _)| js != &page.activation)
+            {
+                let resolved = census.css_sheet.inline_styles(&page.activation);
+                last_reader = output::session_asset(&resolved).map(|(path, tag, script)| {
+                    out.files.entry(path).or_insert_with(|| script.to_vec());
+                    (page.activation.clone(), tag)
+                });
+            }
+            if let Some((_, tag)) = &last_reader {
+                page.html.truncate(page.html.len() - page.activation.len());
+                page.html.push_str(tag);
+                page.activation.clone_from(tag);
+            }
         }
         let html = if let Some(embed) = &census.embed {
             embed_build::bundle_module(plan, &page, &root_css, embed, census.app_id.as_deref())
