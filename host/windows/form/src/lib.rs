@@ -44,18 +44,14 @@ pub struct Label {
 #[cfg(windows)]
 impl Label {
     pub fn style(&self) -> exact_windows::LabelStyle {
-        use exact_scene::text::WhiteSpace;
+        use exact_scene::text::WhiteSpace::{Pre, PreWrap};
         exact_windows::LabelStyle {
             size: self.size,
             weight: self.weight,
             italic: false,
             rtl: false,
             break_words: false,
-            space: if self.wrap {
-                WhiteSpace::PreWrap
-            } else {
-                WhiteSpace::Pre
-            },
+            space: if self.wrap { PreWrap } else { Pre },
         }
     }
 }

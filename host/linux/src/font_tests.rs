@@ -80,6 +80,13 @@ fn overwide_words_split_only_at_grapheme_boundaries() {
         ("e\u{301}e\u{301}", "e", vec!["e\u{301}", "e\u{301}"]),
         ("👨‍👩‍👧‍👦🐻", "w", vec!["👨‍👩‍👧‍👦", "🐻"]),
         ("👋🏻🏁", "", vec!["👋🏻", "🏁"]),
+        (
+            "ww wwwwww w",
+            "w",
+            vec!["w", "w", "w", "w", "w", "w", "w", "w", "w"],
+        ),
+        ("👋🏻 🏁", "", vec!["👋🏻", "🏁"]),
+        ("\u{a0}a", "", vec!["", "a"]),
         ("a", "w", vec!["a"]),
     ];
     for (text, capacity, want) in cases {

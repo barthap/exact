@@ -4,6 +4,7 @@ pub mod hardware;
 #[cfg(exact_markdown_labels)]
 mod markdown;
 use display::{
+    font::ParagraphFacts,
     frame::{inner, Clip, Grid, Radii},
     paint::{finish, Label, Native, Palette, Quad, View},
     Frame, Rect,
@@ -12,7 +13,7 @@ use exact_scene::{
     text::{AxisOffer, Measurement, StyledPlatform, WhiteSpace},
     Metrics, TextStyle,
 };
-use std::{borrow::Cow, cell::Cell, collections::VecDeque, rc::Rc};
+use std::{cell::Cell, collections::VecDeque, rc::Rc};
 use windows::{
     core::{w, Result, HRESULT},
     Win32::{
@@ -44,21 +45,12 @@ pub struct Style {
 }
 
 fn content(text: &str, space: WhiteSpace) -> Vec<u16> {
-    if space.preserves() {
-        return text.encode_utf16().collect();
-    }
     let mut chars = Vec::with_capacity(text.len());
-    let lines = text.split(|ch| space == WhiteSpace::PreLine && ch == '\n');
-    for (i, line) in lines.enumerate() {
+    for (i, line) in ParagraphFacts::lines(text, space).enumerate() {
         if i != 0 {
             chars.push(10);
         }
-        for (j, word) in line.split_ascii_whitespace().enumerate() {
-            if j != 0 {
-                chars.push(32);
-            }
-            chars.extend(word.encode_utf16());
-        }
+        chars.extend(line.encode_utf16());
     }
     chars
 }
@@ -122,22 +114,21 @@ impl Measurer {
     }
 
     fn metrics(&self, request: &Measurement<'_>) -> Result<Metrics> {
-        let runs = request.runs;
-        let text = match runs {
-            [only] => Cow::Borrowed(only.text.as_ref()),
-            _ => Cow::Owned(runs.iter().map(|run| run.text.as_ref()).collect::<String>()),
-        };
+        let (text, break_words) = ParagraphFacts::measurement(request);
         #[cfg(exact_markdown_labels)]
         let face = request.paragraph.strut;
         #[cfg(not(exact_markdown_labels))]
-        let face = runs.first().map_or(request.paragraph.strut, |r| r.style);
+        let face = request
+            .runs
+            .first()
+            .map_or(request.paragraph.strut, |r| r.style);
         let style = Style {
             size: face.font_size,
             weight: face.font_weight,
             italic: face.font_style as u8 != 0,
             rtl: request.paragraph.direction as u8 != 0,
             space: request.paragraph.white_space,
-            break_words: display::font::breaks_words(request),
+            break_words,
         };
         let width = match request.width {
             AxisOffer::MinContent => 1.,

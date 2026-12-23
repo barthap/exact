@@ -1349,17 +1349,14 @@ fn wrapped_for_paint(label: Label<'_>, scale: u32, mut emit: impl FnMut(&str, u3
         return;
     }
     let limit = label.rect.w.max(0) as u32 / scale;
-    font::each_line(
-        label.text,
-        Some(limit),
-        label.white_space,
-        label.break_words,
-        |line, width| {
-            emit(line, width, top as i32);
-            top += height;
-            top < bottom
-        },
-    );
+    let paint = |line: &str, width| {
+        emit(line, width, top as i32);
+        top += height;
+        top < bottom
+    };
+    let space = label.white_space;
+    let split = label.break_words;
+    font::each_line(label.text, Some(limit), space, split, paint);
 }
 
 #[cfg(test)]
