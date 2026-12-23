@@ -30,7 +30,7 @@ final class Observe: XCTestCase {
     app.launch()
     defer { app.terminate() }
     let screen = app.frame
-    events.append(["app": appName, "stops": stops, "screen": NSStringFromCGRect(screen),
+    events.append(["app": appName, "stops": stops, "screen": NSCoder.string(for: screen),
       "scale": UIScreen.main.scale, "maxFPS": UIScreen.main.maximumFramesPerSecond])
     XCTAssertEqual(screen.size, CGSize(width: 669, height: 951))
 
@@ -38,7 +38,6 @@ final class Observe: XCTestCase {
       app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch
     }
     @MainActor func check(_ day: Int, _ index: Int, photo: Bool) -> (CGRect, CGRect) {
-      if photo { keep("stop-\(index)", XCTAttachment(screenshot: app.screenshot())) }
       let header = label("Page \(appName == "still" ? 0 : day)")
       let body = label(appName == "reported" ? "Page \(day) row 0" : "Overview for day \(day)")
       if !header.waitForExistence(timeout: 10) || !body.waitForExistence(timeout: 10) {
@@ -46,14 +45,16 @@ final class Observe: XCTestCase {
         keep("screen-\(index)", XCTAttachment(screenshot: app.screenshot()))
         XCTFail("Could not read day \(day)")
       }
+      if photo { keep("stop-\(index)", XCTAttachment(screenshot: app.screenshot())) }
       let top = header.frame
       let row = body.frame
+      let hittable = body.isHittable
       events.append([
         "index": index, "at": ProcessInfo.processInfo.systemUptime, "day": day,
-        "header": header.label, "top": NSStringFromCGRect(top),
-        "text": body.label, "frame": NSStringFromCGRect(row), "hittable": body.isHittable,
+        "header": header.label, "top": NSCoder.string(for: top),
+        "text": body.label, "frame": NSCoder.string(for: row), "hittable": hittable,
       ])
-      XCTAssertTrue(body.isHittable)
+      XCTAssertTrue(hittable)
       return (top, row)
     }
 
@@ -66,10 +67,9 @@ final class Observe: XCTestCase {
     }
     let left = tip(44)
     let right = tip(316)
-    events.append(["left": NSStringFromCGPoint(left.screenPoint), "right": NSStringFromCGPoint(right.screenPoint)])
+    events.append(["left": NSCoder.string(for: left.screenPoint), "right": NSCoder.string(for: right.screenPoint)])
     var seen = [0: first]
-    var here = 0
-    for (i, day) in stops.enumerated() {
+    for (i, (here, day)) in zip([0] + stops, stops).enumerated() {
       XCTAssertTrue((0...90).contains(day) && abs(here - day) == 1)
       let (from, to) = day > here ? (right, left) : (left, right)
       let wall = Date().timeIntervalSince1970
@@ -83,12 +83,9 @@ final class Observe: XCTestCase {
       ])
       // Let deceleration and the 300 ms data update finish before asking XCTest for a snapshot.
       Thread.sleep(forTimeInterval: 1.25)
-      if day < 2 || day >= 45 || day.isMultiple(of: 10) || i + 1 == stops.count {
-        let (_, row) = check(day, i + 1, photo: i == 0 || i + 1 == stops.count)
-        if let prior = seen[day] { XCTAssertEqual(row.minX, prior.minX, accuracy: 1) }
-        seen[day] = row
-      }
-      here = day
+      let (_, row) = check(day, i + 1, photo: i == 0 || i + 1 == stops.count)
+      if let prior = seen[day] { XCTAssertEqual(row.minX, prior.minX, accuracy: 1) }
+      seen[day] = row
     }
   }
 }
