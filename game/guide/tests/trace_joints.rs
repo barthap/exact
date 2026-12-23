@@ -66,7 +66,9 @@ fn trace(
 
 use exact_game_asset::animation::{self, Animation, CurveKey, Motion, RigNode};
 use exact_game_asset::skeleton::compose;
-use exact_game_clips::{Clip, ClipId, Fading, Library, Mode, Playback, Playing};
+use exact_game_clips::{
+    Blending, Clip, ClipId, Fading, Library, Mode, Playback, Playing, Space, SpaceId,
+};
 use exact_game_core::Curve;
 use exact_game_core::math::{Quat, Vec3};
 
@@ -132,7 +134,12 @@ fn library(names: &[&str]) -> Library {
     let clips = names
         .iter()
         .map(|name| Clip::build(name, 12).finish().unwrap());
-    Library::new(clips.collect(), vec![]).unwrap()
+    let points = [0, names.len() - 1].map(|i| (i as f32, ClipId::of(names[i])));
+    let spaces = match names.len() {
+        1 => vec![],
+        _ => vec![Space::line("mix", &points)],
+    };
+    Library::new(clips.collect(), spaces).unwrap()
 }
 
 fn full(rig: AnimatedModel<'_>, clips: &FrameClips, phase: f32) -> Vec<Matrix> {
@@ -179,13 +186,17 @@ fn traced_wrists_equal_a_full_sample() {
         ease: Curve::Linear,
     };
     let run = FrameClips::read(&clips, Playback::Playing(&from));
-    let blend = FrameClips::read(&clips, Playback::Fading(&to, &fade));
+    let fade = FrameClips::read(&clips, Playback::Fading(&to, &fade));
+    let mix = Blending::new(SpaceId::of("mix"), [0.4, 0.0]);
+    let mix = FrameClips::read(&clips, Playback::Blending(&mix));
     assert!(agrees(rig, &run, &path));
-    assert!(agrees(rig, &blend, &path));
+    assert!(agrees(rig, &fade, &path));
+    assert!(agrees(rig, &mix, &path));
+    assert_eq!(mix.at(0.5_f32).count(), 2);
 
     let mut out = [Matrix::IDENTITY; 6];
     for phase in [f32::NAN, f32::INFINITY, -0.5, 1.5] {
-        let refused = trace(rig, &path, &blend, &[phase], &mut out);
+        let refused = trace(rig, &path, &fade, &[phase], &mut out);
         assert_eq!(refused, Err(Refused::Field));
     }
     let short = trace(rig, &path, &run, &[0.5], &mut out[..5]);
@@ -200,7 +211,7 @@ fn traced_wrists_equal_a_full_sample() {
 
     // The second arm hung from the hips must not pass for one on the chest.
     path[4].1 = Some(0);
-    assert!(!agrees(rig, &blend, &path));
+    assert!(!agrees(rig, &fade, &path));
 }
 
 #[test]

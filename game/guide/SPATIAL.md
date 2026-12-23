@@ -1057,8 +1057,9 @@ on screen. For other times, sample the clips yourself. This leaves the
 drawn pose alone.
 
 Both arms share the hips and chest, so list each node on the way to the wrists
-once, with parents first. Build the list once for each model. Then sample only
-those nodes at each time.
+once. A record numbers each parent before its children, so sorting the list puts
+parents first. Build it once for each model. Then sample only those nodes at each
+time.
 
 ```rust
 use exact_game_asset::{Refused, animation::AnimatedModel, model::NONE, skeleton::Matrix};
@@ -1143,15 +1144,22 @@ is `path.iter().position(|step| step.0 == wrist)`. For the phase at index `k`, a
 `k * path.len()` to find its matrix in `out`. Reuse `out` between frames and
 `trace` allocates nothing.
 
-For each tick of the trail, keep the `FrameClips` that `present` gave to `Animate`
-and the character’s `Place`. When a tick leaves either one unchanged, keep its last value again.
-Phases from 0 to 1 run from the tick of those clips to the next one. During a
-tick, the renderer plays the previous tick’s clips up to phase 1 and then shows
-the current clips. Pass the previous tick’s clips to match the picture between ticks.
+For each tick of the trail, keep the `FrameClips` that `present` gave to
+`Animate` and the character’s placement. For an instance, that is
+`place.0.admitted()` from its `Place`. For an entity, `FrameData::pair` gives the
+placements before and after the tick. When a tick leaves a value unchanged,
+keep the last one again.
 
-Each matrix is in the model’s space. Transform a grip offset with `Matrix::point`, then
-with the character’s placement. For a trail that stays behind in the world, blend the
-two placements you kept for that tick and the next with `character_pose` from
+Phases from 0 to 1 run from the tick of those clips to the next one. Between
+ticks, the renderer plays the previous tick’s clips, so pass those to match the
+picture. At phase 1 it shows the current clips at phase 0. After a cut to another
+clip, those two poses differ. A new character has no previous clips and holds
+its first pose until the next tick.
+
+Each matrix is in the model’s space. Transform a grip offset with
+`Matrix::point`, then with the character’s placement. For a trail that stays
+behind in the world, blend the placements you kept for that tick and the next
+with `character_pose` from
 [Draw a cable](#draw-a-cable-between-two-animated-characters). For a trail that
 moves with the character, use the current placement for every time.
 
