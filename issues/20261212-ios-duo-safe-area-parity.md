@@ -31,12 +31,77 @@ iOS 27.1 Duo simulator, opening `/safe-areas/status-bar` keeps that URL
 but shows “Page not found”. The two Contract driver checks pass with
 those routes missing. The adapted C3 test below uses a separate app.
 
-On 2026-12-22, Duo Lab declares 22 of the 40 screen URLs. They are
-`status-bar`, `nav-inline`, `nav-large`, `nav-search`, `nav-toolbar`, `more`,
-`vertical-bar`, `strip`, `carousel`, `camera`, `segments`, `panes`, `margins`, `ancestors`,
-`moving-edge`, `scroll-policies`, `fullscreen`,
-`sheet-nested`, `sheet-page`, `sheet-form`, `sheet-detents` and `sheet-fitted`.
-A route counts here even when some of its cases still need comparison.
+On 2026-12-22, Duo Lab declares 33 of the 40 screen URLs. Seven still
+need routes in the shipping app. They are `bars`, `captures`, `dialog`,
+`extended-layout`, `feedback`, `native-views` and `reach`. A route counts
+here even when some of its cases still need comparison.
+
+## Image extension (C39)
+
+In Combos, open Extend. The sharp photos start at the top safe edge
+and end at the bottom safe edge. The upper photo stays 160 points tall
+and the lower one stays 120 points tall. Only the reflected paint
+reaches the bars. Open Edge Art and return. Check both edges again.
+
+`duo_extension_keeps_the_photo_inside_the_safe_guide` checks the
+two frames against UIKit, the single bitmap at each edge and the
+upper photo’s accessibility frame. One point beyond either image is
+outside the target. The lower example uses a photo. Extension of
+a gradient containing a scrolling list remains open.
+
+## Native popover on 2026-12-22 (C24b)
+
+Open Popover in Combos. Open below, close the panel and open above.
+The popover must follow the current button and keep its content clear
+of the arrow. Compare the panel with the popover controller and compare
+the presenter reading with the controller UIKit chose to present it.
+The panel releases both readings when dismissed.
+
+On the iOS 27.2 Duo simulator the panel measures 320 × 288 both folded
+and flat. Its four insets are zero. The presenter has 84 points at the
+right and 34 at the bottom. On the SE the presenter has 20 points at
+the top. The panel stays a popover on both devices.
+
+Choose Open adaptive panel. The medium sheet on the folded Duo has a
+450 × 390 allocation and a 374 × 356 safe rectangle. The right inset
+is 76 and the bottom inset is 34. On opening flat it becomes a
+320 × 457 popover with zero insets. At 130° the popover is 320 × 480.
+Folding back restores the sheet. The same controller and opener survive
+throughout. The SE sheet measures 375 × 362.5 and has no bottom inset.
+Check the mounted guide at each step since the system can change these
+sizes. Close the sheet and open the fixed panel again.
+
+A document banner and a centered top-layer dialog remain open.
+
+## Geometry on 2026-12-22 (C35)
+
+Open Geometry in Combinations. The teal box takes half the page width
+and a tenth of its height. At a fixed window size, set the page width
+to 584 and change the right inset from 84 to 85. The box shrinks from
+250 to 249.5. The labels switch from a row to a column without a remount.
+Check `duo_geometry_reads_the_content_root_and_stops_self_measurement`.
+
+On the iOS 27.2 Duo simulator, open the same page from folded to flat
+and return. The content width goes from 382 to 867 points and back.
+At 130 degrees the division is active. Flat, its record remains with
+`active` false. Compare the rendered box with the controller's safe
+rectangle within half a point. On the SE, collapse the title and tap
+Measure positions again. The box can be above the visible area while
+the controller reading stays positive. The tap samples the viewport
+and the label inside the box. It does not subscribe to every scroll.
+
+On the 17 Pro simulator the page initially fits. Selecting the scroll
+view can collapse the large title and put the box under the bar before
+the first scroll. Check the initial 16-point gap against UIKit and the
+separate controller-selected position in
+`chrome_nominates_lone_native_root_scroll_and_refuses_drop_seed`.
+
+“Start growing” adds one point to the last reading. The first batch
+stops at a reading of 8 and a width of 9. Continue reaches 16 and 17.
+Check the stable revision and zero clock wakes in
+`duo_geometry_uses_the_mounted_page_and_settles`. This exercises the
+committed geometry feedback limit. The separate dependency diagnostic
+for an unstable local safe-area reader remains open under C44.
 
 ## Ancestors on 2026-12-22 (C41)
 
@@ -511,8 +576,7 @@ reserve their own edges. The second box uses `auto 0`. Its label
 moves down 16 points with both horizontal edges unchanged. The iOS
 test compares all four gaps with a view using `safeAreaPadding(.vertical)`.
 The same modifier on macOS 27 gave 16 points above and below at
-both Large and Accessibility 3. C36 still needs signed `-exact-additional-safe-area`
-and a controller test that removes its own prior contribution.
+both Large and Accessibility 3.
 
 ## Signed native insets on 2026-12-22 (part of C36)
 
@@ -525,8 +589,23 @@ read 39, 59, 59, 19, −161 and 39. The scroll view reached zero at −200.
 
 Keep signed AppKit measurements available to hierarchy readers. Check
 that the window, sheet and zoomed split column release the previous
-gap and recover on removal. The authored reservation and withdrawal
-of its contribution remain open.
+gap and recover on removal.
+
+## Additional Insets on 2026-12-22 (C36)
+
+Open Additional Insets under Safe Areas. Add 20 points, subtract 20
+and remove the adjustment. Compare the bottom values for the controller,
+the box and the child. Only the child changes. Its teal line ends
+8 points above its local bottom band. The box extends to the controller
+edge even when the child reads zero.
+
+Under Controller top, add 20, subtract 20 and remove the adjustment.
+The upper tick follows the controller’s safe edge once. The lower box
+remains at the screen edge. Check the mounted controller separately.
+Start with an independent 9 points, add 20, then let another
+writer add 4. Replace the 20 with −20, then −200, then zero. The native
+additional inset must end at 13. Repeat the addition and removal and
+check that the same 13 points remain.
 
 ## Keyboard List and Resizes Content on 2026-12-22 (C25, C27–C29)
 
