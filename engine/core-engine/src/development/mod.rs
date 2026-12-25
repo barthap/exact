@@ -640,6 +640,17 @@ where
         {
             return Verdict::Dropped;
         }
+        // A person types into the field that has the focus, so the field gets it first.
+        if let Some(target) = self.focus_mount(id) {
+            let verdict = self.transfer_focus(Some(target), writes);
+            if verdict != Verdict::Accepted {
+                return verdict;
+            }
+            // A handler can remove or disable the field.
+            if self.focus_mount(id) != Some(target) {
+                return Verdict::Dropped;
+            }
+        }
         let (text, input_type) = if paste {
             let Ok(current) = props.owned(StringProperty::Value) else {
                 return Verdict::CommitRefused;

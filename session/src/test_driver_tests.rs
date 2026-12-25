@@ -50,15 +50,17 @@ mod scrollend_tests;
 
 #[path = "test_driver_tests/authored_scroll_tests.rs"]
 mod authored_scroll_tests;
+#[cfg(unix)]
+#[path = "test_driver_tests/provider_tests.rs"]
+mod provider_tests;
 #[path = "test_driver_tests/refusal_tests.rs"]
 mod refusal_tests;
 #[path = "test_driver_tests/select_text_tests.rs"]
 mod select_text_tests;
+#[path = "test_driver_tests/step_tests.rs"]
+mod step_tests;
 #[path = "test_driver_tests/toggle_tap_tests.rs"]
 mod toggle_tap_tests;
-#[cfg(unix)]
-#[path = "test_driver_tests/provider_tests.rs"]
-mod provider_tests;
 
 const APP: &str = r#"type Item = {
   title: string,

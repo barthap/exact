@@ -44,6 +44,7 @@ pub enum TestComparison {
     Equal(TestValue),
     SameAs(String),
     Sent(TestValue),
+    NotEqual(TestValue),
     In(Vec<TestValue>),
     AtLeast(f64),
     AtMost(f64),
@@ -149,6 +150,8 @@ pub enum Op {
     TestName(String),
     TestFocus(String),
     DragOffer(String),
+    /// The properties of a mounted module view, as JSON text. None for any other node.
+    TestModuleView(u32),
     Show(Option<String>),
     /// Deliver a completion through the capability it answers, as the work named it.
     Answer {
@@ -376,6 +379,7 @@ pub enum Answer {
     TestFocus(Result<bool, String>),
     TestPointerMount(Option<u32>),
     DragOffer(Result<Vec<DragFormat>, String>),
+    TestModuleView(Result<Option<String>, String>),
     Shown(Result<Option<(Vec<String>, selection::Selection)>, String>),
     Handle(WorkHandle),
     Handles(Vec<WorkHandle>),

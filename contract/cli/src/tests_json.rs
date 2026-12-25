@@ -513,6 +513,18 @@ fn step_json(step: &Step, s: &mut String) {
             q(target, s);
             s.push_str(&format!(",\"disabled\":{disabled}"));
         }
+        Step::ExpectItem {
+            target,
+            key,
+            disabled,
+            ..
+        } => {
+            s.push_str("{\"op\":\"expect-item\",\"target\":");
+            q(target, s);
+            s.push_str(",\"key\":");
+            q(key, s);
+            s.push_str(&format!(",\"disabled\":{disabled}"));
+        }
         Step::ExpectFocused { target, .. } => {
             s.push_str("{\"op\":\"expect-focused\",\"target\":");
             q(target, s);
@@ -898,6 +910,7 @@ fn property_value(v: &contract_syntax::PropertyValue, s: &mut String) {
 fn comparison_name(comparison: contract_syntax::StateComparison) -> &'static str {
     match comparison {
         contract_syntax::StateComparison::Equal => "equal",
+        contract_syntax::StateComparison::NotEqual => "not-equal",
         contract_syntax::StateComparison::AtLeast => "at-least",
         contract_syntax::StateComparison::AtMost => "at-most",
         contract_syntax::StateComparison::In => "in",

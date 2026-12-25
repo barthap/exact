@@ -427,6 +427,16 @@ where
             return Dropped;
         };
         let site = self.view.sites.site(session.core(), id);
+        // A module view sends its own event, in the form its native side sends it.
+        if let (Some((Kind::NativeView, _)), Some(event)) = (site, wire) {
+            if self.focusable_mount(id).is_none() {
+                return Dropped;
+            }
+            if session.handler(id, EventKind::Message).is_none() {
+                return AppRefused;
+            }
+            return self.deliver_action(id, EventKind::Message, Some(Value::str(event)), writes);
+        }
         let (Some((Kind::File, _)), Some(mount)) = (site, self.focusable_mount(id)) else {
             return Dropped;
         };

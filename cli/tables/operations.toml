@@ -2035,7 +2035,9 @@ output = """
       "injected":{"type":"array","items":{"type":"object"}},"carrier_asks":{"type":"integer"},
       "held_sends":{"type":"object","description":"Pending reply counts by clock settle line and mutation slot.",
         "additionalProperties":{"type":"object","additionalProperties":{"type":"integer"}}},
-      "inputs":{"type":"array","items":{"type":"string"}},"checkpoint":{"type":["string","null"]}}
+      "inputs":{"type":"array","items":{"type":"string"}},"checkpoint":{"type":["string","null"]},
+      "failure_lines":{"type":"array","items":{"type":"integer"},"description":"The line of each failure."},
+      "expects":{"type":"array","items":{"type":"integer"},"description":"The lines of the expect steps that ran."}}
   }}
 }}"""
 

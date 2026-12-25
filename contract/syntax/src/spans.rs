@@ -320,7 +320,7 @@ record_variants! {
         DeferSend { slot, span }, ReleaseSend { slot, span },
         AnswerFetch { prefix, method, status, headers, body, span }, FailFetch { prefix, kind, times, span }, FailCall { source, kind, times, span }, PassFetch { prefix, span }, Request { method, path, body, persona, status, span }, Type { target, text, append, span }, TypeRefusal { target, text, append, span }, Key { target, key, phase, duration, span },
         Pick { target, paths, span }, Authorize { cancel, span }, Clipboard { target, edit, text, span },
-        Clock { arg, span }, Reload { span }, Close { span }, Back { span }, Resize { width, height, span }, Screenshot { path, span }, ExpectRefusal { target, span }, ExpectTree { target, present, span }, ExpectDisabled { target, disabled, span }, ExpectFocused { target, span },
+        Clock { arg, span }, Reload { span }, Close { span }, Back { span }, Resize { width, height, span }, Screenshot { path, span }, ExpectRefusal { target, span }, ExpectTree { target, present, span }, ExpectDisabled { target, disabled, span }, ExpectItem { target, key, disabled, span }, ExpectFocused { target, span },
         Fold { degrees, span }, Rotate { orientation, span }, KeyboardHeight { points, span }, AwaitKeyboard { overlap, span },
         ScreenshotRegion { target, rect, name, within, span },
         ExpectLayout { target, dimension, comparison, value, tolerance, span },
@@ -643,6 +643,7 @@ impl Step {
             | Step::ExpectRefusal { span, .. }
             | Step::ExpectTree { span, .. }
             | Step::ExpectDisabled { span, .. }
+            | Step::ExpectItem { span, .. }
             | Step::ExpectFocused { span, .. }
             | Step::ExpectDrag { span, .. }
             | Step::ExpectText { span, .. }

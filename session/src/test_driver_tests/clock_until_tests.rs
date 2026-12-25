@@ -95,7 +95,7 @@ fn clock_until_reports_the_last_value_and_leaves_later_timers_pending() {
                 ("until state ticks == 2 within NaN", "whole milliseconds"),
                 ("until state ticks == 2 within inf", "whole milliseconds"),
                 ("held items 1s", "held requests"),
-                ("500", "cannot seek"),
+                ("98", "is in the past"),
             ] {
                 let error = run_step(client, &clock(arg)).unwrap_err();
                 assert!(error.contains(reason), "{arg}: {error}");

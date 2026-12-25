@@ -1280,3 +1280,36 @@ fn nested_list_sections_normalize_to_the_view_limit_on_a_default_stack() {
     }
     assert_eq!(scrolls, 127);
 }
+
+#[test]
+fn a_test_scrolls_to_a_node_and_reads_a_state_that_is_not_a_value() {
+    use contract_syntax::{StateComparison, Step};
+    let file = parse("test \"t\"\n  scroll \"row-9\"\n  expect state name != \"a\"\n  expect item \"menu\" \"up\" enabled\n").unwrap();
+    let steps = &file.tests[0].steps;
+    assert!(matches!(&steps[0], Step::Scroll { target, .. } if target == "row-9"));
+    assert_eq!(steps[0].span().line, 2);
+    assert!(matches!(
+        &steps[1],
+        Step::ExpectState {
+            comparison: StateComparison::NotEqual,
+            ..
+        }
+    ));
+    assert!(
+        matches!(&steps[2], Step::ExpectItem { target, key, disabled: false, .. } if target == "menu" && key == "up")
+    );
+    for refused in [
+        "scroll",
+        "scroll row",
+        "scroll \"a\" \"b\"",
+        "expect state name !=",
+        "expect item \"menu\" disabled",
+        "expect item \"menu\" \"up\"",
+        "expect item \"menu\" \"up\" focused",
+    ] {
+        assert!(
+            parse(&format!("test \"t\"\n  {refused}\n")).is_err(),
+            "{refused}"
+        );
+    }
+}

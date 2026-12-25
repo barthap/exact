@@ -540,6 +540,10 @@ impl<E: Carries + crate::Resolved + crate::Provenance> State<E> {
             Op::TestName(target) => return Ok(Answer::TestName(self.test_name(&target))),
             Op::TestFocus(target) => return Ok(Answer::TestFocus(self.test_focus(&target))),
             Op::DragOffer(target) => return Ok(Answer::DragOffer(self.drag_formats(&target))),
+            Op::TestModuleView(node) => {
+                let engine = self.require_test().map(|()| self.engine.read_engine());
+                return Ok(Answer::TestModuleView(engine.map(|e| e.module_view(node))));
+            }
             Op::Show(target) => return Ok(Answer::Shown(self.show(target))),
             Op::Post(event) => Answer::Verdict(self.engine.post(event)),
             Op::Input(event) => {

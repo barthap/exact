@@ -39,7 +39,7 @@ exact-session-host = { path = "host" }
 exact-studio = { path = "../studio" }
 exact-collection-api = { path = "../store/collection-api" }
 exact-collection-door = { path = "../engine/api/collections" }
-exact-core-engine = { path = "../engine/core-engine", features = ["development", "state-schema"] }
+exact-core-engine = { path = "../engine/core-engine", features = ["app-modules", "development", "state-schema"] }
 exact-core-plan = { path = "../engine/core-plan" }
 exact-engine-origin = { path = "../engine/origin", features = ["state-schema"] }
 exact-engine-origin-development = { path = "../engine/origin/development" }

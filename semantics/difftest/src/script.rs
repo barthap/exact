@@ -345,9 +345,10 @@ fn deliver(step: &Step) -> Result<Option<Item>, String> {
         // The mounted link offer is only observable through the session.
         Step::ExpectDrag { .. } => Item::Observe(step.span()),
         // Lean has no model of these control observations (LLP 1172.025.000).
-        Step::ExpectDisabled { .. } | Step::ExpectFocused { .. } | Step::ExpectName { .. } => {
-            Item::Observe(step.span())
-        }
+        Step::ExpectDisabled { .. }
+        | Step::ExpectItem { .. }
+        | Step::ExpectFocused { .. }
+        | Step::ExpectName { .. } => Item::Observe(step.span()),
         // The media session is the host's (LLP 1098 D12): an assertion on
         // it has no oracle, and a test that only asserts it still runs.
         // Its `tap` form is not a press, so it reaches `other` and the
@@ -393,6 +394,7 @@ fn delivered_kind(kind: &str) -> bool {
             | "ExpectWakelock"
             | "ExpectDrag"
             | "ExpectDisabled"
+            | "ExpectItem"
             | "ExpectFocused"
             | "ExpectName"
             | "ExpectMediaSession"
@@ -454,14 +456,17 @@ pub(crate) fn state_holds(
         plain = inner;
     }
     match comparison {
-        C::Equal | C::In => values.iter().any(|value| {
-            let actual = if some_value(value).is_some() {
-                got
-            } else {
-                plain
-            };
-            crate::state_path::matches_literal(actual, value)
-        }),
+        C::Equal | C::In | C::NotEqual => {
+            let equal = values.iter().any(|value| {
+                let actual = if some_value(value).is_some() {
+                    got
+                } else {
+                    plain
+                };
+                crate::state_path::matches_literal(actual, value)
+            });
+            equal != (comparison == C::NotEqual)
+        }
         C::AtLeast | C::AtMost => number(plain)
             .zip(values.first().and_then(|value| number(value)))
             .is_some_and(|(got, bound)| {

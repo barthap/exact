@@ -4665,6 +4665,20 @@ Its result, when it passes:
               "null"
             ]
           },
+          "expects": {
+            "description": "The lines of the expect steps that ran.",
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "failure_lines": {
+            "description": "The line of each failure.",
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
           "failures": {
             "items": {
               "type": "string"

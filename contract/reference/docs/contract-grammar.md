@@ -447,6 +447,7 @@ list. If the list still lacks focus when `j` arrives, the key step fails.
 | `expect name "<id>" == "<name>"` | The control's whole accessible name. | `expect name "add" == "Add a meal"` |
 | `expect tree has "<id>"`, `expect tree missing "<id>"` | Whether the node is in the tree. | `expect tree missing "error"` |
 | `expect disabled "<id>"`, `expect enabled "<id>"` | The control's `disabled`. | `expect disabled "save"` |
+| `expect item "<id>" "<key>" disabled`, `… enabled` | Whether a person could pick this item of a module view. | `expect item "menu" "up" disabled` |
 | `expect focused "<id>"` | The node has the keyboard focus. | `expect focused "draft"` |
 | `expect state PATH == VALUE`, `expect state PATH >= NUMBER`, `expect state PATH <= NUMBER`, `expect state PATH in VALUE…` | Start at a root state, derive or resource. Follow dots to a field, a zero-based list index or a list’s `length`. A value is a number, a string, `true`, `false`, `none`, `some(VALUE)` or a list in brackets. | `expect state rows.0.kind in "lunch" "dinner"` |
 | `expect state PATH == state PATH` | Two such values are equal. Each is a number, a string, `true`, `false` or `none`. | `expect state rows.0.id == state selected` |

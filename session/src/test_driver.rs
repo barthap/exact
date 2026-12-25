@@ -237,6 +237,8 @@ pub struct TestResult {
     pub unknown: Option<(Span, String)>,
     pub assertions: Vec<(Span, String)>,
     pub failures: Vec<(Span, String)>,
+    /// The lines of the `expect` steps that ran.
+    pub expects: Vec<u32>,
     pub hits: Vec<Hit>,
     pub carrier_asks: usize,
     pub held_sends: BTreeMap<u32, BTreeMap<String, usize>>,
@@ -283,6 +285,8 @@ pub(crate) fn host_requirement_at(test: &TestDecl) -> Option<(Span, String)> {
                 ..
             } if path.is_empty() && during.is_empty() => return None,
             Step::Drag { .. } => "a drag",
+            Step::ExpectSound { .. } => "a sound",
+            Step::Type { target, text, .. } if target == "app" && text.contains("://") => "a link",
             _ => return None,
         };
         let span = step.span();
@@ -578,6 +582,14 @@ fn take_requests(client: &Client, faults: &Faults) -> Result<Vec<Request>, Strin
     Ok(issued.chain(modules).collect())
 }
 
+/// The session clock, in milliseconds since the app opened.
+fn now(client: &Client) -> Result<f64, String> {
+    match call(client, Op::Progress)? {
+        Answer::Progress(progress) => Ok(progress.now_ms),
+        _ => Err("the session did not return the clock reading".into()),
+    }
+}
+
 fn format_requests(issued: &[Request]) -> String {
     if issued.is_empty() {
         return "no HTTP requests".into();
@@ -669,6 +681,9 @@ fn run_lines(
                 break;
             }
             table.active_step = step.span();
+            if step.kind().starts_with("Expect") {
+                result.expects.push(step.span().line);
+            }
             if table.arm(step) {
                 continue;
             }
@@ -691,10 +706,8 @@ fn run_lines(
                     watch.observe(client, faults)?;
                 }
                 result.turns.extend(recorded(client, Range::Since(None))?);
-                let Answer::Progress(progress) = call(client, Op::Progress)? else {
-                    return Err("the session did not return the clock reading".into());
-                };
-                *client = restart(progress.now_ms)?;
+                let elapsed = now(client)?;
+                *client = restart(elapsed)?;
                 watch.reload(faults.lock().hits.len());
                 launch(client, viewport, edges, fold, &environment)?;
             }
@@ -879,6 +892,27 @@ fn run_lines(
                     ));
                 }
             }
+            Step::ExpectItem {
+                target,
+                key,
+                disabled,
+                ..
+            } => {
+                let node = find(client, target)?
+                    .ok_or_else(|| format!("no node has test ID {target:?}"))?;
+                let view = module_view(client, node)?
+                    .ok_or_else(|| format!("{target:?} is not a module view"))?;
+                let actual = item_disabled(target, &view, key)?
+                    .ok_or_else(|| format!("{target:?} has no items"))?;
+                if actual != *disabled {
+                    let name = |off| if off { "disabled" } else { "enabled" };
+                    fail(format!(
+                        "expected the item {key:?} of {target:?} to be {}, got {}",
+                        name(*disabled),
+                        name(actual)
+                    ));
+                }
+            }
             Step::ExpectDisabled {
                 target, disabled, ..
             } => {
@@ -947,7 +981,7 @@ fn run_lines(
                     ),
                     StateComparison::AtLeast => (actual + within >= expected, ">="),
                     StateComparison::AtMost => (actual - within <= expected, "<="),
-                    StateComparison::In => {
+                    StateComparison::In | StateComparison::NotEqual => {
                         return Err("layout requires a numeric comparison".into())
                     }
                 };
@@ -1216,6 +1250,42 @@ pub fn run_step(client: &Client, step: &Step) -> Result<(), String> {
     input::run(client, step, None, None, false, |_| String::new())
 }
 
+/// Whether the item `key` of a module view is disabled. None where the view has no `items`: one
+/// item per line as `key|title|image|flags`.
+fn item_disabled(target: &str, view: &str, key: &str) -> Result<Option<bool>, String> {
+    let props: serde_json::Value = serde_json::from_str(view).map_err(|e| e.to_string())?;
+    let Some(items) = props["items"].as_str() else {
+        return Ok(None);
+    };
+    let mut lines = items
+        .lines()
+        .map(|line| line.split('|').collect::<Vec<_>>());
+    let item = lines.find(|item| item.len() == 4 && item[0] == key);
+    let item = item.ok_or_else(|| format!("{target:?} has no item {key:?}"))?;
+    Ok(Some(item[3].contains("disabled")))
+}
+
+/// The `pick` event of a module view, as its native side sends it. Where the view has `items`,
+/// the key must be one a person could choose.
+fn item_event(target: &str, view: &str, keys: &[String]) -> Result<String, String> {
+    let [key] = keys else {
+        return Err(format!(
+            "pick {target:?} needs one key: it is a module view"
+        ));
+    };
+    if item_disabled(target, view, key)? == Some(true) {
+        return Err(format!("the item {key:?} of {target:?} is disabled"));
+    }
+    Ok(serde_json::json!({ "exact:event": "pick", "args": [key] }).to_string())
+}
+
+fn module_view(client: &Client, node: u32) -> Result<Option<String>, String> {
+    match call(client, Op::TestModuleView(node))? {
+        Answer::TestModuleView(view) => view,
+        _ => Err("the session did not read the picked node".into()),
+    }
+}
+
 fn drive(
     client: &Client,
     step: &Step,
@@ -1228,6 +1298,11 @@ fn drive(
     let event = match step {
         Step::Pick { target, paths, .. } => {
             let node = require(target, "file input")?;
+            if let Some(view) = module_view(client, node)? {
+                let wire = Some(item_event(target, &view, paths)?);
+                return input::post(client, step, Event::Pick { node, wire }, wait)
+                    .map_err(|why| why.replace("file input", "module view"));
+            }
             let (root, _) = case.ok_or("pick needs a test file")?;
             let root = root.canonicalize().map_err(|err| err.to_string())?;
             let batch = step.span().line;
@@ -1347,8 +1422,18 @@ fn drive(
         Step::Clock { arg, .. } if arg == "held" || arg.starts_with("held ") => {
             return Err("the hostless test cannot wait for held requests with `clock held`".into());
         }
+        // Milliseconds after the last launch.
         Step::Clock { arg, .. } if !arg.starts_with('+') => {
-            return Err(format!("the hostless test cannot seek to `clock {arg}`. Advance by an interval with `clock +N`."));
+            let to = arg.parse::<f64>().ok().filter(|ms| ms.is_finite());
+            let to = to.ok_or("the test needs a finite time for its clock")?;
+            let at = now(client)?;
+            if to < at {
+                return Err(format!(
+                    "clock {arg} is in the past: the app has run for {at} ms"
+                ));
+            }
+            advance(client, TestClock::Advance(to - at))?;
+            return settle(client);
         }
         Step::Clock { arg, .. } => {
             let (ms, real) =

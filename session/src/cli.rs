@@ -231,10 +231,12 @@ fn run_tests(request: &Request, build: Option<AppBuilder>, web: Option<crate::Ho
             }
             findings.push(finding);
         }
+        let lines: Vec<_> = result.failures.iter().map(|(span, _)| span.line).collect();
         let failures = messages(result.failures);
         let mut row = json!({
             "name": test.name, "failures": failures, "injected": hits,
             "carrier_asks": result.carrier_asks, "inputs": inputs, "checkpoint": result.checkpoint,
+            "failure_lines": lines, "expects": result.expects,
         });
         if !result.held_sends.is_empty() {
             row["held_sends"] = json!(result.held_sends);

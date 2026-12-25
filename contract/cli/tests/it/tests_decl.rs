@@ -1498,3 +1498,18 @@ fn state_literals_preserve_option_and_list_structure() {
 }
 
 mod pointer;
+
+#[test]
+fn a_scroll_and_a_state_that_is_not_a_value_reach_the_runners_json() {
+    let source = "test \"t\"\n  scroll \"row-9\"\n  expect state name != \"a\"\n  expect item \"menu\" \"up\" disabled\n";
+    let tests = contract::tests(source).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&contract::tests_json(&tests)).unwrap();
+    assert_eq!(
+        json[0]["steps"],
+        serde_json::json!([
+            { "op": "scroll", "target": "row-9", "line": 2 },
+            { "op": "expect-state", "name": "name", "comparison": "not-equal", "value": "a", "line": 3 },
+            { "op": "expect-item", "target": "menu", "key": "up", "disabled": true, "line": 4 },
+        ])
+    );
+}

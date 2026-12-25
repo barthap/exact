@@ -26,6 +26,8 @@ pub enum FetchCheck {
 pub enum StateComparison {
     /// Structural literal equality.
     Equal,
+    /// Any other value of the same type. A missing value is not another value.
+    NotEqual,
     /// A numeric lower bound, inclusive.
     AtLeast,
     /// A numeric upper bound, inclusive.
@@ -514,6 +516,18 @@ pub enum Step {
     ExpectDisabled {
         /// The node, by `testId`.
         target: String,
+        /// `disabled`, or `enabled`.
+        disabled: bool,
+        /// Where.
+        span: Span,
+    },
+    /// `expect item "testId" "key" disabled` / `enabled`: whether a person could pick this
+    /// item of the module view now. An unknown key fails.
+    ExpectItem {
+        /// The module view, by `testId`.
+        target: String,
+        /// The key of the item, as `pick` names it.
+        key: String,
         /// `disabled`, or `enabled`.
         disabled: bool,
         /// Where.

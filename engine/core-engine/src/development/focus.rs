@@ -38,6 +38,17 @@ where
         (self.focus_mount(target.0) == Some(target)).then_some(target)
     }
 
+    /// The properties a module view was sent, as JSON text. None for any other node.
+    pub fn module_view(&self, node: u32) -> Option<String> {
+        let (session, id) = self.mounted_node(node)?;
+        let (Kind::NativeView, _) = self.view.sites.site(session.core(), id)? else {
+            return None;
+        };
+        let row = session.reader().get(id)?;
+        let sent = crate::carried::owned_text(&row.properties, PropId::NativeViewProps);
+        Some(sent.unwrap_or_else(|| "{}".into()))
+    }
+
     /// A replacement in the same slot cannot inherit the previous node's focus.
     pub fn authored_focus(&self) -> Option<u32> {
         self.focused_node().map(|(_, node)| node)

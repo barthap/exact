@@ -223,6 +223,20 @@ fn differing_index(items: &[Value], expected: &[TestValue]) -> Option<usize> {
         .position(|(a, b)| !matches_literal(a, b))
 }
 
+/// Whether the literal could equal a value of this type. Where it cannot, `!=` would hold for
+/// every value, so a comparison with it checks nothing.
+fn comparable(observed: &Value, expected: &TestValue) -> bool {
+    match (unwrapped(observed), expected) {
+        (_, TestValue::None | TestValue::Some(_)) => matches!(observed, Value::Option(_)),
+        (Value::Option(None), _)
+        | (Value::Number(_), TestValue::Number(_))
+        | (Value::Bool(_), TestValue::Bool(_))
+        | (Value::List(_), TestValue::List(_)) => true,
+        (value, TestValue::Text(_)) => value.as_str().is_some(),
+        _ => false,
+    }
+}
+
 fn matches_literal(actual: &Value, expected: &TestValue) -> bool {
     match (actual, expected) {
         (Value::Option(Some(a)), TestValue::Some(b)) => matches_literal(a, b),
@@ -261,6 +275,7 @@ fn state_comparison(comparison: StateComparison, value: &Expr) -> Result<TestCom
     Ok(match (comparison, value) {
         (StateComparison::Equal, Expr::Ident(other, _)) => TestComparison::SameAs(other.clone()),
         (StateComparison::Equal, _) => TestComparison::Equal(literal(value)?),
+        (StateComparison::NotEqual, _) => TestComparison::NotEqual(literal(value)?),
         (StateComparison::In, Expr::List(items, _)) => {
             TestComparison::In(items.iter().map(literal).collect::<Result<_, _>>()?)
         }
@@ -329,6 +344,12 @@ pub(super) fn compare(
             ));
         }
         TestComparison::Equal(v) | TestComparison::Sent(v) if equal(v) => return Ok(()),
+        TestComparison::NotEqual(v) if !comparable(&observed, v) => {
+            let got = describe_actual(&observed)?;
+            return Err(format!("cannot compare {got} with {}", describe(v)));
+        }
+        TestComparison::NotEqual(v) if !equal(v) => return Ok(()),
+        TestComparison::NotEqual(v) => format!("!= {}", describe(v)),
         TestComparison::In(items) if items.iter().any(equal) => return Ok(()),
         TestComparison::Equal(v) | TestComparison::Sent(v) => format!("== {}", describe(v)),
         TestComparison::In(items) => format!(

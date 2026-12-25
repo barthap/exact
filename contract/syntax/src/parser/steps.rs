@@ -5,7 +5,7 @@ use crate::{CallFailure, FetchFailure};
 
 /// The hosts a test's `on` names, as the driver names them.
 const TEST_HOSTS: [&str; 7] = ["web", "macos", "ios", "tvos", "linux", "windows", "android"];
-const EXPECT_READS: &str = "`expect` reads `screenshot`, `tree`, `text`, `name`, `drag`, `layout`, `state`, `sent`, `disabled`, `enabled`, `focused`, `refusal`, `sound`, `midi`, `wakelock`, `mediasession`, `perf`, `fetch`, `request`, `no requests`, or `no failures`";
+const EXPECT_READS: &str = "`expect` reads `screenshot`, `tree`, `text`, `name`, `drag`, `layout`, `state`, `sent`, `disabled`, `enabled`, `item`, `focused`, `refusal`, `sound`, `midi`, `wakelock`, `mediasession`, `perf`, `fetch`, `request`, `no requests`, or `no failures`";
 
 impl Parser<'_> {
     /// `font "Name" = "path.ttf"`, or a block of `weight [weight] [italic] =
@@ -1182,6 +1182,19 @@ impl Parser<'_> {
                             span,
                         }
                     }
+                    "item" => {
+                        let target = self.str_lit("the testId of a module view")?;
+                        let key = self.str_lit("the key of an item")?;
+                        let disabled = self.at_ident("disabled");
+                        if !disabled && !self.at_ident("enabled") {
+                            return self.err(
+                                "syntax-expected-step",
+                                "`expect item` takes `disabled` or `enabled` after the key",
+                            );
+                        }
+                        self.next();
+                        Step::ExpectItem { target, key, disabled, span }
+                    }
                     "layout" => self.expect_layout(span)?,
                     "focused" => Step::ExpectFocused {
                         target: self.str_lit("a testId")?,
@@ -1269,6 +1282,8 @@ impl Parser<'_> {
                         let name = self.state_path()?;
                         let comparison = if self.eat_punct("==") {
                             StateComparison::Equal
+                        } else if self.eat_punct("!=") {
+                            StateComparison::NotEqual
                         } else if self.eat_punct(">=") {
                             StateComparison::AtLeast
                         } else if self.eat_punct("<=") {
@@ -1279,7 +1294,7 @@ impl Parser<'_> {
                         } else {
                             return self.err(
                                 "syntax-expected-step",
-                                "`expect state` takes `==`, `>=`, `<=`, or `in`",
+                                "`expect state` takes `==`, `!=`, `>=`, `<=`, or `in`",
                             );
                         };
                         let start = self.pos;
@@ -1301,7 +1316,9 @@ impl Parser<'_> {
                                 let at = self.next().span;
                                 Expr::Ident(self.state_path()?, at)
                             }
-                            StateComparison::Equal => self.state_literal()?,
+                            StateComparison::Equal | StateComparison::NotEqual => {
+                                self.state_literal()?
+                            }
                         };
                         if !matches!(
                             self.peek_kind(),
