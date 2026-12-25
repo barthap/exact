@@ -61,6 +61,8 @@ mod startup;
 mod state;
 pub mod test_driver;
 mod test_faults;
+#[cfg(unix)]
+mod test_provider;
 mod test_value;
 
 pub use carried::{
@@ -1351,6 +1353,12 @@ fn ask<E: Carries + Resolved + Provenance>(
                 }
                 if let Some(faults) = faults {
                     if !state.test_live(asked.ticket) {
+                        return vec![];
+                    }
+                    if let Some(reply) = state.provided(faults, &asked) {
+                        if let Err(why) = state.test_delivery(asked.ticket, reply, false) {
+                            faults.lock().error(why);
+                        }
                         return vec![];
                     }
                     let mut table = faults.lock();

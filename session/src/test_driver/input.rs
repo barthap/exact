@@ -39,10 +39,11 @@ pub(super) fn run(
     requests: bool,
     hint: impl Fn(&str) -> String,
 ) -> Result<(), String> {
-    if requests
-        && (target(step).is_some() || matches!(step, Step::Back { .. } | Step::Burst { .. }))
-    {
-        take_requests(client)?;
+    if let Some(faults) = faults.filter(|_| {
+        requests
+            && (target(step).is_some() || matches!(step, Step::Back { .. } | Step::Burst { .. }))
+    }) {
+        take_requests(client, faults)?;
     }
     let mut send = |input: &Step, wait| {
         let case = case.as_mut().map(|(root, result)| (*root, &mut **result));

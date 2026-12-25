@@ -200,8 +200,13 @@ pub(super) fn module_calls(plan: &exact_plan::Plan) -> impl Iterator<Item = Stri
         }))
 }
 
+/// The second field is this launch's connection to the process that answers local modules.
+/// It has a lock of its own, because a call holds it while the process reads the table.
 #[derive(Clone, Default)]
-pub(crate) struct Faults(Arc<Mutex<Table>>);
+pub(crate) struct Faults(
+    Arc<Mutex<Table>>,
+    pub(crate) Arc<Mutex<Option<crate::test_provider::Provider>>>,
+);
 
 /// Unlike source fixtures, these replies belong to one engine launch. Only the
 /// session thread can hold or release an answer against its live capabilities.
@@ -266,6 +271,12 @@ pub(crate) struct Table {
     pub hits: Vec<Hit>,
     pub active_step: Span,
     pub unpresented_command: Option<String>,
+    /// This test's name for the process that answers local modules.
+    pub case: u64,
+    /// The `prefer permission.*` values of this test, kept only for that process.
+    pub(crate) prefer: Option<BTreeMap<String, String>>,
+    /// The requests that process made for the app, not yet read by an assertion.
+    pub(crate) requests: Vec<(String, String, Vec<u8>)>,
     pub watch_failures: bool,
     pub before_data: bool,
     pub hold_browser: bool,
@@ -277,7 +288,11 @@ pub(crate) struct Table {
 
 impl Faults {
     pub fn watching(test: &contract_syntax::TestDecl) -> Self {
-        let mut table = Table::default();
+        let mut table = Table {
+            case: crate::test_provider::next_case(),
+            prefer: crate::test_provider::socket().map(|_| BTreeMap::new()),
+            ..Table::default()
+        };
         for step in &test.steps {
             table.hold_browser |= matches!(step, Step::DismissBrowser { .. });
             if let Step::AnswerCall { source, .. } = step {
@@ -296,7 +311,7 @@ impl Faults {
             }
         }
         table.active_step = test.span;
-        Self(Arc::new(Mutex::new(table)))
+        Self(Arc::new(Mutex::new(table)), Arc::default())
     }
 
     pub fn lock(&self) -> std::sync::MutexGuard<'_, Table> {
@@ -327,6 +342,18 @@ impl Table {
         };
         armed.accept();
         result.map_err(|failure| failure.message)
+    }
+
+    /// Whether an `answer call` or `fail call` step answers this operation.
+    pub(crate) fn has_double(&self, source: &str) -> bool {
+        self.calls.get(source).is_some_and(Armed::live)
+    }
+
+    pub(crate) fn provider_reply(&mut self, work: &Work<CapabilityInfo>) -> Option<Reply> {
+        let armed = self.fetch.release(work)?;
+        let reply = armed.reply(&work.url);
+        armed.accept();
+        Some(reply)
     }
 
     pub fn check_fetch(&mut self, assertion: &FetchAssertion) -> Option<String> {
@@ -380,6 +407,20 @@ impl Table {
 
     pub fn arm(&mut self, step: &Step) -> bool {
         if let Step::Prefer { name, value, span } = step {
+            let mut provided = false;
+            if let Some(prefer) = self
+                .prefer
+                .as_mut()
+                .filter(|_| name.starts_with("permission."))
+            {
+                prefer.insert(name.clone(), value.clone());
+                if !matches!(value.as_str(), "granted" | "denied" | "prompt") {
+                    self.error(format!(
+                        "{span}: {name} takes granted, denied or prompt, not {value}"
+                    ));
+                }
+                provided = true;
+            }
             if self.permission.as_ref().is_some_and(|p| p.name == name) {
                 self.granted = match value.as_str() {
                     "granted" => Some(true),
@@ -389,6 +430,9 @@ impl Table {
                         None
                     }
                 };
+                return true;
+            }
+            if provided {
                 return true;
             }
         }

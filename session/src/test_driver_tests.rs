@@ -56,6 +56,9 @@ mod refusal_tests;
 mod select_text_tests;
 #[path = "test_driver_tests/toggle_tap_tests.rs"]
 mod toggle_tap_tests;
+#[cfg(unix)]
+#[path = "test_driver_tests/provider_tests.rs"]
+mod provider_tests;
 
 const APP: &str = r#"type Item = {
   title: string,

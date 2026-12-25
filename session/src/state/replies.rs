@@ -254,6 +254,16 @@ impl<E: Carries + crate::Resolved + crate::Provenance> State<E> {
         }
     }
 
+    /// A call Contract made itself of a local operation, answered by the process outside.
+    pub fn provided(&self, faults: &Faults, asked: &Asked) -> Option<Reply> {
+        let plan = self.engine.read_engine().plan();
+        let reply = faults.provided(plan, &asked.source, &asked.args)?;
+        Some(match reply {
+            Ok(bytes) => Reply::Called(Ok(bytes)),
+            Err(why) => crate::carried::failed(&asked.source, &why),
+        })
+    }
+
     pub fn test_delivery(
         &mut self,
         ticket: Ticket,

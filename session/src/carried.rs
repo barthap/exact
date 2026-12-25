@@ -668,6 +668,7 @@ fn script_worker(
         }
         if !names.is_empty() {
             let table = table.clone();
+            let modules = plan.clone();
             return IbexCarrierWorker::start_with_local_replies(
                 plan.encode(),
                 bytes,
@@ -677,6 +678,9 @@ fn script_worker(
                     let name = names
                         .get(&(request.package, request.operation))
                         .ok_or("undeclared local operation")?;
+                    if let Some(reply) = table.provided(&modules, name, &request.args) {
+                        return reply;
+                    }
                     table.lock().local_reply(name)
                 },
             );

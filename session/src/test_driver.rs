@@ -482,6 +482,7 @@ fn run_case<T>(
         if let Some(previous) = handle.take() {
             close(previous)?;
         }
+        case.faults.connect()?;
         let started = app.start(dir.path(), mode, Some((case.clone(), setup)))?;
         let Started::New(session) = started else {
             return Err("a session already answered at a fresh test directory".into());
@@ -568,12 +569,13 @@ fn did_you_mean(target: &str, known: &[String]) -> String {
         .unwrap_or_default()
 }
 
-fn take_requests(client: &Client) -> Result<Vec<Request>, String> {
+fn take_requests(client: &Client, faults: &Faults) -> Result<Vec<Request>, String> {
     let Answer::Work(work) = call(client, Op::TakeWork)? else {
         return Err("the session did not return its released work".into());
     };
     let issued = work.into_iter().map(|w| (w.method, w.url, w.body));
-    Ok(issued.collect())
+    let modules = std::mem::take(&mut faults.lock().requests);
+    Ok(issued.chain(modules).collect())
 }
 
 fn format_requests(issued: &[Request]) -> String {
@@ -802,7 +804,7 @@ fn run_lines(
                     break;
                 };
                 if has_request_assertions {
-                    take_requests(client)?;
+                    take_requests(client, faults)?;
                 }
                 let op = match step {
                     Step::Scroll { .. } => Op::Input(Event::Reveal { node }),
@@ -832,7 +834,7 @@ fn run_lines(
             }
             Step::DismissBrowser { .. } => {
                 if has_request_assertions {
-                    take_requests(client)?;
+                    take_requests(client, faults)?;
                 }
                 match call(client, Op::TestDismissBrowser)? {
                     Answer::Verdict(Verdict::Accepted | Verdict::Delayed) => settle(client)?,
@@ -1009,7 +1011,7 @@ fn run_lines(
                 }
             }
             Step::ExpectNoRequests { .. } => {
-                let issued = take_requests(client)?;
+                let issued = take_requests(client, faults)?;
                 if !issued.is_empty() {
                     fail(format!(
                         "expected no HTTP requests, released {}",
@@ -1022,7 +1024,7 @@ fn run_lines(
                 method, url, body, ..
             } => {
                 let expected = crate::request_json::parse_expected(body.as_deref())?;
-                let issued = take_requests(client)?;
+                let issued = take_requests(client, faults)?;
                 if !crate::request_json::matches_request(method, url, expected.as_ref(), &issued)? {
                     let wanted = match body {
                         Some(b) => format!("exactly one {method} {url} {b}"),
