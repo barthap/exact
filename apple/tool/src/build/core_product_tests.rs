@@ -3,6 +3,8 @@ use super::*;
 #[path = "core_product_recipe_tests.rs"]
 mod recipes;
 use recipes::{recipe, recipe_with_options};
+#[path = "page_visibility_tests.rs"]
+mod page_visibility;
 
 impl Selected {
     pub(in crate::build) fn select_plan_providers(

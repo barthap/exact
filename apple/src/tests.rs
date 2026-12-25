@@ -182,6 +182,31 @@ component App:
     assert_eq!(String::from_utf8_lossy(&update.utf8), "1700000001000");
 }
 
+#[test]
+fn a_window_off_the_screen_hides_the_page_until_it_returns() {
+    let plan = contract::compile(
+        r#"type Facts = { visibilityState: string, hasFocus: bool }
+component App:
+  resource page = exactPage() as shape Facts
+  view:
+    text `${page.visibilityState} ${page.hasFocus ? "focus" : "blur"}`
+"#,
+    )
+    .unwrap();
+    let mut session =
+        Session::boot::<false>(&plan.encode(), 1, 390., 700., 17., Box::new(Measured)).unwrap();
+    session.engine().unwrap().open("/").unwrap();
+    assert_eq!(presented(&mut session).utf8, b"visible focus");
+    let raw = (&mut session as *mut Session).cast();
+    for (visible, text) in [(false, "hidden blur"), (true, "visible focus")] {
+        assert!(unsafe { core_product::exact_session_visibility(raw, visible) });
+        assert_eq!(String::from_utf8_lossy(&presented(&mut session).utf8), text);
+    }
+    // UIKit can report the same state twice.
+    assert!(unsafe { core_product::exact_session_visibility(raw, true) });
+    assert!(session.take().is_none());
+}
+
 #[cfg(unix)]
 #[test]
 fn standalone_wall_clock_projects_the_place_without_a_timer() {

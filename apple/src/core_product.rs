@@ -4,6 +4,7 @@
 #[cfg(exact_core_no_std)]
 use alloc::{
     boxed::Box,
+    format,
     string::{String, ToString},
 };
 use exact_core_engine::HostInputs;
@@ -478,6 +479,31 @@ pub unsafe extern "C" fn exact_session_refresh_wall_clock(raw: *mut core::ffi::c
     let result = session.engine().and_then(|loaded| {
         loaded.engine.refresh_wall_clock()?;
         settle(loaded);
+        Ok(())
+    });
+    session.record(result)
+}
+
+/// Publish whether the window's scene is on the screen.
+///
+/// # Safety
+/// The caller exclusively owns this live standalone session for the turn.
+#[cfg(not(any(exact_apple_canvas, exact_host_appkit)))]
+#[no_mangle]
+pub unsafe extern "C" fn exact_session_visibility(
+    raw: *mut core::ffi::c_void,
+    visible: bool,
+) -> bool {
+    let session = &mut *raw.cast::<crate::Session>();
+    let settle = session.settler();
+    let result = session.engine().and_then(|loaded| {
+        let changed = loaded
+            .engine
+            .set_window_visibility(visible, !visible)
+            .map_err(|error| format!("window visibility refused: {error:?}"))?;
+        if changed {
+            settle(loaded);
+        }
         Ok(())
     });
     session.record(result)

@@ -508,6 +508,23 @@ impl Selected {
         }
     }
 
+    /// A worker owns its engine elsewhere, so its page stays visible.
+    pub(super) fn emit_page_visibility(
+        &self,
+        plan: &exact_plan::Plan,
+        worker: bool,
+        header: &mut String,
+        registry: &mut String,
+    ) {
+        if !worker
+            && (self.is_dynamic_core()
+                || exact_core_plan::host_facts::reads_window_visibility(plan))
+        {
+            *header += "bool exact_session_visibility(void *, bool);\n";
+            *registry += include_str!("../../../swift/PageVisibility.swift");
+        }
+    }
+
     /// Wire `exact_images_sizes` for a core product with images to the session or captured
     /// archive's real `image_sizes` entry instead of a no-op stub (`LLP 1224.000` D2).
     pub(super) fn emit_image_sizes(
